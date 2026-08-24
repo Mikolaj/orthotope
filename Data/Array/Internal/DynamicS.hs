@@ -56,7 +56,7 @@ import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal (ShapeL, T(..), Vector(..))
+import Data.Array.Internal (ShapeL, T(..), Vector(..), genericUnsafeFillStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -112,6 +112,8 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  {-# INLINE vUnsafeFillStrided #-}
+  vUnsafeFillStrided = genericUnsafeFillStrided
   {-# INLINE vForce #-}
   vForce = V.force
 
