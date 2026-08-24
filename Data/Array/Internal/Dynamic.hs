@@ -55,7 +55,8 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import qualified Data.Array.DynamicG as G
-import Data.Array.Internal (None, ShapeL, Vector(..), rnfViewT)
+import Data.Array.Internal (None, ShapeL, Vector(..), genericUnsafeFillStrided,
+                            rnfViewT)
 import qualified Data.Array.Internal.DynamicG as DG
 
 instance Vector V.Vector where
@@ -108,6 +109,8 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  {-# INLINE vUnsafeFillStrided #-}
+  vUnsafeFillStrided = genericUnsafeFillStrided
   {-# INLINE vForce #-}
   vForce = V.force
   {-# INLINE vUnsafeWithElem #-}

@@ -104,9 +104,10 @@ whose shape fails. A result too large for the memory fails in the vector package
 or in the runtime.
 
 The functions of `Data.Array.Internal` have contracts, which the operations
-establish before calling them. A call that breaks one is a bug, in orthotope or
-in code that calls that module directly. If it is caught, the error names the
-function whose contract it is and says `violated contract`.
+establish before calling them. A call that breaks one is a bug, in orthotope
+or in code that calls that module directly. If it is caught, the error names
+the function whose contract it is and says `violated contract`, or an assertion
+fails in a build that keeps asserts.
 
 The array types have a contract as well: an array is permitted only if its
 view of its vector has one stride per dimension and every element within the

@@ -5,7 +5,8 @@
 -- vector checks its unsafe operations and its internal invariants, and
 -- -fcheck-prim-bounds has every package built here check its array primops,
 -- aborting the run; an access through a raw pointer, such as a Storable
--- vector's unsafeWith gives, goes unchecked.
+-- vector's unsafeWith gives, goes unchecked.  The library's asserts, which an
+-- optimised build drops, are kept as well.
 packages: .
 tests: True
 
@@ -13,3 +14,6 @@ constraints: vector +unsafechecks +internalchecks
 
 package *
   ghc-options: -fcheck-prim-bounds
+
+package orthotope
+  ghc-options: -fno-ignore-asserts

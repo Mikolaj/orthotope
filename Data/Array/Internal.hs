@@ -30,6 +30,8 @@
 {-# LANGUAGE UndecidableSuperClasses #-}
 module Data.Array.Internal(module Data.Array.Internal) where
 import Control.DeepSeq
+import Control.Exception (assert)
+import Control.Monad.ST (ST)
 import Data.Data (Data)
 import qualified Data.DList as DL
 import Data.Kind (Type)
@@ -39,6 +41,7 @@ import Data.List (foldl')
 import Data.List (sortBy, sortOn, unfoldr, zipWith4, zipWith5)
 import Data.Proxy
 import qualified Data.Vector.Generic as VG
+import qualified Data.Vector.Generic.Mutable as VGM
 import GHC.Exts (Constraint, build)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
@@ -111,6 +114,31 @@ class Vector v where
   {-# INLINABLE vFromListExactN #-}
   vFromListExactN n xs =
     maybe (Right (vFromListN n xs)) Left (lengthMismatch n xs)
+
+  -- | Materialize a strided view in row-major order, without checks.  The
+  -- arguments are the axes of the view (a t'Axes'), the offset, the count of
+  -- elements and the source vector.  The contract is that every extent in
+  -- the axes is positive, that the count is their product, and that every
+  -- element the axes address from the offset lies in the source vector.  The
+  -- vector-backed instances assert a positive count, but an optimised build
+  -- drops the assertion unless asserts are kept, and they check nothing else.
+  -- A call that breaks the contract can read outside the source or write
+  -- outside the result, which can corrupt memory.  This method makes a fast
+  -- 'toVectorListT' possible.  If the innermost dimension is strided, no
+  -- slice can be taken.  The fast fills for that case write a mutable result
+  -- buffer across runs, which no existing method can express ('vGenerate' is
+  -- stateless).
+  --
+  -- The default is short and pure.  It lists the offsets of the view's
+  -- elements by expansion, an axis at a time from the outermost, and reads
+  -- the element at each.  The vector-backed instances override it with
+  -- 'genericUnsafeFillStrided', which is faster.  The speed of the default does
+  -- not matter.
+  vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
+  vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
+    vFromListN l [vIndex v p | p <- foldr expand [ao] axes]
+    where axes = Axis stInner nInner : innerFirst outerAxes
+          expand (Axis s d) os = [o + i * s | o <- os, i <- [0 .. d - 1]]
 
   -- | The elements of the vector in separate storage.  A slice keeps alive the
   -- vector it was taken from, and the result does not.  A vector that is not a
@@ -486,6 +514,176 @@ checkedT sh t@(T ats ao v)
         highest = toInteger ao + sum (map (max 0) reach)
         bad what = error $ "checkedT: violated contract: " ++ what ++ ": "
                            ++ show (sh, ats, ao, vLength v)
+
+-- The fastest fill measured for 'vUnsafeFillStrided'.  It allocates the mutable
+-- result once.  It walks the outer dimensions as an odometer, by recursion,
+-- and adds a stride to the input offset at each step.  The outer levels are a
+-- 'Nest', built innermost first, and its innermost level is a separate loop
+-- over the innermost runs.  The loop that fills an innermost run is unrolled by
+-- two.  Its bound is on the output cursor, so it is sound for zero and negative
+-- strides.
+--
+-- The count must be positive, as 'genericUnsafeFillStrided' asserts.  A caller
+-- of 'vUnsafeFillStrided' must pass a positive count, by the contract of the
+-- method.
+--
+-- This is written against 'Data.Vector.Generic', because
+-- orthotope's 'Vector' class deliberately has no mutable vectors,
+-- and each vector-backed instance uses it.  It is ported
+-- from the fastest fill of the micro-benchmark preserved at
+-- https://github.com/Mikolaj/orthotope/tree/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/
+-- as of the commit "Read the runs' elements as genericFillStrided does".  The
+-- bang patterns are part of what was measured there.  One choice made for the
+-- NCG, marked at its line, costs -fllvm a little.
+--
+-- FastReshape.hs of orthotope has a similar fill for Storable vectors, behind
+-- an unsafeCast to Double or Float.  It was never in the cabal file.
+--
+-- INLINABLE, so that a client module specialises the fill at most
+-- once per instance of 'Vector' and element type, instead of inlining
+-- it at every call.  -fexpose-overloaded-unfoldings can replace the
+-- pragma only after two changes.  Clients have to build routinely with
+-- -fspecialise-aggressively, because without it they specialise only
+-- what is marked INLINABLE.  GHC's exitification has to stop leaving
+-- the boxed cursors in the exit of the exposed loop, because a client's
+-- specialisation keeps them boxed, a box an element, as seen with GHC HEAD 10.1
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27893).
+{-# INLINABLE genericUnsafeFillStrided #-}
+genericUnsafeFillStrided :: forall w a. (VG.Vector w a)
+                         => Axes -> Int -> Int -> w a -> w a
+genericUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
+  assert (l > 0) $ VG.create fill
+ where
+  fill :: forall s. ST s (VG.Mutable w s a)
+  fill = do
+    out <- VGM.unsafeNew l
+    let -- The stepping run, an innermost run at any stride.  The source cursor
+        -- advances by the stride, and the loop is unrolled by two.  The run
+        -- body is INLINE so that 'walk' inlines it whatever its size.  Each
+        -- element is read by 'VG.unsafeIndexM' and then stored, because
+        -- 'VG.unsafeIndex' as the store's argument would leave in a boxed
+        -- result a thunk that holds the source vector.
+        {-# INLINE writeRunStep #-}
+        writeRunStep :: Int -> Int -> Int -> ST s ()
+        writeRunStep !st !outPos !baseOff =
+          let !oEnd = outPos + nInner
+              inner :: Int -> Int -> ST s ()
+              inner !o !src
+                | o + 1 >= oEnd =
+                    if o >= oEnd then return ()
+                    else VG.unsafeIndexM v src >>= VGM.unsafeWrite out o
+                -- FOR THE NCG, AND A REGRESSION UNDER -fllvm.  The cursor
+                -- steps twice by st instead of once by a doubled stride.
+                -- That is one live value fewer, so the NCG's allocator can
+                -- keep the output base in a register instead of reloading it
+                -- twice a pair.  It saves 5 to 25% of the fill's instructions
+                -- there, most at long innermost runs, and costs 1 to
+                -- 8% with -fllvm, which keeps two induction variables.
+                -- It works around the NCG's linear register allocator
+                -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27742).
+                | otherwise = do
+                    VG.unsafeIndexM v src >>= VGM.unsafeWrite out o
+                    let !srcNext = src + st
+                    VG.unsafeIndexM v srcNext >>= VGM.unsafeWrite out (o + 1)
+                    inner (o + 2) (srcNext + st)
+          in  inner outPos baseOff
+        -- @n@ blocks of @blk@ elements, each written by @body@ at a base offset
+        -- @st@ past the previous one.  The fused level and every level above it
+        -- use this.
+        {-# INLINE level #-}
+        level :: (Int -> Int -> ST s ())
+              -> Axis -> Int -> Int -> Int -> ST s ()
+        level body (Axis st n) !blk !outPos !baseOff =
+          let go :: Int -> Int -> Int -> ST s ()
+              go !k !op !boff
+                | k <= 0    = return ()
+                | otherwise = body op boff
+                              >> go (k - 1) (op + blk) (boff + st)
+          in  go n outPos baseOff
+          -- If a client specialises the fill instead of inlining it, full
+          -- laziness runs on the specialised copy before any simplification.
+          -- A loop that mentions nothing bound in 'run' is then floated
+          -- out of 'run' and becomes a heap closure, 56 to 80 bytes a call
+          -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).  This one
+          -- mentions st, from the Axis that 'run' takes out of its Nest, so it
+          -- stays in 'run' and becomes a join point.  That is why Fused has
+          -- an Axis.  Bounding the loop by an end computed from outPos works
+          -- too and is one instruction shorter, but on Zen 3 it ran slower at
+          -- innermost runs of two elements.
+        -- The nest over the outer axes: at its core the fused level's innermost
+        -- runs, and around it, for each level above, a loop of @n@ blocks of
+        -- @blk@ elements.  It is data, so that each level is a known call of
+        -- 'run', which is faster than closures.  The loop here has a bang on
+        -- the block size.  At -O1, which does not run SpecConstr, a 'foldl''
+        -- over a pair kept the size boxed, which cost 16 bytes a level and up
+        -- to 58 instructions a call.
+        buildNest :: Nest -> Int -> InnerFirst -> Nest
+        buildNest inner !blk axes = case innerFirst axes of
+          [] -> inner
+          axis@(Axis _ n) : rest ->
+            buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
+        -- The run body is a static argument, so that each use below inlines
+        -- this with the body known, and the choice between the bodies is made
+        -- once per fill.
+        {-# INLINE walk #-}
+        walk :: (Int -> Int -> ST s ()) -> ST s ()
+        walk writeRun = case innerFirst outerAxes of
+          [] -> writeRun 0 ao
+          axis0@(Axis _ n0) : outer ->
+            let run :: Nest -> Int -> Int -> ST s ()
+                -- The innermost runs' loop has no register to spare, and two
+                -- things that nothing enforces keep it from spilling one every
+                -- two elements.  It advances by 'nInner', because a field equal
+                -- to it would be one more value.  It is in 'run', a function
+                -- that the fill calls.  If it were inlined into the fill's
+                -- body, the result's buffer and length would stay live across
+                -- it (https://gitlab.haskell.org/ghc/ghc/-/work_items/27737).
+                -- Variants that broke either ran 6.5 to 22% more instructions.
+                run (Fused axis) !outPos !baseOff =
+                  level writeRun axis nInner outPos baseOff
+                run (Level axis blk inner) !outPos !baseOff =
+                  level (run inner) axis blk outPos baseOff
+            in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
+                    0 ao
+    -- Runs at stride 1 have a separate walk.  They are stepped with a stride
+    -- that GHC knows to be 1, because of the test @stInner == 1@.  In a client
+    -- that specialises the fill instead of inlining it, the known stride saved
+    -- a word a call and, at boxed and Unboxed elements, at least an instruction
+    -- an element, which is 6 to 10% on large views.
+    if stInner == 1 then walk (writeRunStep 1)
+    else walk (writeRunStep stInner)
+    return out
+
+-- The outer levels of a view as data, as 'genericUnsafeFillStrided' walks
+-- them: the fused level over the innermost runs, or a level of @n@ blocks
+-- of @blk@ elements at stride @st@.  Each has its 'Axis' from the list
+-- of outer axes, for readability and a word less a level, up to 16 bytes
+-- a call, with no other measurable effect.  Unlike in 'Axes', a boxed
+-- 'Axis' does no harm here, because the list has built the box before the
+-- loop, and 'run' and 'level' only take it apart.  A consumer that had to
+-- build one would allocate in the loop.  'Fused' has the innermost level's
+-- 'Axis' too, so that the loop over it mentions what 'run' takes apart
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
+data Nest = Fused !Axis | Level !Axis !Int !Nest
+
+-- | An axis as its stride and extent.
+data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
+
+-- | Axes innermost first, the order in which every consumer of a view's axes
+-- reads them.
+newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
+
+-- | The axes of a non-empty view: the innermost stride and extent, then the
+-- axes outside it, innermost first.  With this type, 'vUnsafeFillStrided' need
+-- not find the innermost axis in a list.
+--
+-- In effect this is a non-empty t'InnerFirst' with a strict head.  The head
+-- is two 'Int' fields, which the type unboxes, while an '!Axis' is unboxed
+-- only as long as no consumer keeps its box.  As an '!Axis' it measured the
+-- same, because every consumer took it apart.  As the head of the list, with
+-- t'InnerFirst' in place of this type, it cost a built t'Axis' and cons a call,
+-- 35 to 48 bytes, and more instructions in all but one case.
+data Axes = Axes !Int !Int InnerFirst
 
 -- Convert an array to a list of vectors, which together contain
 -- all the elements in the natural order.
