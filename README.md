@@ -96,7 +96,8 @@ so no array an operation returns has a shape that fails.
 The functions of `Data.Array.Internal` have contracts, which the operations
 establish before calling them. A call that breaks one is a bug, in orthotope
 or in code calling that module directly; where it is caught, the error names
-the function whose contract it is and says `violated contract`.
+the function whose contract it is and says `violated contract`, or an assertion
+fails in a build that keeps asserts.
 
 ### Evaluation
 
