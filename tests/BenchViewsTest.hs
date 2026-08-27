@@ -76,11 +76,8 @@ test = testGroup "BenchViews"
       $  [ testCase n (allocUnder (scaled toVectorFactor l)
                                   (\ a -> toVector a) l)
          | (n, l) <- mainViews ++ otherViews ]
-      ++ [ testCase (n ++ ", long runs")
-             (allocUnder (scaled runsToVectorFactor l) (\ a -> toVector a) l)
-         | (n, l) <- mainViews ++ otherViews, longRuns l ]
       ++ [ testCase "transposed runs, element by element"
-             (allocOver (scaled runsToVectorFactor transposedBlock)
+             (allocOver (scaled toVectorFactor transposedBlock)
                         (headOf elementwise) transposedBlock) ]
   , optimisedGroup "sumA allocation"
       $  [ testCase n (allocUnder 16384 (\ a -> sumA a) l)
@@ -216,12 +213,10 @@ unspecialisedRows =
   [ family ++ "/" ++ name
   | (family, _, _, _) <- families
   , name <-
-      [ "/=", "/=.g", "<", "<.g", "<=", "<=.g", "==", "==.g", "==.rank3"
-      , "==.rank3.rev", "==.rank5", ">", ">.g", ">=", ">=.g", "allA.opaque"
-      , "anyA.opaque", "compare", "compare.g", "compare.narrow", "compare.rank5"
-      , "convert", "convert.rank5", "convertE", "force.window", "fromList"
-      , "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
-      , "rerank.rank3", "rotate", "rotate.inner", "zipWith3A"
+      [ "/=", "/=.g", "==", "==.g", "==.rank3", "==.rank3.rev", "==.rank5"
+      , "allA.opaque", "anyA.opaque", "compare", "compare.g", "compare.narrow"
+      , "compare.rank5", "convert", "convert.rank5", "convertE", "fromList"
+      , "fromList.map", "indexIndex", "rerank.rank3", "zipWith3A"
       , "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR", "zipWith4A"
       , "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A", "zipWith5A.opaque"
       , "zipWith5A.rank5", "zipWithA.opaque" ] ]
@@ -269,9 +264,11 @@ optimised = False
 {-# NOINLINE optimised #-}
 {-# RULES "optimised" optimised = True #-}
 
--- What toVector allocates, over the view's size.
+-- What toVector allocates, over the view's size: the result, 1.0, where it is
+-- not a slice of the vector, under a bound that listing the transposed runs
+-- element by element, the control, exceeds.
 toVectorFactor :: Double
-toVectorFactor = 64
+toVectorFactor = 2
 
 -- What sumA allocates, over the view's size, where the unordered list does
 -- not take the view as one block.  On the transposed dense arrays of
@@ -284,13 +281,6 @@ sumAFactor = 64
 -- allocates, over the view's size.
 orderedHeadFactor :: Double
 orderedHeadFactor = 64
-
--- What toVector allocates, over the view's size, on a view of the runs
--- 'longRuns' selects: the result, 1.0, and a slice for each run, up to 1.34
--- on these views on GHC HEAD 10.1.20261120 (2026-12-18), under a bound that
--- listing the transposed runs element by element, the control, exceeds.
-runsToVectorFactor :: Double
-runsToVectorFactor = 2
 
 -- What sumA allocates, over the view's size, on a view of the runs 'longRuns'
 -- selects: a slice for each run, up to 0.33 on these views on GHC HEAD
@@ -427,8 +417,8 @@ secondAlloc f l@(sh, ts, _, _) = do
   _ <- evaluate x
   allocatedSecond f x
 
--- A listing of the elements one by one into a vector, the list's spine forced
--- first.
+-- The listing a fill replaced: the elements one by one into a vector, the
+-- list's spine forced first.
 elementwise :: [Int] -> I.T VS.Vector Double -> [VS.Vector Double]
 elementwise sh t =
   let xs = I.toListT sh t in length xs `seq` [I.vFromListN (length xs) xs]

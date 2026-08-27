@@ -329,12 +329,14 @@ transpose is (A sh t) | l > n = error $ "transpose: rank exceeded " ++ show (is,
 -- its vector; 'force' copies it out.
 {-# INLINE append #-}
 append :: (HasCallStack, Vector v, VecElem v a) => Array v a -> Array v a -> Array v a
-append a@(A (sa:sh) _) b@(A (sb:sh') _)
+append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
   | sh == sh', sb == 0 = a
   -- An outer extent summing past maxBound is negative, which badShape sees.
   | sh == sh', let rsh = sa + sb : sh, not (badShape rsh) =
-      fromVector rsh (vAppend (toVector a) (toVector b))
+      fromVector rsh
+        (vAppend (sizedVectorT (sa:sh) (shapeSizeT (sa:sh)) ta)
+                 (sizedVectorT (sb:sh') (shapeSizeT (sb:sh')) tb))
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.
