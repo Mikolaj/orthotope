@@ -595,8 +595,9 @@ checkedT sh t@(T ats ao v)
 -- copied run.  One choice made for the NCG, marked at its line, costs -fllvm a
 -- little.
 --
--- FastReshape.hs of orthotope has a similar fill for Storable vectors, behind
--- an unsafeCast to Double or Float.  It was never in the cabal file.
+-- FastReshape.hs of orthotope once had a similar fill for Storable vectors,
+-- behind an unsafeCast to Double or Float.  It was never in the cabal file and
+-- was removed when this one replaced it.
 --
 -- INLINABLE, so that a client module specialises the fill at most
 -- once per instance of 'Vector' and element type, instead of inlining
