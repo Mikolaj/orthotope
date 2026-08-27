@@ -58,5 +58,5 @@
   - A default for vFromListN, and the Vector methods vFromListExactN and vUnsafeWithElem, with defaults
   - The function checkedT, in Data.Array.Internal, which checks a view built by hand against the contract of the type T
   - Helper operations added and exposed in Data.Array.Internal
-- The library depends on vector from 0.12.1.2
+- The library depends on vector from 0.13.0.0
 - Many bugfixes, some speedups, and fewer constraints on some operations and instances

@@ -132,8 +132,9 @@ class Vector v where
   -- The default is short and pure.  It lists the offsets of the view's
   -- elements by expansion, an axis at a time from the outermost, and reads
   -- the element at each.  The vector-backed instances override it with
-  -- 'genericUnsafeFillStrided', which is faster.  The speed of the default does
-  -- not matter.
+  -- 'genericUnsafeFillStrided', which is faster, and each passes it the run
+  -- length from which runs are copied whole.  The speed of the default does not
+  -- matter.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
     vFromListN l [vIndex v p | p <- foldr expand [ao] axes]
@@ -521,10 +522,45 @@ checkedT sh t@(T ats ao v)
 -- 'Nest', built innermost first, and its innermost level is a separate loop
 -- over the innermost runs.  The loop that fills an innermost run is unrolled by
 -- two.  Its bound is on the output cursor, so it is sound for zero and negative
--- strides.
+-- strides.  Runs at stride 1 are copied whole if they are at least as long as
+-- the instance requires.
 --
--- The count must be positive, as 'genericUnsafeFillStrided' asserts.  A caller
--- of 'vUnsafeFillStrided' must pass a positive count, by the contract of the
+-- Stride 0 has two special cases, and neither is decided per element.  An
+-- innermost run at stride 0 reads its element once and stores it repeatedly,
+-- which is decided once a fill.  An outer level of stride 0 fills the block
+-- below it once and copies it onto its other positions by doubling, which is
+-- decided each time the walk enters the level.
+--
+-- A run at stride 1 of @copyRun@ elements or more is copied whole, by one
+-- 'VG.unsafeCopy'.  A copy costs about the same at any length up to some
+-- hundreds of bytes, while the loop costs the same for each element, whatever
+-- its size, so the threshold is a count of elements.  The loop also pays GHC's
+-- write barrier for each boxed element: a store to the array's header, a card
+-- marked and a test for the nonmoving collector.  The copy pays it once a run,
+-- and Storable and Unboxed stores have no barrier.
+--
+-- Boxed vectors copy runs of 5 elements or more.  On GHC HEAD 10.1.20260918
+-- (2026-10-05), on 200000 elements, the copy took the same time as the loop on
+-- runs of 4 and was 1.2 times faster on runs of 6 and 3.4 times on runs of 1000
+-- or more.
+--
+-- Storable and Unboxed vectors copy runs of 16 elements or more.  On GHC HEAD
+-- 10.1.20261120 (2026-12-17), in views of 200000 elements and of 8 runs, the
+-- copy of runs of 16 to 63 elements (16 to 24 at Complex Doubles) took 0.11 to
+-- 0.91 of the loop's time.  At 8-byte Storable elements it took 0.85 to 0.99,
+-- but the same time on runs of 16 and 20 in views of 200000.  In views of 20000
+-- and 200000 Doubles, the copy was faster on runs of 64 to 256 and as fast or
+-- up to 37% slower on runs of 384 to 4096, because glibc's memcpy uses `rep
+-- movsb` from 2112 bytes on.  On GHC HEAD 10.1.20260918 (2026-10-05), in views
+-- of 10000000 to 100000000 Doubles, it was up to 10% slower on runs of 4096 to
+-- 1048576 and faster past glibc's non-temporal threshold of 24 MiB.  Measured
+-- on Zen 3.
+--
+-- The count must be positive, as 'genericUnsafeFillStrided' asserts.  An
+-- innermost run at stride 0 reads its element, and an outer level at stride
+-- 0 writes its first block, before the extent is tested, so an extent of 0
+-- would read past the source or write into an empty result.  A caller of
+-- 'vUnsafeFillStrided' must pass a positive count, by the contract of the
 -- method.
 --
 -- This is written against 'Data.Vector.Generic', because
@@ -533,8 +569,9 @@ checkedT sh t@(T ats ao v)
 -- from the fastest fill of the micro-benchmark preserved at
 -- https://github.com/Mikolaj/orthotope/tree/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/
 -- as of the commit "Read the runs' elements as genericFillStrided does".  The
--- bang patterns are part of what was measured there.  One choice made for the
--- NCG, marked at its line, costs -fllvm a little.
+-- bang patterns are part of what was measured there.  The difference is the
+-- copied run.  One choice made for the NCG, marked at its line, costs -fllvm a
+-- little.
 --
 -- FastReshape.hs of orthotope has a similar fill for Storable vectors, behind
 -- an unsafeCast to Double or Float.  It was never in the cabal file.
@@ -550,19 +587,19 @@ checkedT sh t@(T ats ao v)
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27893).
 {-# INLINABLE genericUnsafeFillStrided #-}
 genericUnsafeFillStrided :: forall w a. (VG.Vector w a)
-                         => Axes -> Int -> Int -> w a -> w a
-genericUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
+                         => Int -> Axes -> Int -> Int -> w a -> w a
+genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao !l !v =
   assert (l > 0) $ VG.create fill
  where
   fill :: forall s. ST s (VG.Mutable w s a)
   fill = do
     out <- VGM.unsafeNew l
-    let -- The stepping run, an innermost run at any stride.  The source cursor
-        -- advances by the stride, and the loop is unrolled by two.  The run
-        -- body is INLINE so that 'walk' inlines it whatever its size.  Each
-        -- element is read by 'VG.unsafeIndexM' and then stored, because
-        -- 'VG.unsafeIndex' as the store's argument would leave in a boxed
-        -- result a thunk that holds the source vector.
+    let -- The stepping run, an innermost run at nonzero stride.  The source
+        -- cursor advances by the stride, and the loop is unrolled by two.  The
+        -- run bodies are INLINE so that 'walk' inlines them whatever their
+        -- size.  Each element is read by 'VG.unsafeIndexM' and then stored,
+        -- because 'VG.unsafeIndex' as the store's argument would leave in a
+        -- boxed result a thunk that holds the source vector.
         {-# INLINE writeRunStep #-}
         writeRunStep :: Int -> Int -> Int -> ST s ()
         writeRunStep !st !outPos !baseOff =
@@ -587,29 +624,85 @@ genericUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
                     VG.unsafeIndexM v srcNext >>= VGM.unsafeWrite out (o + 1)
                     inner (o + 2) (srcNext + st)
           in  inner outPos baseOff
+        -- The copied run, a run at stride 1 copied whole.
+        {-# INLINE writeRunCopy #-}
+        writeRunCopy :: Int -> Int -> ST s ()
+        writeRunCopy !outPos !baseOff =
+          VG.unsafeCopy (VGM.unsafeSlice outPos nInner out)
+                        (VG.unsafeSlice baseOff nInner v)
+        -- The broadcast run, the innermost run at stride 0.  Its element is
+        -- read once and stored in a loop unrolled by two, like the stepping
+        -- run.  Not unrolled, that loop cost 1.20 times as much as the stepping
+        -- run does here, at an innermost run of two elements, but unrolled it
+        -- is faster.  The read is by 'VG.unsafeIndexM', which keeps a thunk of
+        -- it out of a boxed result.
+        {-# INLINE writeRunSet #-}
+        writeRunSet :: Int -> Int -> ST s ()
+        writeRunSet !outPos !baseOff = do
+          x <- VG.unsafeIndexM v baseOff
+          let !oEnd = outPos + nInner
+              inner :: Int -> ST s ()
+              inner !o
+                | o + 1 >= oEnd =
+                    if o >= oEnd then return ()
+                    else VGM.unsafeWrite out o x
+                | otherwise = do
+                    VGM.unsafeWrite out o x
+                    VGM.unsafeWrite out (o + 1) x
+                    inner (o + 2)
+          -- 'VG.elemseq' forces x for unboxed elements and leaves a boxed
+          -- one unforced.  Specialization should simplify it to 'seq' or to
+          -- nothing.  Where it does not, as in an instance polymorphic in
+          -- 'Unbox a', it stays a call through the dictionary, which only the
+          -- Core of a caller at concrete arrays shows.
+          VG.elemseq v x (inner outPos)
+        -- Writes n copies in all of the block of blk elements at src, which
+        -- is already written.  An outer level at stride 0 uses it: the level
+        -- repeats what is below it, so one block is filled and then copied to
+        -- the other n - 1 positions.  If several levels have stride 0, the
+        -- topmost copies a block that the others have filled in the same way.
+        -- Each pass copies everything written so far onto what follows, so the
+        -- length doubles, and the last pass is clipped.  One copy per block
+        -- cost 2.3 times as much as filling each block by the stepping run, on
+        -- 200000 copies of 24 bytes, but copying by doubling is faster.
+        copies :: Int -> Int -> Int -> ST s ()
+        copies !n !blk !src = grow blk
+          where
+            !end = src + n * blk
+            grow :: Int -> ST s ()
+            grow !have
+              | src + have >= end = return ()
+              | otherwise = do
+                  let !len = min have (end - src - have)
+                  VGM.unsafeCopy (VGM.unsafeSlice (src + have) len out)
+                                 (VGM.unsafeSlice src len out)
+                  grow (have + len)
         -- @n@ blocks of @blk@ elements, each written by @body@ at a base offset
-        -- @st@ past the previous one.  The fused level and every level above it
-        -- use this.
+        -- @st@ past the previous one, or at stride 0 copied from the first.
+        -- The fused level and every level above it use this.
         {-# INLINE level #-}
         level :: (Int -> Int -> ST s ())
               -> Axis -> Int -> Int -> Int -> ST s ()
-        level body (Axis st n) !blk !outPos !baseOff =
-          let go :: Int -> Int -> Int -> ST s ()
-              go !k !op !boff
-                | k <= 0    = return ()
-                | otherwise = body op boff
-                              >> go (k - 1) (op + blk) (boff + st)
-          in  go n outPos baseOff
-          -- If a client specialises the fill instead of inlining it, full
-          -- laziness runs on the specialised copy before any simplification.
-          -- A loop that mentions nothing bound in 'run' is then floated
-          -- out of 'run' and becomes a heap closure, 56 to 80 bytes a call
-          -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).  This one
-          -- mentions st, from the Axis that 'run' takes out of its Nest, so it
-          -- stays in 'run' and becomes a join point.  That is why Fused has
-          -- an Axis.  Bounding the loop by an end computed from outPos works
-          -- too and is one instruction shorter, but on Zen 3 it ran slower at
-          -- innermost runs of two elements.
+        level body (Axis st n) !blk !outPos !baseOff
+          | st == 0 = body outPos baseOff >> copies n blk outPos
+          | otherwise =
+              let go :: Int -> Int -> Int -> ST s ()
+                  go !k !op !boff
+                    | k <= 0    = return ()
+                    | otherwise = body op boff
+                                  >> go (k - 1) (op + blk) (boff + st)
+              in  go n outPos baseOff
+              -- If a client specialises the fill instead of inlining
+              -- it, full laziness runs on the specialised copy
+              -- before any simplification.  A loop that mentions
+              -- nothing bound in 'run' is then floated out of 'run'
+              -- and becomes a heap closure, 56 to 80 bytes a call
+              -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).  This
+              -- one mentions st, from the Axis that 'run' takes out of its
+              -- Nest, so it stays in 'run' and becomes a join point.  That is
+              -- why Fused has an Axis.  Bounding the loop by an end computed
+              -- from outPos works too and is one instruction shorter, but on
+              -- Zen 3 it ran slower at innermost runs of two elements.
         -- The nest over the outer axes: at its core the fused level's innermost
         -- runs, and around it, for each level above, a loop of @n@ blocks of
         -- @blk@ elements.  It is data, so that each level is a known call of
@@ -645,24 +738,28 @@ genericUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
                   level (run inner) axis blk outPos baseOff
             in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
                     0 ao
-    -- Runs at stride 1 have a separate walk.  They are stepped with a stride
-    -- that GHC knows to be 1, because of the test @stInner == 1@.  In a client
-    -- that specialises the fill instead of inlining it, the known stride saved
-    -- a word a call and, at boxed and Unboxed elements, at least an instruction
-    -- an element, which is 6 to 10% on large views.
-    if stInner == 1 then walk (writeRunStep 1)
+    -- Runs at stride 1 have a separate walk.  A run of @copyRun@ elements or
+    -- more is copied whole, and a shorter one is stepped with a stride that
+    -- GHC knows to be 1, because of the test @stInner == 1@.  In a client that
+    -- specialises the fill instead of inlining it, the known stride saved a
+    -- word a call and, at boxed and Unboxed elements, at least an instruction
+    -- an element, which is 6 to 10% on large views.  That was measured before
+    -- long runs were copied.
+    if stInner == 0 then walk writeRunSet
+    else if stInner == 1 then
+      if nInner >= copyRun then walk writeRunCopy else walk (writeRunStep 1)
     else walk (writeRunStep stInner)
     return out
 
 -- The outer levels of a view as data, as 'genericUnsafeFillStrided' walks
--- them: the fused level over the innermost runs, or a level of @n@ blocks
--- of @blk@ elements at stride @st@.  Each has its 'Axis' from the list
--- of outer axes, for readability and a word less a level, up to 16 bytes
--- a call, with no other measurable effect.  Unlike in 'Axes', a boxed
--- 'Axis' does no harm here, because the list has built the box before the
--- loop, and 'run' and 'level' only take it apart.  A consumer that had to
--- build one would allocate in the loop.  'Fused' has the innermost level's
--- 'Axis' too, so that the loop over it mentions what 'run' takes apart
+-- them: the fused level over the innermost runs, or a level of @n@ blocks of
+-- @blk@ elements at stride @st@, where stride 0 copies the first.  Each has
+-- its 'Axis' from the list of outer axes, for readability and a word less a
+-- level, up to 16 bytes a call, with no other measurable effect.  Unlike in
+-- 'Axes', a boxed 'Axis' does no harm here, because the list has built the
+-- box before the loop, and 'run' and 'level' only take it apart.  A consumer
+-- that had to build one would allocate in the loop.  'Fused' has the innermost
+-- level's 'Axis' too, so that the loop over it mentions what 'run' takes apart
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
 data Nest = Fused !Axis | Level !Axis !Int !Nest
 
