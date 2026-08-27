@@ -91,13 +91,14 @@ test = testGroup "BenchViews"
              (allocUnder (scaled runsSumAFactor l) (\ a -> sumA a) l)
          | (n, l) <- otherViews, longRuns l ]
       ++ [ testCase "transposed runs, element by element"
-             (allocOver (scaled runsSumAFactor transposedBlock)
+             (allocOver (scaled sumAFactor transposedBlock)
                         (headOf elementwise) transposedBlock) ]
     -- The head of a list of vectors of a view of runs is one run, built in
     -- under 32768 bytes, the lists being lazy, where building every vector of
-    -- the list, the control, allocates over that.  The ordered list's head of
-    -- the same runs transposed is bounded by orderedHeadFactor, with listing
-    -- them element by element as its control.
+    -- the list, the control, allocates over that; so is the unordered list's
+    -- head of the same runs transposed.  The ordered list's head of those is
+    -- bounded by orderedHeadFactor, with listing them element by element as its
+    -- control.
   , optimisedGroup "list heads"
       [ testCase "ordered, runs"
           (allocUnder 32768 (headOf (\ s v -> I.toVectorListT s v)) runsBlock)
@@ -117,7 +118,15 @@ test = testGroup "BenchViews"
                       (headOf (\ s v -> I.toVectorListT s v)) transposedBlock)
       , testCase "ordered, transposed runs, element by element"
           (allocOver (scaled orderedHeadFactor transposedBlock)
-                     (headOf elementwise) transposedBlock) ]
+                     (headOf elementwise) transposedBlock)
+      , testCase "unordered, transposed runs"
+          (allocUnder 32768 (headOf (\ s v -> I.toUnorderedVectorListT s v))
+                      transposedBlock)
+      , testCase "unordered, transposed runs, every vector built"
+          (allocOver 32768
+                     (headOf (everyBuilt
+                                (\ s v -> I.toUnorderedVectorListT s v)))
+                     transposedBlock) ]
     -- == and mapA take a broadcast of a view that skips elements without its
     -- broadcast dimensions, and an empty view at once, in under 32768 bytes,
     -- where comparing or mapping every element of the broadcast, the controls,
@@ -275,11 +284,13 @@ toVectorFactor :: Double
 toVectorFactor = 2
 
 -- What sumA allocates, over the view's size, where the unordered list does
--- not take the view as one block.  On the transposed dense arrays of
--- mainViews, which it takes as one block, sumA allocates under 16384 bytes,
--- which listing one of them element by element exceeds.
+-- not take the view as one block: up to 2 on these views, under a bound that
+-- listing the transposed runs element by element, the control, exceeds.  On
+-- the transposed dense arrays of mainViews, which it takes as one block, sumA
+-- allocates under 16384 bytes, which listing one of them element by element
+-- exceeds.
 sumAFactor :: Double
-sumAFactor = 64
+sumAFactor = 4
 
 -- What building the head of the ordered list of a transposed view of runs
 -- allocates, over the view's size: the whole view filled, 1.0, under a bound
@@ -288,18 +299,17 @@ orderedHeadFactor :: Double
 orderedHeadFactor = 4
 
 -- What sumA allocates, over the view's size, on a view of the runs 'longRuns'
--- selects: a slice for each run, up to 0.21 on these views on GHC HEAD
--- 10.1.20261120 (2026-12-19), under a bound that listing the transposed runs
--- element by element, the control, exceeds, and that sumA would exceed if it
--- also copied the view or boxed each element, but on the two views smaller
--- than the bytes 'scaled' adds.
+-- selects: up to 0.08 on these views on GHC HEAD 10.1.20261120 (2026-12-19),
+-- under a bound that listing the transposed runs element by element, the
+-- control, exceeds, and that sumA would exceed if it boxed each element, but
+-- on the two views smaller than the bytes 'scaled' adds.
 runsSumAFactor :: Double
 runsSumAFactor = 1
 
 -- Whether the view's innermost dimension has stride 1 and an extent of 64 or
--- more, so that the lists of vectors slice it in runs of that length or longer
--- and a run's slice, about 100 bytes on GHC HEAD, adds a quarter of the run's
--- size at most.
+-- more, so that sumA, which builds no list of vectors but folds each run as its
+-- walk reaches it, folds runs of that length or longer and allocates little for
+-- each beside the run's size.
 longRuns :: Layout -> Bool
 longRuns (sh, ts, _, _) =
   not (null ts) && last ts == 1 && last sh >= 64
