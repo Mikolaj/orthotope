@@ -1014,6 +1014,7 @@ prop_sameElems v@(View sh _) =
       xs = map Just [0 .. n - 1]
       src = V.fromList xs
       x = mkView v xs
+      DI.A (DG.A _ t) = x
       same ys = and [ Just True == (samePtr <$> V.indexM src i
                                             <*> V.indexM ys k)
                     | (k, i) <- zip [0 ..] is ]
@@ -1026,6 +1027,7 @@ prop_sameElems v@(View sh _) =
       if not ptrEq then property True else
       conjoin $ map (uncurry counterexample)
         [ ("toVector", same (toVector x))
+        , ("toVectorListT", same (V.concat (I.toVectorListT (shapeL x) t)))
         , ("normalize", same (toVector (normalize x))) ]
 
 -- rnf forces every element of the view and no element outside it.
