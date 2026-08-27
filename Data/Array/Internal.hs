@@ -530,9 +530,9 @@ runBaseOffsetsT o0 outer = foldl' expand (VU.singleton o0) outer
 -- bang patterns are part of what was measured), but for the copied run; one
 -- choice made for the NCG, marked at the line it is on, costs -fllvm a little.
 --
--- The implementation is similar to what is in orthotope file
+-- The implementation is similar to what once was in orthotope file
 -- FastReshape.hs (a Storable-only odometer flatten behind an unsafeCast to
--- Double or Float, never in the cabal file).
+-- Double or Float, never in the cabal file, removed once subsumed by this).
 --
 -- INLINABLE, so that a client module specialises the fill at most once per
 -- instance of 'Vector' and element type instead of inlining it at
