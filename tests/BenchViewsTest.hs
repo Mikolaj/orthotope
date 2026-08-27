@@ -96,7 +96,8 @@ test = testGroup "BenchViews"
     -- The head of a list of vectors of a view of runs is one run, built in
     -- under 32768 bytes, the lists being lazy, where building every vector of
     -- the list, the control, allocates over that.  The ordered list's head of
-    -- the same runs transposed is bounded by orderedHeadFactor.
+    -- the same runs transposed is bounded by orderedHeadFactor, with listing
+    -- them element by element as its control.
   , optimisedGroup "list heads"
       [ testCase "ordered, runs"
           (allocUnder 32768 (headOf (\ s v -> I.toVectorListT s v)) runsBlock)
@@ -113,7 +114,10 @@ test = testGroup "BenchViews"
                      runsBlock)
       , testCase "ordered, transposed runs"
           (allocUnder (scaled orderedHeadFactor transposedBlock)
-                      (headOf (\ s v -> I.toVectorListT s v)) transposedBlock) ]
+                      (headOf (\ s v -> I.toVectorListT s v)) transposedBlock)
+      , testCase "ordered, transposed runs, element by element"
+          (allocOver (scaled orderedHeadFactor transposedBlock)
+                     (headOf elementwise) transposedBlock) ]
     -- == and mapA take a broadcast of a view that skips elements without its
     -- broadcast dimensions, and an empty view at once, in under 32768 bytes,
     -- where comparing or mapping every element of the broadcast, the controls,
@@ -216,7 +220,7 @@ unspecialisedRows =
       [ "/=", "/=.g", "==", "==.g", "==.rank3", "==.rank3.rev", "==.rank5"
       , "allA.opaque", "anyA.opaque", "compare", "compare.g", "compare.narrow"
       , "compare.rank5", "convert", "convert.rank5", "convertE", "fromList"
-      , "fromList.map", "indexIndex", "rerank.rank3", "zipWith3A"
+      , "fromList.map", "indexIndex", "reduce", "reduce.opaque", "zipWith3A"
       , "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR", "zipWith4A"
       , "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A", "zipWith5A.opaque"
       , "zipWith5A.rank5", "zipWithA.opaque" ] ]
@@ -278,13 +282,14 @@ sumAFactor :: Double
 sumAFactor = 64
 
 -- What building the head of the ordered list of a transposed view of runs
--- allocates, over the view's size.
+-- allocates, over the view's size: the whole view filled, 1.0, under a bound
+-- that listing it element by element, the control, exceeds.
 orderedHeadFactor :: Double
-orderedHeadFactor = 64
+orderedHeadFactor = 4
 
 -- What sumA allocates, over the view's size, on a view of the runs 'longRuns'
--- selects: a slice for each run, up to 0.33 on these views on GHC HEAD
--- 10.1.20261120 (2026-12-18), under a bound that listing the transposed runs
+-- selects: a slice for each run, up to 0.21 on these views on GHC HEAD
+-- 10.1.20261120 (2026-12-19), under a bound that listing the transposed runs
 -- element by element, the control, exceeds, and that sumA would exceed if it
 -- also copied the view or boxed each element, but on the two views smaller
 -- than the bytes 'scaled' adds.
@@ -293,7 +298,7 @@ runsSumAFactor = 1
 
 -- Whether the view's innermost dimension has stride 1 and an extent of 64 or
 -- more, so that the lists of vectors slice it in runs of that length or longer
--- and a run's slice, about 170 bytes on GHC HEAD, adds a third of the run's
+-- and a run's slice, about 100 bytes on GHC HEAD, adds a quarter of the run's
 -- size at most.
 longRuns :: Layout -> Bool
 longRuns (sh, ts, _, _) =

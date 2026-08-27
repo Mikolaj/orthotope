@@ -33,7 +33,6 @@ import Control.DeepSeq
 import Control.Exception (assert)
 import Control.Monad.ST (ST)
 import Data.Data (Data)
-import qualified Data.DList as DL
 import Data.Kind (Type)
 #if !MIN_VERSION_base(4,20,0)
 import Data.List (foldl')
@@ -114,10 +113,10 @@ class Vector v where
   -- of it, but for an assertion of a positive count that an optimised build
   -- drops unless asserts are kept, and read and write unchecked, so a call that
   -- breaks it reads outside the source or writes outside the result, which can
-  -- corrupt memory.  It makes 'toVectorT' fast: what that does not hand out as
-  -- a slice of the source it fills through it, over the view's canonical axes
-  -- ('routeT'), and the vector instances write a mutable buffer across runs,
-  -- which no other method can ('vGenerate' is stateless).
+  -- corrupt memory.  It makes 'toVectorT' and 'toVectorListT' fast: what they
+  -- do not hand out as slices of the source they fill through it, over the
+  -- view's canonical axes ('routeT'), and the vector instances write a mutable
+  -- buffer across runs, which no other method can ('vGenerate' is stateless).
   --
   -- The default is a terse but fast pure form, where the base-offsets
   -- table is built by expansion ('runBaseOffsetsT'), one division
@@ -517,7 +516,7 @@ runBaseOffsetsT o0 outer = foldl' expand (VU.singleton o0) outer
 -- zero-stride innermost run reads its one element, and a zero-stride level
 -- writes its innermost run or block, before reading the extent, so a zero
 -- extent would read past the source or write into an empty result.  Every entry
--- point of this module returns the empty vector before routing an empty
+-- point of this module returns the empty vector or list before routing an empty
 -- view here, and a caller of 'vUnsafeFillStrided' from outside owes the same,
 -- as part of the method's contract.
 --
@@ -733,13 +732,14 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao !l !v =
 data Nest = Fused !Axis | Level !Axis !Int !Nest
 
 -- | The route a non-empty view takes once canonicalized: what its consumer does
--- with it, which is what 'toVectorT' dispatches on.  A view of no elements
--- (@product sh == 0@) has no route: it is answered before one is computed.
+-- with it, which is what 'toVectorListT' and 'toVectorT' dispatch on.  A view
+-- of no elements (@product sh == 0@) has no route: each answers it before
+-- computing one.
 --
--- Three constructors: one slice, contiguous runs, or neither.  Every route
--- carries the offset it starts at and the count of elements it reads, which is
--- @product sh@, in every caller's hand, so that a consumer takes the route and
--- the vector and nothing beside them.
+-- Three constructors: slice the view, walk its runs as slices, or fill a vector
+-- from it.  Every route carries the offset it starts at and the count of
+-- elements it reads, which is @product sh@, in every caller's hand, so that a
+-- consumer takes the route and the vector and nothing beside them.
 --
 -- The system is mixed: some patterns of shape and strides are told apart
 -- here, as routes, and others, or the same ones again, further down, where
@@ -756,7 +756,7 @@ data Nest = Fused !Axis | Level !Axis !Int !Nest
 -- array operation produces.  The performance for such new patterns may not be
 -- ideal, but the routes are correct, because the uniform run length is uniquely
 -- determined for every non-empty canonical view and 'routeOfT' reads the route
--- off it alone.
+-- off it alone; the note at 'runSlicesT' says what the length is and is not.
 data Route
   = RSlice !Int !Int
       -- ^ the canonical strides are the natural ones: one contiguous
@@ -765,7 +765,8 @@ data Route
   | RRuns Axes !Int !Int
       -- ^ canonical innermost stride 1 under other dimensions:
       -- contiguous runs of the innermost extent, one per canonical
-      -- outer index, from the start, filled as one vector of the count
+      -- outer index, from the start; the count is not needed to walk
+      -- them, and is what they are filled by where one vector is asked
   | RFill Axes !Int !Int
       -- ^ any other canonical view, its uniform run length one: the
       -- conversions to vectors fill it as one vector of the count, from
@@ -818,7 +819,8 @@ data Axes = Axes !Int !Int !InnerFirst
 -- vector in row-major order) has the natural strides at whatever rank
 -- it was given, and a broadcast axis (a dimension of stride 0, all its
 -- indices reading one element) adjacent to another has become one with
--- it.  One pass of O(rank) list work.
+-- it; what the walks of the innermost dimension are, and are not, is
+-- said at 'runSlicesT'.  One pass of O(rank) list work.
 --
 -- 'routeT' answers a view of one element, rank 0 or every extent 1, as
 -- one slice from that count, so no view reaches its last equation and
@@ -863,7 +865,7 @@ canonicalizeT _ _ axes = axes
 -- dimension's arbitrary stride and a reshape's appended dimensions do
 -- not decide it, and the underlying vector never does: whether a slice
 -- is the whole vector is seen where the vector is handed out
--- ('wholeOrSliceT').
+-- ('wholeOrSliceT', 'toVectorListT').
 --
 -- The uniform run length of a canonical view is the innermost extent
 -- where the innermost stride is 1, and one element otherwise, and the
@@ -882,42 +884,165 @@ routeOfT start l (Axes 1 _ (InnerFirst [])) = RSlice start l
 routeOfT start l axes@(Axes 1 _ _) = RRuns axes start l
 routeOfT start l axes = RFill axes start l
 
+-- The slices of a view of contiguous runs, one per canonical outer
+-- index in row-major order, produced on demand.  The arguments are the
+-- canonical axes, the innermost at stride 1 and its extent the run
+-- length, the offset of the first run and the vector, then the cons
+-- and nil of the 'build' 'toVectorListT' is written under, so
+-- that a consumer folding the list fuses with the walk, holds no more
+-- of the list than it has reached and, stopping early, does no more of
+-- the walk.  The walk is 'offsetsT' with the innermost outer axis as
+-- its counter, a slice a position.
+--
+-- Each run that this function gives has the view's uniform run length:
+-- the run length of the coarsest partition of the view into equal runs.
+-- Each run is an innermost run at stride 1, and a walk stops at each
+-- carry.  Thus the canonical dimensions and the start offset give the
+-- number of runs and the start of each run.  A longer block of equal
+-- runs is not possible, because it contains the first carry.  That one
+-- is adjacent only when the merge equation holds, which the canonical
+-- form does not permit.
+--
+-- These runs are not the maximal runs.  A maximal run continues through
+-- a carry across two or more axes when that carry is adjacent.  Shape
+-- [2,2,2] has such a carry at strides [7,5,1], and at strides [2,0,1],
+-- which a stretched unit axis gives.  Thus the maximal runs are a
+-- property of the stride values, and the uniform runs are a property of
+-- the canonical structure.
+--
+-- To join two adjacent runs, the walk must compare the start of each
+-- run with the end of the run before it.  The walk must also hold one
+-- slice until the next run does not extend it.  The flat loop gives
+-- each slice to the consumer as soon as the walk reaches it and holds
+-- no slice back.  A slice held back is live across iterations, so a
+-- join can change the measured cost of the loop.  The join has a cost
+-- for each view of runs and a gain only for such strides, so it is not
+-- measured.
+--
+-- The bang on the vector is measured, not style: every use of it sits
+-- under the consumer's cons, so without the bang the walk is lazy in
+-- it, takes it boxed and re-enters it on every run for its length and
+-- address, most of the instructions a run of two elements costs.
+{-# INLINE runSlicesT #-}
+runSlicesT :: forall v a b. (Vector v, VecElem v a)
+           => Axes -> Int -> v a -> (v a -> b -> b) -> b -> b
+runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
+  outerOffsetsT outerAxes start (\p rest -> cons (vUnsafeSlice p n v) rest) nil
+
+-- The offsets of a counter axis's positions under the axes outside it,
+-- in row-major order, each handed to the step as the walk reaches it:
+-- the loop of 'runSlicesT'.  The arguments are the
+-- counter axis, the axes outside it innermost first, the start offset,
+-- and the step and nil of the 'build' fold the walk is written under.
+--
+-- 'go' walks the counter axis with a counter and a cursor, and 'block'
+-- holds the levels above it, an 'Odometer' stepped only when the
+-- counter runs out.  The counter counts down, so that the extent is not live
+-- across the loop: counting up, on GHC HEAD 10.1.20261120 (2026-12-19), the
+-- specialisation benchmark's reductions of small views of runs ran up to 5
+-- instructions a call more and allocated up to 24 bytes more.  One flat loop,
+-- and not a fold per level with
+-- the rest of the list passed down as a continuation: fused with a
+-- consumer's fold, the level form met at every level's exit a
+-- continuation it could not see and passed the accumulator to it lazily
+-- and boxed, a thunk and a box per run; here every continuation is
+-- 'go', 'block' or nil, all known to the compiler, so base's own left
+-- folds, 'sum' among them, see a strict known call and allocate nothing
+-- per run.
+--
+-- The odometer is a value, each level holding its own offset and its axis.  A
+-- carry loop before it collected the levels it reset, reversed them back on and
+-- undid the counter's stride arithmetic; against it the value form allocates 26
+-- to 35% less on windows over an array, retires up to 3.3% fewer instructions,
+-- and on one compiler executes two fewer taken branches a run on views of
+-- short runs, 'go' no longer carrying the odometer.  Not kept: the odometer an
+-- argument of 'go', which keeps the carry's run loop on that compiler; the axes
+-- as a second list beside the levels, one more value live across the run loop
+-- and 4.5% more instructions than the carry on a 3x3 window over 64 channels;
+-- and the initial state by 'foldl'' over the reversed axes, up to 0.5% fewer
+-- instructions, not attributed, for a reverse a walk.
+{-# INLINE offsetsT #-}
+offsetsT :: forall b. Axis -> [Axis] -> Int -> (Int -> b -> b) -> b -> b
+offsetsT (Axis sk dk) above !start step nil =
+  let block :: Int -> Odometer -> b
+      block !o outer =
+        let go :: Int -> Int -> b
+            go !c !p
+              | c > 0 = step p (go (c - 1) (p + sk))
+              | otherwise = case stepOdometer outer of
+                  OdoDone -> nil
+                  next@(OdoLevel oNext _ _ _) -> block oNext next
+        in  go dk o
+  in  block start
+            (odometerT start above)
+
+odometerT :: Int -> [Axis] -> Odometer
+odometerT !_ [] = OdoDone
+odometerT start (axis@(Axis _ d) : above) =
+  OdoLevel start d axis (odometerT start above)
+
+-- The offsets 'offsetsT' walks under the outer axes, innermost first, the
+-- start alone where there is no outer axis: the walk of 'runSlicesT'.  On
+-- 'RRuns' there is always an outer axis: 'routeOfT' sends a view of one run
+-- to 'RSlice', where it is the vector or one slice of it.
+{-# INLINE outerOffsetsT #-}
+outerOffsetsT :: [Axis] -> Int -> (Int -> b -> b) -> b -> b
+outerOffsetsT outer start step nil = case outer of
+  [] -> step start nil
+  axis : above -> offsetsT axis above start step nil
+
+-- The outer levels of the odometer of 'offsetsT', innermost first, each at an
+-- offset, with indices left, of an 'Axis', the canonical list's own, shared
+-- by every state of the level, so that a step allocates the level and nothing
+-- else: copied into the level, the stride and the extent cost a word a step and
+-- a fifth more allocation on windows over an array.  A strict list, hand-rolled
+-- so that a level and its cell are one object: a list cell cannot unpack a
+-- strict record, so a list of level records took two objects and a pointer hop
+-- a level, and two fifths more allocation on windows over an array.  The tail's
+-- bang makes 'odometerT' build the odometer whole; without it that
+-- leaves a thunk a level, 64 to 121 bytes an iteration on windows and under a
+-- tenth of a percent in instructions.
+data Odometer = OdoLevel !Int !Int !Axis !Odometer | OdoDone
+
+-- The odometer one step on, 'OdoDone' once it has gone round.
+stepOdometer :: Odometer -> Odometer
+stepOdometer OdoDone = OdoDone
+stepOdometer (OdoLevel o c axis@(Axis s d) outer)
+  | c > 1 = OdoLevel (o + s) (c - 1) axis outer
+  | otherwise = case stepOdometer outer of
+      OdoDone -> OdoDone
+      next@(OdoLevel oNext _ _ _) -> OdoLevel oNext d axis next
+
 -- Convert an array to a list of vectors, which together contain
 -- all the elements in the natural order.
 --
 -- An invariant: the returned list has no empty vectors, an empty
 -- array yielding the empty list.
 -- The minimum/maximum operations rely on this invariant.
+--
+-- The list is produced lazily: a consumer folds it slice by slice,
+-- holding no more of it than it has reached, where a table of the
+-- runs' offsets would do all its work before the consumer sees an
+-- element.  Written under one 'build' with the dispatch inside
+-- it, so that a fold applied to this list fuses with it whichever case
+-- the view takes.
 {-# INLINE toVectorListT #-}
 toVectorListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [v a]
-toVectorListT sh a@(T ats ao v) =
-  let l : ts' = getStridesT sh
-      -- Are strides ok from this point?
-      oks = scanr (&&) True (zipWith (==) ats ts')
-      loop (b:bs) (s:ss) (t:ts) !o =
-        if b then
-          -- All strides normal from this point,
-          -- so just take a slice of the underlying vector.
-          DL.singleton (vSlice o (s*t) v)
-        else
-          -- Strides are not normal, collect slices.
-          DL.concat [ loop bs ss ts (i*t + o) | i <- [0 .. s-1] ]
-      loop _ _ _ _ =  -- due to how @loop@ is called
-        error "toVectorListT: violated contract: not one stride per dimension"
-  in  if l == 0 then
-        -- An empty array, no vector
-        []
-      else if ats == ts' && vLength v == l then
-        -- All strides are normal, return entire vector
-        [v]
-      else if null sh then
-        [vSlice ao 1 v]
-      else if oks !! (length sh - 1) then  -- Special case for speed.
-        -- Innermost dimension is normal, so slices are non-trivial.
-        DL.toList $ loop oks sh ats ao
-      else
-        -- All slices would have length 1, going via a list is faster.
-        [vFromListN l $ toListT sh a]
+toVectorListT sh a@(T _ _ v) = build $ \cons nil ->
+  if l == 0 then nil else case routeT sh l a of
+    -- The whole vector is its own arm, not 'wholeOrSliceT' under one
+    -- 'cons': there a fused fold runs over the fields of either vector
+    -- after a join and re-stores them at every call it makes on an
+    -- element, and a list built of it holds a thunk selecting the vector.
+    RSlice ao n
+      | ao == 0 && vLength v == n -> cons v nil
+      | otherwise -> cons (vSlice ao n v) nil
+    RRuns axes ao _ -> runSlicesT axes ao v cons nil
+    RFill axes ao n ->
+      -- No slice can be taken.  Fill the result through 'vUnsafeFillStrided',
+      -- whose vector-backed instances write a mutable buffer directly.
+      cons (vUnsafeFillStrided axes ao n v) nil
+  where !l = product sh
 
 -- The slice of the vector an 'RSlice' route stands for, at an offset
 -- and of a length: the vector itself where the slice is all of it, so
@@ -949,7 +1074,7 @@ sliceOfT sh (T ats ao v)
         denseSize _ _ = 1
 
 -- Convert an array to one vector holding all the elements in the
--- natural order.  Dispatches on the view's route, as 'routeT' gives it: a
+-- natural order.  Dispatches as 'toVectorListT' does, except that a
 -- view of contiguous runs is filled through 'vUnsafeFillStrided' rather than
 -- sliced and concatenated: in the micro-benchmark preserved at
 -- https://github.com/Mikolaj/orthotope/tree/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/,
@@ -1253,7 +1378,16 @@ reverseT rs sh (T ats ao v) = T rts ro v
 {-# INLINE reduceT #-}
 reduceT :: (Vector v, VecElem v a) =>
            ShapeL -> (a -> a -> a) -> a -> T v a -> T v a
-reduceT sh f z = scalarT . foldl' (vFold f) z . toVectorListT sh
+reduceT sh f z = scalarT . foldl' foldSlice z . toVectorListT sh
+  where -- Out of line, so that the loop over a slice's elements, which calls
+        -- f, is not inside the walk of 'toVectorListT''s runs, the walk's
+        -- variables live across every call.  With the fold in line in each
+        -- of the routes' arms, the specialisation benchmark's reduce runs up
+        -- to 16% more instructions on large arrays, though up to 37 fewer
+        -- a call on empty and most small ones, and allocates 16 bytes less,
+        -- on GHC HEAD 10.1.20261120 (2026-12-19).
+        {-# NOINLINE foldSlice #-}
+        foldSlice acc x = vFold f acc x
 
 -- Right fold via toListT.
 {-# INLINE foldrT #-}
