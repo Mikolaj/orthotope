@@ -353,7 +353,8 @@ test = testGroup "DynamicS" $
       -- A strided view of elements of size 0.
       unit_1 = let u = fromList [2,3] (replicate 6 ()) :: Array ()
                in  assertEqual "1" 6 (V.length (toVector (transpose [1,0] u)))
-      -- Rows of 600 Word8s, 600 bytes.
+      -- Rows of 600 Word8s reach the fill's whole-run copy, which starts at 16
+      -- elements.
       wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
                                     | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
                       (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))

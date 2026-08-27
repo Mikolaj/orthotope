@@ -12,6 +12,7 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE MagicHash #-}
 module DynamicTest(test) where
 
 import Control.DeepSeq (rnf)
@@ -28,11 +29,12 @@ import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
+import GHC.Exts (isTrue#, reallyUnsafePtrEquality#)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Test.QuickCheck (Property, choose, conjoin, counterexample, elements,
-                        forAll, property, vectorOf, (.&&.), (===))
+import Test.QuickCheck (Property, choose, classify, conjoin, counterexample,
+                        elements, forAll, property, vectorOf, (.&&.), (===))
 import Text.Read (readMaybe)
 import Views (Owns(..), View(..), assertThrowsIn, assertThrowsWith,
               assertWhnfThrowsIn, failsWith, genRawView, mkView, testPropertyN,
@@ -857,6 +859,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_lazy" prop_lazy
         , testPropertyN "prop_longRuns" prop_longRuns
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
+        , testPropertyN "prop_sameElems" prop_sameElems
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_convert" prop_convert
         ]
@@ -996,6 +999,34 @@ prop_longRuns =
 prop_allSameALazy :: View -> Property
 prop_allSameALazy v@(View sh _) =
   allSameA (mkView v (replicate (product sh) (undefined :: L))) === True
+
+-- The two are one heap object; neither is forced.
+samePtr :: a -> a -> Bool
+samePtr a b = isTrue# (reallyUnsafePtrEquality# a b)
+
+-- The vectors built from a boxed view hold the elements of its source
+-- themselves and not suspended reads of them, which would keep the source
+-- vector alive.
+prop_sameElems :: View -> Property
+prop_sameElems v@(View sh _) =
+  let n = product sh
+      is = viewIndices v
+      xs = map Just [0 .. n - 1]
+      src = V.fromList xs
+      x = mkView v xs
+      same ys = and [ Just True == (samePtr <$> V.indexM src i
+                                            <*> V.indexM ys k)
+                    | (k, i) <- zip [0 ..] is ]
+      -- The control: an element read from the vector and from vector's copy of
+      -- the vector, one heap object unless the build, as a coverage one can,
+      -- tells them apart.
+      ptrEq = n == 0 || Just True == (samePtr <$> V.indexM src 0
+                                              <*> V.indexM (V.force src) 0)
+  in  classify (not ptrEq) "pointer equality unavailable" $
+      if not ptrEq then property True else
+      conjoin $ map (uncurry counterexample)
+        [ ("toVector", same (toVector x))
+        , ("normalize", same (toVector (normalize x))) ]
 
 -- rnf forces every element of the view and no element outside it.
 prop_rnf :: View -> Property

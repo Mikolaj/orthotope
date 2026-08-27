@@ -96,6 +96,8 @@ instance Vector V.Vector where
   vFold = V.foldl'
   {-# INLINE vSlice #-}
   vSlice = V.slice
+  {-# INLINE vUnsafeSlice #-}
+  vUnsafeSlice = V.unsafeSlice
   {-# INLINE vSum #-}
   vSum = V.sum
   {-# INLINE vProduct #-}

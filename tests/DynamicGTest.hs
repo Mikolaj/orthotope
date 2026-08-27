@@ -339,8 +339,10 @@ prop_copy v =
 
 -- prop_pad and prop_copy at views of rows of 5, 6, 16 or 17 elements, each
 -- lying in order in the vector: two rows apart, three overlapping windows of
--- each of two rows, in a vector short enough for upTo at Word8, and one row
--- and two rows broadcast three times, under a dimension of stride 0.
+-- each of two rows, which the canonical dimensions do not merge, in a vector
+-- short enough for upTo at Word8, one row broadcast three times and two rows
+-- broadcast three times, so that the fill walks a level under the rows' own,
+-- at stride 0 at the rows' level and above it.
 prop_longRows :: forall v a . ( Owns (v a), I.Vector v, I.VecElem v a, Elem a
                               , Eq (v a) ) =>
                  Property
