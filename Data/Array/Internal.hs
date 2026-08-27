@@ -115,6 +115,11 @@ class Vector v where
   vFromListExactN n xs =
     maybe (Right (vFromListN n xs)) Left (lengthMismatch n xs)
 
+  -- | 'vSlice' of a slice that is in bounds.  The instance need not check that.
+  -- The default is 'vSlice', and the vector instances slice without the check.
+  vUnsafeSlice :: (VecElem v a) => Int -> Int -> v a -> v a
+  vUnsafeSlice = vSlice
+
   -- | Materialize a strided view in row-major order, without checks.  The
   -- arguments are the axes of the view (a t'Axes'), the offset, the count of
   -- elements and the source vector.  The contract is that every extent in
@@ -123,18 +128,20 @@ class Vector v where
   -- vector-backed instances assert a positive count, but an optimised build
   -- drops the assertion unless asserts are kept, and they check nothing else.
   -- A call that breaks the contract can read outside the source or write
-  -- outside the result, which can corrupt memory.  This method makes a fast
-  -- 'toVectorListT' possible.  If the innermost dimension is strided, no
-  -- slice can be taken.  The fast fills for that case write a mutable result
-  -- buffer across runs, which no existing method can express ('vGenerate' is
-  -- stateless).
+  -- outside the result, which can corrupt memory.  'toVectorT' calls this
+  -- method, with the canonical axes of the view ('routeT'), for everything that
+  -- it does not return as a slice of the source.  That makes it fast, because
+  -- the vector instances write all the runs into one mutable buffer.
   --
   -- The default is short and pure.  It lists the offsets of the view's
   -- elements by expansion, an axis at a time from the outermost, and reads
   -- the element at each.  The vector-backed instances override it with
   -- 'genericUnsafeFillStrided', which is faster, and each passes it the run
-  -- length from which runs are copied whole.  The speed of the default does not
-  -- matter.
+  -- length from which runs are copied whole.  With the default, every view
+  -- that is not one slice is filled element by element, even if its runs are
+  -- long, and that slows down 'toVectorT' and the operations built on it.  An
+  -- instance should therefore override this, by 'genericUnsafeFillStrided' if
+  -- its vector type is in 'Data.Vector.Generic.Vector'.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
     vFromListN l [vIndex v p | p <- foldr expand [ao] axes]
@@ -233,6 +240,13 @@ prettyShowL l = render . pPrintPrec l 0
 -- including the elements outside the view, so two equal arrays can differ
 -- there.
 --
+-- The comments below use these terms.  A /view/ is a @T@ taken with its shape.
+-- A /walk/ is one traversal of a view, of some of its axes or of a list.  An
+-- /innermost run/ is what one walk of the innermost axis of a view yields; its
+-- elements are consecutive in the result, whatever the stride.  A /run/ is a
+-- stretch of elements of a view that are consecutive in the vector, in the
+-- order of the view.  An innermost run is a run if the innermost stride is 1.
+--
 -- To avoid manipulating the data the indexing into the vector containing
 -- the data is somewhat complex.  To find where item /i/ of the outermost
 -- dimension starts you calculate vector index @offset + i*strides[0]@.
@@ -253,11 +267,12 @@ prettyShowL l = render . pPrintPrec l 0
 --   vector.
 --
 -- Any function may rely on this without checking it.  At the vector instances,
--- the operations read and slice under the bounds checks of the vector package.
--- Given a @T@ that breaks the contract, they can fail with an error of that
--- package or of another function, or return a wrong result.  Code that builds
--- a @T@ by hand, by its constructor or by a generic traversal, has to meet the
--- contract, and 'checkedT' checks it:
+-- the operations may read and slice without checks.  Given a @T@ that breaks
+-- the contract, they can return a wrong result.  They can also read memory
+-- outside the vector or crash, unless vector's unsafe checks are on, as
+-- cabal.project.checks sets them.  Code that builds a @T@ by hand, by its
+-- constructor or by a generic traversal, has to meet the contract, and
+-- 'checkedT' checks it:
 -- @checkedT sh (T strides offset vector)@.  An error that names 'checkedT' says
 -- that a @T@ breaks the contract, whichever function finds that.
 --
@@ -349,8 +364,10 @@ equalT s s' x@(T _ _ vx) y@(T _ _ vy)
   | strides x == strides y =
       let (_, rs, x') = dropBroadcastT s x
           (_, _, y') = dropBroadcastT s y
-      in  toVectorT rs x' == toVectorT rs y'
-  | otherwise = toVectorT s x == toVectorT s y
+          !l = product rs
+      in  nonEmptyVectorT rs l x' == nonEmptyVectorT rs l y'
+  | otherwise = let !l = product s
+                in  nonEmptyVectorT s l x == nonEmptyVectorT s l y
   where eqWith u w !ox !oy !k = loop u w 0
           where loop !u' !w' !i = i >= k
                   || (vIndex u' (ox + i) == vIndex w' (oy + i)
@@ -360,7 +377,10 @@ equalT s s' x@(T _ _ vx) y@(T _ _ vy)
 {-# INLINABLE compareT #-}
 compareT :: (Vector v, VecElem v a, Ord a, Ord (v a))
             => ShapeL -> T v a -> T v a -> Ordering
-compareT s x y = compare (toVectorT s x) (toVectorT s y)
+compareT s x y
+  | l == 0 = EQ
+  | otherwise = compare (nonEmptyVectorT s l x) (nonEmptyVectorT s l y)
+  where !l = product s
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
@@ -492,8 +512,8 @@ constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
 
 -- | The given @T@, if with the given shape it meets the contract of the
 -- type t'T'.  One that breaks it fails here, with an error saying "violated
--- contract" and which part it breaks.  An operation on it could fail with
--- another error or return a wrong result.  This is for code that builds a @T@
+-- contract" and which part it breaks.  An operation on it could return a wrong
+-- result, read outside the vector or crash.  This is for code that builds a @T@
 -- by hand: the operations of the array modules rely on the contract and do not
 -- call it.
 {-# INLINABLE checkedT #-}
@@ -526,15 +546,19 @@ checkedT sh t@(T ats ao v)
 -- innermost run at stride 0 reads its element once and stores it repeatedly,
 -- which is decided once a fill.  An outer level of stride 0 fills the block
 -- below it once and copies it onto its other positions by doubling, which is
--- decided each time the walk enters the level.
+-- decided each time the walk enters the level.  With canonical dimensions
+-- ('routeT') the cases apply wherever they can, and with any others the fill is
+-- still correct.
 --
 -- A run at stride 1 of @copyRun@ elements or more is copied whole, by one
--- 'VG.unsafeCopy'.  A copy costs about the same at any length up to some
--- hundreds of bytes, while the loop costs the same for each element, whatever
--- its size, so the threshold is a count of elements.  The loop also pays GHC's
--- write barrier for each boxed element: a store to the array's header, a card
--- marked and a test for the nonmoving collector.  The copy pays it once a run,
--- and Storable and Unboxed stores have no barrier.
+-- 'VG.unsafeCopy'.  That is decided in the stride-1 branch below, and not by
+-- 'RRuns', so that each instance can pick @copyRun@.  A copy costs about the
+-- same at any length up to some hundreds of bytes, while the loop costs the
+-- same for each element, whatever its size, so the threshold is a count of
+-- elements.  The loop also pays GHC's write barrier for each boxed element:
+-- a store to the array's header, a card marked and a test for the nonmoving
+-- collector.  The copy pays it once a run, and Storable and Unboxed stores have
+-- no barrier.
 --
 -- Boxed vectors copy runs of 5 elements or more.  On GHC HEAD 10.1.20260918
 -- (2026-10-05), on 200000 elements, the copy took the same time as the loop on
@@ -554,11 +578,12 @@ checkedT sh t@(T ats ao v)
 -- on Zen 3.
 --
 -- The count must be positive, as 'genericUnsafeFillStrided' asserts.  An
--- innermost run at stride 0 reads its element, and an outer level at stride
--- 0 writes its first block, before the extent is tested, so an extent of 0
--- would read past the source or write into an empty result.  A caller of
--- 'vUnsafeFillStrided' must pass a positive count, by the contract of the
--- method.
+-- innermost run at stride 0 reads its element, and an outer level at stride 0
+-- writes its first block, before the extent is tested, so an extent of 0 would
+-- read past the source or write into an empty result.  Every entry point of
+-- this module returns the empty vector before it routes an empty view here.  An
+-- outside caller of 'vUnsafeFillStrided' must do the same, by the contract of
+-- the method.
 --
 -- This is written against 'Data.Vector.Generic', because
 -- orthotope's 'Vector' class deliberately has no mutable vectors,
@@ -728,7 +753,8 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao !l !v =
                 -- that the fill calls.  If it were inlined into the fill's
                 -- body, the result's buffer and length would stay live across
                 -- it (https://gitlab.haskell.org/ghc/ghc/-/work_items/27737).
-                -- Variants that broke either ran 6.5 to 22% more instructions.
+                -- Variants that broke either ran 6.5 to 22% more instructions
+                -- on views that take 'RFill'.
                 run (Fused axis) !outPos !baseOff =
                   level writeRun axis nInner outPos baseOff
                 run (Level axis blk inner) !outPos !baseOff =
@@ -760,6 +786,43 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao !l !v =
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
 data Nest = Fused !Axis | Level !Axis !Int !Nest
 
+-- | The route of a canonicalized non-empty view: what its consumer does with
+-- it.  'toVectorT' dispatches on it.  A view of no elements (@product sh == 0@)
+-- has no route, and 'toVectorT' returns its result before computing one.
+--
+-- The three constructors are: one slice, contiguous runs, or neither.  Each has
+-- the offset at which it starts and the count of elements it reads, so that a
+-- consumer needs only the route and the vector.  The count is @product sh@.
+--
+-- Some patterns of shape and strides have a route, and others are told apart
+-- further down, in 'genericUnsafeFillStrided'.  It tells runs from strided
+-- views by the innermost stride, as 'routeOfT' does, and finds broadcasts,
+-- which have no route, in the innermost axis and at each outer level.  The
+-- split was made case by case, mostly for speed.  No system with a route for
+-- every pattern was ever built and optimized to compare with it, so a better
+-- one may exist.
+--
+-- The constructors are limited by what the vector API can express, and their
+-- set changes when that API does (e.g., with a reverse copy, a reversed
+-- contiguous view would get a route).  A new pattern of shape and strides
+-- (e.g., windows whose runs overlap), typically from a new array operation,
+-- needs no new constructor.  Its performance may not be ideal, but its route
+-- is correct, because 'routeOfT' computes the route only from the uniform run
+-- length, which is unique for every non-empty canonical view.
+data Route
+  = RSlice !Int !Int
+      -- ^ The canonical strides are the natural ones: one contiguous slice of
+      -- the vector, at the start and of the count.  Rank 0 is here too: no
+      -- dimensions, no strides, one element.
+  | RRuns Axes !Int !Int
+      -- ^ The canonical innermost stride is 1, under other dimensions:
+      -- contiguous runs of the innermost extent, one per canonical outer index,
+      -- from the start.  They are filled as one vector of the count.
+  | RFill Axes !Int !Int
+      -- ^ Any other canonical view, whose uniform run length is one.  The
+      -- conversions to vectors fill one vector of the count from it, from the
+      -- start.
+
 -- | An axis as its stride and extent.
 data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
 
@@ -777,7 +840,83 @@ newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
 -- same, because every consumer took it apart.  As the head of the list, with
 -- t'InnerFirst' in place of this type, it cost a built t'Axis' and cons a call,
 -- 35 to 48 bytes, and more instructions in all but one case.
-data Axes = Axes !Int !Int InnerFirst
+data Axes = Axes !Int !Int !InnerFirst
+
+-- @routeT sh l a@ is the route of the view of @a@ at shape @sh@.  It requires
+-- one stride in @a@ per dimension of @sh@, @l == product sh@ and @l > 0@.  On
+-- other arguments it fails or returns a wrong route.
+--
+-- It canonicalizes the view on the way.  The canonical axes describe, over the
+-- same vector and offset, an array with the same elements in row-major order,
+-- the order in which 'toVectorT' materializes.  Two rewrites preserve that.
+-- The first drops the dimensions of extent 1, which contribute @0 * stride@ to
+-- every index, whatever their stride.  The second merges each adjacent pair of
+-- dimensions where @st_outer == n_inner * st_inner@, by the distributivity of
+-- the index sum, so it holds for negative strides too.  After them no extent is
+-- 1 and no adjacent pair satisfies that equation.
+--
+-- A dense array, whose elements fill a contiguous piece of the vector in
+-- row-major order, therefore has the natural strides, whatever rank it was
+-- given.  Adjacent broadcast axes, dimensions of stride 0, have become one.
+-- All this is one pass of O(rank) list work.
+--
+-- A view of one element, of rank 0 or with every extent 1, is one slice by
+-- its count.  No view therefore reaches the last equation of 'routeT', and
+-- 'canonicalizeT' always meets an axis of extent other than 1.
+{-# INLINE routeT #-}
+routeT :: ShapeL -> Int -> T v a -> Route
+routeT _ 1 (T _ ao _) = RSlice ao 1
+routeT (n : ns) l (T (st : sts) ao _) =
+  routeOfT ao l (canonicalizeT sts ns (Axes st n (InnerFirst [])))
+routeT _ _ _ =
+  error "routeT: violated contract: l /= product sh, or too few strides"
+
+-- The merge loop of 'routeT', which keeps the order of the view.  Its 'Axes'
+-- come last, because with them first, GHC took each axis of extent other than 1
+-- apart twice.  The loop goes from the outermost axis in and carries the last
+-- axis it kept as a stride and an extent.  If that stride is the product of
+-- the stride and the extent of the next axis, it merges the two.  If not, it
+-- drops the carried axis if that has extent 1, and otherwise puts it in the
+-- list.  The list is innermost first, as 'InnerFirst', so that a consumer gets
+-- the innermost axis by a pattern match.  The loop is out of line, so that its
+-- code is not copied wherever 'routeT' is inlined.  Its 'Axes' are passed and
+-- returned unboxed, by worker/wrapper.  Returning the merged list instead cost
+-- a built innermost axis and cons a call, 48 bytes, and a 'Maybe' of the merged
+-- axes 63 to 240 bytes.
+canonicalizeT :: [Int] -> ShapeL -> Axes -> Axes
+canonicalizeT (_ : sts) (1 : ns) !axes = canonicalizeT sts ns axes
+canonicalizeT (st : sts) (n : ns) (Axes stHead nHead irest@(InnerFirst rest))
+  | stHead == n * st = canonicalizeT sts ns (Axes st (nHead * n) irest)
+  | nHead == 1 = canonicalizeT sts ns (Axes st n irest)
+  | otherwise =
+      canonicalizeT sts ns (Axes st n (InnerFirst (Axis stHead nHead : rest)))
+canonicalizeT _ _ axes = axes
+
+-- The route of a view given as its canonical axes, at a start offset and with
+-- an element count.  'routeT' calls this for the view as it is, at the end of
+-- its merge loop.  'routeT' returns a view with no canonical axis, which has
+-- one element, as one slice without this.
+--
+-- The route depends only on the canonical axes ('routeT'), and not on the
+-- stride of a dimension of extent 1 or on dimensions that a reshape appended.
+-- It does not depend on the vector: whether a slice is the whole vector is
+-- tested where the vector is returned ('wholeOrSliceT').
+--
+-- The uniform run length of a canonical view is the innermost extent if the
+-- innermost stride is 1, and one element otherwise.  The route is 'RSlice' if
+-- that length is the count, 'RRuns' if it is less, and 'RFill' if it is one
+-- element.
+--
+-- The canonical rank decides whether the canonical strides are the natural
+-- ones, so no list of strides is built and compared.  Natural strides at rank
+-- 2 or more satisfy the merge equation of 'routeT' at every adjacent pair, and
+-- after the merge no pair does.  A canonical view is therefore natural only at
+-- rank 0, or at rank 1 with stride 1.
+{-# INLINE routeOfT #-}
+routeOfT :: Int -> Int -> Axes -> Route
+routeOfT start l (Axes 1 _ (InnerFirst [])) = RSlice start l
+routeOfT start l axes@(Axes 1 _ _) = RRuns axes start l
+routeOfT start l axes = RFill axes start l
 
 -- Convert an array to a list of vectors, which together contain
 -- all the elements in the natural order.
@@ -826,6 +965,15 @@ normalStrides !p (t:ts) (t':ts') =
 normalStrides _ [] [] = True
 normalStrides _ _ _ = False
 
+-- The slice of the vector for an 'RSlice' route, at an offset and of a length,
+-- or the vector if the slice is all of it, so that the conversion of a dense
+-- array allocates no new header.
+{-# INLINE wholeOrSliceT #-}
+wholeOrSliceT :: (Vector v, VecElem v a) => Int -> Int -> v a -> v a
+wholeOrSliceT ao l v
+  | ao == 0 && vLength v == l = v
+  | otherwise = vSlice ao l v
+
 -- The view as a slice of its vector, if its elements lie there one after
 -- another in the linearization order.  An empty view gives Nothing, because its
 -- offset can lie past the end of its vector.
@@ -847,11 +995,54 @@ sliceOfT sh (T ats ao v)
           where !n = denseSize ss ts
         denseSize _ _ = 1
 
+-- Convert an array to one vector holding all the elements in the natural
+-- order.  It dispatches on the route that 'routeT' returns for the
+-- view.  A view of contiguous runs is filled by 'vUnsafeFillStrided'
+-- instead of sliced and concatenated.  In the micro-benchmark preserved at
+-- https://github.com/Mikolaj/orthotope/tree/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/,
+-- on runs of nine elements, the slice list takes the same time as the
+-- fill and allocates several times the result in slice headers and list
+-- cells.  The fill copies a run whole if it is long enough for the instance
+-- ('genericUnsafeFillStrided').  On 200000 boxed Doubles that took 0.36 to 0.46
+-- of the slice list's time in runs of 5 to 16, and the same time from runs of
+-- 1000 on.
 {-# INLINE toVectorT #-}
 toVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
-toVectorT sh a = case toVectorListT sh a of
-  [v] -> v
-  l -> vConcat l
+toVectorT sh a@(T _ _ v)
+  | l == 0 = vEmpty
+  | otherwise = routeVectorT v (routeT sh l a)
+  where !l = product sh
+
+-- 'toVectorT' given the size.
+{-# INLINE sizedVectorT #-}
+sizedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
+sizedVectorT sh !l a@(T _ _ v)
+  | l == 0 = vEmpty
+  | otherwise = routeVectorT v (routeT sh l a)
+
+-- The size of a shape, out of line.  Inlined where the size is passed to
+-- 'routeT', the loop of product evaluates the cells and elements of the shape
+-- there.  Across those evaluations GHC saves the three fields of the vector
+-- instead of the vector, which cost append 5 more instructions an array on GHC
+-- HEAD 10.1.20261120 (2026-12-17).
+{-# NOINLINE shapeSizeT #-}
+shapeSizeT :: ShapeL -> Int
+shapeSizeT = product
+
+-- 'toVectorT' of an array that is not empty, given its size.  It is for callers
+-- that test the size once for all the arrays they convert, as the zips do,
+-- or that convert only non-empty arrays.  A slice is taken even of the whole
+-- vector.  With 'wholeOrSliceT', the zip's loop would follow the join of its
+-- two outcomes, and the output buffer, now saved once before the loop, would be
+-- stored and reloaded at every element.  On large dense Storable zipWith3A that
+-- cost 5 instructions an element, 2% of the call, on GHC HEAD 10.1.20261120
+-- (2026-12-17).
+{-# INLINE nonEmptyVectorT #-}
+nonEmptyVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
+nonEmptyVectorT sh !l a@(T _ _ v) = case routeT sh l a of
+  RSlice ao n -> vUnsafeSlice ao n v
+  RRuns axes ao n -> vUnsafeFillStrided axes ao n v
+  RFill axes ao n -> vUnsafeFillStrided axes ao n v
 
 -- Put the array into a vector of just its elements, in the linearization order.
 -- If the elements already lie in that order one after another in its vector,
@@ -863,7 +1054,7 @@ toVectorT sh a = case toVectorListT sh a of
 normalizeT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
 normalizeT sh t = fromVectorT sh $ case sliceOfT sh t of
   Just v -> v
-  Nothing -> toVectorT sh t
+  Nothing -> sizedVectorT sh (shapeSizeT sh) t
 
 -- The view with k dimensions of stride 0 inserted before its dimension d,
 -- sharing the vector.  If their extent is 1, they add no element, and if it is
@@ -880,7 +1071,16 @@ insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
 forceT sh t = fromVectorT sh $ case sliceOfT sh t of
   Just v -> vForce v
-  Nothing -> toVectorT sh t
+  Nothing -> sizedVectorT sh (shapeSizeT sh) t
+
+-- The vector of a route: one slice of the vector, or the view filled as one
+-- vector, also if it consists of runs.
+{-# INLINE routeVectorT #-}
+routeVectorT :: (Vector v, VecElem v a) => v a -> Route -> v a
+routeVectorT v route = case route of
+  RSlice ao l -> wholeOrSliceT ao l v
+  RRuns axes ao l -> vUnsafeFillStrided axes ao l v
+  RFill axes ao l -> vUnsafeFillStrided axes ao l v
 
 -- Convert to a list of vectors containing altogether the right elements,
 -- but not necessarily in the right order.
@@ -1027,9 +1227,10 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
       -- Second vector has length 1, so use a map instead.
       vUnsafeWithElem v' 0 $ \ y -> mapT sh (`f` y) t
     (_, _) ->
-      let cv  = toVectorT sh t
-          cv' = toVectorT sh t'
-      in  fromVectorT sh $ vZipWith f cv cv'
+      let !l  = product sh
+          cv  = nonEmptyVectorT sh l t
+          cv' = nonEmptyVectorT sh l t'
+      in  fromVectorT sh $ if l == 0 then vEmpty else vZipWith f cv cv'
 
 -- Zip three arrays with a function.
 {-# INLINE zipWith3T #-}
@@ -1043,29 +1244,35 @@ zipWith3T sh f (T ss _ v) (T _ _ v') (T _ _ v'') |
     vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
       vUnsafeWithElem v'' 0 $ \ z ->
         T ss 0 $ vSingleton $ f x y z
-zipWith3T sh f t t' t'' = fromVectorT sh $ vZipWith3 f v v' v''
-  where v   = toVectorT sh t
-        v'  = toVectorT sh t'
-        v'' = toVectorT sh t''
+zipWith3T sh f t t' t'' = fromVectorT sh $
+  if l == 0 then vEmpty else vZipWith3 f v v' v''
+  where !l  = product sh
+        v   = nonEmptyVectorT sh l t
+        v'  = nonEmptyVectorT sh l t'
+        v'' = nonEmptyVectorT sh l t''
 
 -- Zip four arrays with a function.
 {-# INLINE zipWith4T #-}
 zipWith4T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d, VecElem v e) => ShapeL -> (a -> b -> c -> d -> e) -> T v a -> T v b -> T v c -> T v d -> T v e
-zipWith4T sh f t t' t'' t''' = fromVectorT sh $ vZipWith4 f v v' v'' v'''
-  where v   = toVectorT sh t
-        v'  = toVectorT sh t'
-        v'' = toVectorT sh t''
-        v'''= toVectorT sh t'''
+zipWith4T sh f t t' t'' t''' = fromVectorT sh $
+  if l == 0 then vEmpty else vZipWith4 f v v' v'' v'''
+  where !l  = product sh
+        v   = nonEmptyVectorT sh l t
+        v'  = nonEmptyVectorT sh l t'
+        v'' = nonEmptyVectorT sh l t''
+        v'''= nonEmptyVectorT sh l t'''
 
 -- Zip five arrays with a function.
 {-# INLINE zipWith5T #-}
 zipWith5T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d, VecElem v e, VecElem v f) => ShapeL -> (a -> b -> c -> d -> e -> f) -> T v a -> T v b -> T v c -> T v d -> T v e -> T v f
-zipWith5T sh f t t' t'' t''' t'''' = fromVectorT sh $ vZipWith5 f v v' v'' v''' v''''
-  where v   = toVectorT sh t
-        v'  = toVectorT sh t'
-        v'' = toVectorT sh t''
-        v'''= toVectorT sh t'''
-        v''''= toVectorT sh t''''
+zipWith5T sh f t t' t'' t''' t'''' = fromVectorT sh $
+  if l == 0 then vEmpty else vZipWith5 f v v' v'' v''' v''''
+  where !l  = product sh
+        v   = nonEmptyVectorT sh l t
+        v'  = nonEmptyVectorT sh l t'
+        v'' = nonEmptyVectorT sh l t''
+        v'''= nonEmptyVectorT sh l t'''
+        v''''= nonEmptyVectorT sh l t''''
 
 -- Do an arbitrary transposition.  The first argument should be
 -- a permutation of the dimension, i.e., the numbers [0..r-1] in some order
@@ -1244,6 +1451,10 @@ padT v aps ash at
   | all (== (0, 0)) aps = at  -- no padding: the array itself
   | otherwise = fromVectorT ss $ vConcat $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
+        -- After the pad list, the core is taken as the list of toVectorListT,
+        -- because vConcat copies every part once.  A core filled by toVectorT
+        -- would be copied twice, while the slices of a view of runs are copied
+        -- once and cost only their headers.
         pad' [] sh _ t = toVectorListT sh t
         -- These indices are walked even if the result is empty, so a huge
         -- extent there keeps pad from returning in reasonable time.  Looking
@@ -1316,7 +1527,7 @@ allT sh p = and . map (vAll p) . toUnorderedVectorListT sh
 
 {-# INLINE updateT #-}
 updateT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [([Int], a)] -> T v a
-updateT sh t us = T ss 0 $ vUpdate (toVectorT sh t) $ map ix us
+updateT sh t us = T ss 0 $ vUpdate (sizedVectorT sh (shapeSizeT sh) t) $ map ix us
   where _ : ss = getStridesT sh
         ix (is, a) = (sum $ zipWith (*) is ss, a)
 

@@ -459,7 +459,8 @@ test = testGroup "DynamicS" $
           , ("negative extent", [-1, 0], [1, 1], 0)
           , ("size past maxBound", [2^(32 :: Int), 2^(32 :: Int)], [0, 0], 0) ]
 
-      -- Rows of 600 Word8s, 600 bytes.
+      -- The fill copies rows of 600 Word8s whole, as it does runs of 16
+      -- elements or more.
       wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
                                     | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
                       (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))

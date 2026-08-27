@@ -12,6 +12,7 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE MagicHash #-}
 module DynamicTest(test) where
 
 import Control.DeepSeq (rnf)
@@ -30,6 +31,7 @@ import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
+import GHC.Exts (isTrue#, reallyUnsafePtrEquality#)
 import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
@@ -1050,6 +1052,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_longRuns" prop_longRuns
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_extremaPartial" prop_extremaPartial
+        , testPropertyN "prop_sameElems" prop_sameElems
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_rnfRuns" prop_rnfRuns
         , testPropertyN "prop_convert" prop_convert
@@ -1245,6 +1248,33 @@ prop_extremaPartial v@(View sh _) =
       extrema runs [1, 2, 5, 6, 9, 10 :: Int]
       .&&. if distinct then extrema (mkView v (pairs (product sh))) is
                        else property True
+
+-- The two are one heap object; neither is forced.
+samePtr :: a -> a -> Bool
+samePtr a b = isTrue# (reallyUnsafePtrEquality# a b)
+
+-- The vectors built from a boxed view hold the elements of its source, and not
+-- thunks of their reads, which would keep the source vector alive.
+prop_sameElems :: View -> Property
+prop_sameElems v@(View sh _) =
+  let n = product sh
+      is = viewIndices v
+      xs = map Just [0 .. n - 1]
+      src = V.fromList xs
+      x = mkView v xs
+      same ys = and [ Just True == (samePtr <$> V.indexM src i
+                                            <*> V.indexM ys k)
+                    | (k, i) <- zip [0 ..] is ]
+      -- The control: an element read from the vector and from vector's copy of
+      -- the vector is one heap object, unless the build tells them apart, as a
+      -- coverage one can.
+      ptrEq = n == 0 || Just True == (samePtr <$> V.indexM src 0
+                                              <*> V.indexM (V.force src) 0)
+  in  classify (not ptrEq) "pointer equality unavailable" $
+      if not ptrEq then property True else
+      conjoin $ map (uncurry counterexample)
+        [ ("toVector", same (toVector x))
+        , ("normalize", same (toVector (normalize x))) ]
 
 -- rnf forces every element of the view and no element outside it.
 prop_rnf :: View -> Property
