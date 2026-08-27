@@ -111,7 +111,7 @@ instance Vector V.Vector where
   {-# INLINE vAny #-}
   vAny = V.any
   {-# INLINE vUnsafeFillStrided #-}
-  vUnsafeFillStrided = genericUnsafeFillStrided
+  vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vForce #-}
   vForce = V.force
 

@@ -13,6 +13,7 @@
 -- limitations under the License.
 
 {-# OPTIONS_GHC -Wno-orphans #-}
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE ExplicitForAll #-}
@@ -45,6 +46,7 @@ module Data.Array.Internal.Dynamic(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Control.Exception (assert)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Vector as V
@@ -108,8 +110,14 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  -- The fill's vector is its own buffer, at offset 0, but returned from out
+  -- of line its offset reaches the caller as a value, which a loop over the
+  -- vector then adds to every index.  Rebuilt here at the literal offset,
+  -- the vector lets that loop index the array directly.
   {-# INLINE vUnsafeFillStrided #-}
-  vUnsafeFillStrided = genericUnsafeFillStrided
+  vUnsafeFillStrided axes !ao !l !v =
+    case V.toArraySlice (genericUnsafeFillStrided 5 axes ao l v) of
+      (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
   {-# INLINE vForce #-}
   vForce = V.force
 
