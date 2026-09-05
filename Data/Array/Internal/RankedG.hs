@@ -496,7 +496,7 @@ stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
 -- 'maxBound' elements.
 -- With k = 1, or if the array is broadcast along that dimension, the result is
 -- a view of the array and shares its vector; 'force' copies it out.
-{-# INLINABLE rotate #-}
+{-# INLINE rotate #-}
 rotate :: forall d p v a.
           (HasCallStack, KnownNat d,
           Vector v, VecElem v a,
@@ -594,7 +594,7 @@ rerank f (A sh t)
   where (osh, ish) = splitAt (natT @n) sh
 
 -- As DynamicG's ravelOuter.
-{-# INLINABLE ravelOuter #-}
+{-# INLINE ravelOuter #-}
 ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
@@ -740,7 +740,7 @@ allA p (A sh t) = allT sh p t
 -- and it must be strictly ascending.
 -- Fails if an index is not a dimension of the result or if the dimensions of
 -- the argument differ from those of the result at these indices.
-{-# INLINABLE broadcast #-}
+{-# INLINE broadcast #-}
 broadcast :: forall r' r v a .
              (HasCallStack, KnownNat r') =>
              [Int] -> ShapeL -> Array r v a -> Array r' v a
@@ -767,6 +767,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 -- Fails if an index is out of bounds or does not have the array's rank.  With
 -- no updates, the result is the array itself and shares its vector; 'force'
 -- copies it out.
+{-# INLINE update #-}
 update :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
           Array n v a -> [([Int], a)] -> Array n v a
 update (A sh t) us = case DG.update (DG.A sh t) us of DG.A _ t' -> A sh t'
