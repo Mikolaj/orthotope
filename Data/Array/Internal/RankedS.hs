@@ -115,7 +115,7 @@ index a = A . G.index (unA a)
 
 -- | Convert to a list with the elements in the linearization order.
 -- O(n) time.
-{-# INLINABLE toList #-}
+{-# INLINE toList #-}
 toList :: forall n a . (Unbox a) => Array n a -> [a]
 toList = G.toList . unA
 
