@@ -209,27 +209,19 @@ specialised b s mu = do
   assertBool (intercalate ", " bad) (null bad)
 
 -- The rows on which this library's Storable or Unboxed calls allocated more
--- than 32 bytes an element over boxed on GHC HEAD 10.1.20261120 (2026-12-19),
--- those of the second list at Ranked and Shaped alone: unchecked.
+-- than 32 bytes an element over boxed on GHC HEAD 10.1.20261120 (2026-12-19):
+-- unchecked.
 unspecialisedRows :: [String]
 unspecialisedRows =
   [ family ++ "/" ++ name
   | (family, _, _, _) <- families
   , name <-
       [ "/=", "/=.g", "<", "<.g", "<=", "<=.g", "==", "==.g", "==.rank3"
-      , "==.rank3.rev", "==.rank5", ">", ">.g", ">=", ">=.g", "append"
-      , "compare", "compare.g", "concatOuter", "concatOuter.map", "convert"
-      , "convert.rank5", "convertE", "foldrA", "force.window", "fromList"
-      , "fromList.map", "indexIndex", "max", "max.g", "min", "min.g", "pad"
-      , "pad.outer", "pad.rank3", "ravel", "ravel.rev", "reduce", "reshape"
-      , "rotate", "rotate.inner", "toVector", "traverseA", "update"
-      , "update2000", "zipWith3A", "zipWith3A.singleR", "zipWith4A"
-      , "zipWith5A" ]
-      ++ [ name' | family /= "Dynamic"
-                 , name' <-
-                     [ "force", "force.narrow", "force.rank5", "mapA"
-                     , "normalize", "rerank2", "zipWithA"
-                     , "zipWithA.singleR" ] ] ]
+      , "==.rank3.rev", "==.rank5", ">", ">.g", ">=", ">=.g", "compare"
+      , "compare.g", "convert", "convert.rank5", "convertE", "force.window"
+      , "fromList", "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
+      , "rotate", "rotate.inner", "update", "update2000", "zipWith3A"
+      , "zipWith3A.singleR", "zipWith4A", "zipWith5A" ] ]
 
 -- The control, pad at Unboxed called from Unspecialised, allocates more than
 -- 32 bytes an element over the boxed call: the bound tells an unspecialised
