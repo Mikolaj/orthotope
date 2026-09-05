@@ -41,7 +41,6 @@ import Data.List (foldl1', sortOn, zipWith4, zipWith5)
 import Data.Proxy
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
-import qualified Data.Vector.Unboxed as VU
 import GHC.Exts (Constraint, build)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
@@ -118,22 +117,17 @@ class Vector v where
   -- view's canonical axes ('routeT'), and the vector instances write a mutable
   -- buffer across runs, which no other method can ('vGenerate' is stateless).
   --
-  -- The default is a terse but fast pure form, where the base-offsets
-  -- table is built by expansion ('runBaseOffsetsT'), one division
-  -- per element.  The vector-backed instances override it with
-  -- the faster mutable fill 'genericUnsafeFillStrided', each passing the run
-  -- length from which it copies runs whole.  An instance that keeps the
+  -- The default lists the view's elements by 'elemsT', as 'toListT' can, and
+  -- builds its result from that list.  The vector-backed instances override it
+  -- with the faster mutable fill 'genericUnsafeFillStrided', each passing the
+  -- run length from which it copies runs whole.  An instance that keeps the
   -- default fills element by element every view that is not one slice, runs
   -- of a contiguous view included, which 'toVectorT' and the operations built
   -- on it then pay: override it, with 'genericUnsafeFillStrided' where the
   -- vector type is an instance of 'Data.Vector.Generic.Vector', or risk their
   -- slowness on such views.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
-  vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao l !v =
-    let !baseOffsets = runBaseOffsetsT ao (outerFirst outerAxes)
-        gen i = case i `quotRem` nInner of
-          (!q, !r) -> vIndex v (VU.unsafeIndex baseOffsets q + r * stInner)
-    in  vGenerate l gen
+  vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT axes ao v (:) [])
 
   -- | The vector with its elements in storage of its own, so that it keeps
   -- alive no longer vector, as a slice of one does.  It can copy a vector that
@@ -336,25 +330,35 @@ compareT s x y
 getStridesT :: ShapeL -> [Int]
 getStridesT = scanr (*) 1
 
--- Convert an array to a list by indexing through all the elements.
+-- Convert an array to a list of its elements in row-major order.
 -- The first argument is the array shape.
--- XXX Copy special cases from Tensor.
+--
+-- Dispatches on 'routeT' as 'toVectorListT' does: an 'RSlice' lists its
+-- slice, an 'RRuns' each run's slice as 'runSlicesT' reaches it, and an
+-- 'RFill' its elements one by one over the canonical axes ('elemsT'),
+-- where a fill followed by 'vToList' would materialize the whole array
+-- before the first element.  So the list is lazy on every route: a
+-- consumer that stops early walks only a prefix, and the 'build' form
+-- fuses with a consumer that sees it inlined.  The run slices stay
+-- because the element walk steps the odometer once a run, which on
+-- short runs costs more than a slice header: on GHC HEAD 10.1.20261120
+-- (2026-12-20), a fused 'sum' over runs of two Storable Doubles took 2.5
+-- times the cycles.  An 'RSlice' is sliced even where the slice is the
+-- whole vector, as in 'nonEmptyVectorT': by 'wholeOrSliceT', a fused
+-- consumer's loop is compiled once for each of the two outcomes, and on
+-- the same compiler Shaped's boxed foldr of [3, 3] ran 9 instructions
+-- a call more, though the sum of a large boxed list 1 an element fewer,
+-- in as many cycles.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
-toListT sh (T ss0 o0 v)
-  -- The array is its whole vector, in the linearization order.
-  | n : ss' <- getStridesT sh, o0 == 0, ss0 == ss', vLength v == n = vToList v
-  | otherwise = build $ \cons nil ->
-      -- TODO: because unScalarT uses vIndex, this has unnecessary bounds
-      -- checks.  We should expose an unchecked indexing function in the Vector
-      -- class, add top-level bounds checks to cover the full range we'll
-      -- access, and then do all accesses with the unchecked version.
-      let go []     ss o rest = cons (unScalarT (T ss o v)) rest
-          go (n:ns) ss o rest = foldr
-            (\i -> case indexT (T ss o v) i of T ss' o' _ -> go ns ss' o')
-            rest
-            [0..n-1]
-      in  go sh ss0 o0 nil
+toListT sh a@(T _ _ v)
+  | l == 0 = []
+  | otherwise = case routeT sh l a of
+      RSlice ao _ -> vToList (vUnsafeSlice ao l v)
+      RRuns axes ao _ -> build $ \cons nil ->
+        runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
+      RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
+  where !l = product sh
 
 -- | The contiguous slice of its vector holding exactly the elements a view
 -- accesses: its start and its length, or NoRange; each function returning one
@@ -451,23 +455,6 @@ unScalarT (T _ o v) = vIndex v o
 {-# INLINE constantT #-}
 constantT :: (Vector v, VecElem v a) => ShapeL -> a -> T v a
 constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
-
--- Base offset (into the values vector) of each innermost run of an array,
--- in row-major order over the outer dimensions (all dimensions but the
--- innermost), given as axes outermost first.  The outer offset grid is
--- separable (@o0 + sum idx_d * stride_d@), so it is built by iterated
--- expansion: from the singleton @[o0]@, each outer dimension expands
--- every partial base-offset @a@ into @enumFromStepN a stride_d n_d@
--- (constant stride, no division), all inside vector's stream framework
--- rather than a hand-written loop.  The result is the unboxed Int scratch
--- 'vUnsafeFillStrided''s default indexes; it has as many elements as the
--- outer dimensions have indices.
-{-# INLINE runBaseOffsetsT #-}
-runBaseOffsetsT :: Int -> [Axis] -> VU.Vector Int
-runBaseOffsetsT o0 outer = foldl' expand (VU.singleton o0) outer
-  where expand :: VU.Vector Int -> Axis -> VU.Vector Int
-        expand !acc (Axis sd nd) =
-          VU.concatMap (\a -> VU.enumFromStepN a sd nd) acc
 
 -- The measured-fastest fill for 'vUnsafeFillStrided': an allocate-once mutable
 -- result, an odometer recursion over the outer dimensions with the input offset
@@ -733,8 +720,8 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
 data Nest = Fused !Axis | Level !Axis !Int !Nest
 
 -- | The route a non-empty view takes once canonicalized: what its consumer does
--- with it, which is what 'toVectorListT' and 'toVectorT' and, on the view with
--- its axes reordered, 'toUnorderedVectorListT', 'toUnorderedVectorT',
+-- with it, which is what 'toVectorListT', 'toVectorT' and 'toListT' and, on the
+-- view with its axes reordered, 'toUnorderedVectorListT', 'toUnorderedVectorT',
 -- 'unorderedPartsT', 'unorderedFoldT' and 'extremumT' dispatch on.  A view of
 -- no elements (@product sh == 0@) has no route: each answers it before
 -- computing one.
@@ -773,7 +760,7 @@ data Route
   | RFill Axes !Int !Int
       -- ^ any other canonical view, its uniform run length one: the
       -- conversions to vectors fill it as one vector of the count, from
-      -- the start
+      -- the start, and 'toListT' walks it an element at a time
 
 -- The axes are a strict field in 'RRuns' and a lazy one in 'RFill' by
 -- measurement, on the specialisation benchmark's small arrays with GHC HEAD
@@ -787,15 +774,7 @@ data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
 
 -- | Axes innermost first: the orientation 'routeT' and
 -- 'unorderedRouteT' write and every consumer of a canonical view reads.
--- A newtype so that the one place the orientation flips, the default
--- 'vUnsafeFillStrided' expanding its offsets outermost first, is 'outerFirst'
--- and nowhere else.
 newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
-
--- The same axes outermost first, the one flip of the orientation.
-{-# INLINE outerFirst #-}
-outerFirst :: InnerFirst -> [Axis]
-outerFirst = reverse . innerFirst
 
 -- | The axes of a non-empty view: the innermost stride
 -- and extent, then the axes outside it, innermost first.  What
@@ -941,12 +920,26 @@ runSlicesT :: forall v a b. (Vector v, VecElem v a)
 runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
   outerOffsetsT outerAxes start (\p rest -> cons (vUnsafeSlice p n v) rest) nil
 
+-- The elements of a non-empty canonical view in row-major order, as the
+-- cons and nil of a 'build': 'offsetsT' with the innermost axis as its
+-- counter, an element a position.  Each element is consed unevaluated,
+-- so a boxed vector's elements are forced by the consumer alone.  The
+-- vector is banged as in 'runSlicesT', every use of it likewise under
+-- the consumer's cons.
+{-# INLINE elemsT #-}
+elemsT :: forall v a b. (Vector v, VecElem v a)
+       => Axes -> Int -> v a -> (a -> b -> b) -> b -> b
+elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
+  -- TODO: 'vIndex' bounds-checks every element, as an unchecked index
+  -- in the 'Vector' class would not.
+  offsetsT (Axis t n) outerAxes start (\p rest -> cons (vIndex v p) rest) nil
+
 -- The offsets of a counter axis's positions under the axes outside it,
--- in row-major order, each handed to the step as the walk reaches it:
--- the loop of 'runSlicesT' and of the runs of 'unorderedPartsT'.  The
--- arguments are the
--- counter axis, the axes outside it innermost first, the start offset,
--- and the step and nil of the 'build' fold the walk is written under.
+-- in row-major order, each handed to the step as the walk reaches it: the loop
+-- of 'runSlicesT', of 'elemsT' and of the runs of 'unorderedPartsT'.  The
+-- arguments are the counter axis, the axes outside it innermost first, the
+-- start offset, and the step and nil of the 'build' fold the walk is written
+-- under.
 --
 -- 'go' walks the counter axis with a counter and a cursor, and 'block'
 -- holds the levels above it, an 'Odometer' stepped only when the
@@ -1691,7 +1684,15 @@ reduceT sh f z = scalarT . foldl' foldSlice z . toVectorListT sh
         {-# NOINLINE foldSlice #-}
         foldSlice acc x = vFold f acc x
 
--- Right fold via toListT.
+-- Right fold via toListT.  With an f strict in its second argument, as (+)
+-- is, the stack grows a frame an element on an 'RSlice' and an 'RFill', and
+-- on 'RRuns', whose runs are folded last first, a frame a run plus one run's
+-- length: on GHC HEAD 10.1.20261120 (2026-12-20), foldr (+) 0 of [400, 500]
+-- Doubles allocated 16.5 bytes an element on a dense view and 0.08 on a view
+-- of runs.  Since foldr f z (xs ++ ys) == foldr f (foldr f z ys) xs, cutting
+-- the slice and the walk into blocks folded last first would keep the fold's
+-- meaning and bound the stack as on 'RRuns'; left, to limit complication, until
+-- the depth becomes a bottleneck for anybody.
 {-# INLINE foldrT #-}
 foldrT
   :: (Vector v, VecElem v a) => ShapeL -> (a -> b -> b) -> b -> T v a -> b
