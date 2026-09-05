@@ -222,7 +222,7 @@ unspecialisedRows =
       , "convert.rank5", "convertE", "foldrA", "force.window", "fromList"
       , "fromList.map", "indexIndex", "max", "max.g", "min", "min.g", "pad"
       , "pad.outer", "pad.rank3", "ravel", "ravel.rev", "reduce", "reshape"
-      , "rotate", "rotate.inner", "toList", "toVector", "traverseA", "update"
+      , "rotate", "rotate.inner", "toVector", "traverseA", "update"
       , "update2000", "zipWith3A", "zipWith3A.singleR", "zipWith4A"
       , "zipWith5A" ]
       ++ [ name' | family /= "Dynamic"
