@@ -535,6 +535,7 @@ rerank n f (A sh t) | n < 0 || n > length sh =
 
 -- Over an empty outer dimension there is no array to take the inner shape from.
 -- The errors name the operation given first, which calls it.
+{-# INLINE ravelOuter #-}
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
@@ -609,6 +610,7 @@ traverseA
 traverseA f (A sh t) = A sh <$> traverseT sh f t
 
 -- | Check if all elements of the array are equal.
+{-# INLINE allSameA #-}
 allSameA :: (Vector v, VecElem v a, Eq a) => Array v a -> Bool
 allSameA (A sh t) = allSameT sh t
 
@@ -667,6 +669,7 @@ allA p (A sh t) = allT sh p t
 -- and it must be strictly ascending.
 -- Fails if an index is not a dimension of the result or the argument's
 -- dimensions differ from the result's at those indices.
+{-# INLINE broadcast #-}
 broadcast :: HasCallStack =>
              [Int] -> ShapeL -> Array v a -> Array v a
 broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
@@ -689,6 +692,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
+{-# INLINE update #-}
 update :: (HasCallStack, Vector v, VecElem v a) =>
           Array v a -> [([Int], a)] -> Array v a
 update a@(A sh t) us | null us = a  -- no update: the array itself

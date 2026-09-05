@@ -220,8 +220,8 @@ unspecialisedRows =
       , "==.rank3.rev", "==.rank5", ">", ">.g", ">=", ">=.g", "compare"
       , "compare.g", "convert", "convert.rank5", "convertE", "force.window"
       , "fromList", "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
-      , "rotate", "rotate.inner", "update", "update2000", "zipWith3A"
-      , "zipWith3A.singleR", "zipWith4A", "zipWith5A" ] ]
+      , "rotate", "rotate.inner", "zipWith3A", "zipWith3A.singleR", "zipWith4A"
+      , "zipWith5A" ] ]
 
 -- The control, pad at Unboxed called from Unspecialised, allocates more than
 -- 32 bytes an element over the boxed call: the bound tells an unspecialised

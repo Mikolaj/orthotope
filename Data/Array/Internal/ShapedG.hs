@@ -552,6 +552,7 @@ traverseA
 traverseA f a@(A t) = A <$> traverseT (shapeL a) f t
 
 -- | Check if all elements of the array are equal.
+{-# INLINE allSameA #-}
 allSameA :: (Shape sh, Vector v, VecElem v a, Eq a) => Array sh v a -> Bool
 allSameA a@(A t) = allSameT (shapeL a) t
 
@@ -606,6 +607,7 @@ allA p a@(A t) = allT (shapeL a) p t
 -- and just replicate the data along all other dimensions.
 -- The list of dimension indices, which its type checks, is as long as the
 -- argument array's rank and strictly ascending.
+{-# INLINE broadcast #-}
 broadcast :: forall ds sh' sh v a .
              (Shape sh, Shape sh',
               Broadcast ds sh sh',
@@ -623,6 +625,7 @@ broadcast a = sizeT @sh' `seq`  -- the result's size checked now; see natT
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
+{-# INLINE update #-}
 update :: forall sh v a . (HasCallStack, Vector v, VecElem v a, Shape sh) =>
           Array sh v a -> [([Int], a)] -> Array sh v a
 update a@(A t) us = case DG.update (DG.A (shapeL a) t) us of DG.A _ t' -> A t'
