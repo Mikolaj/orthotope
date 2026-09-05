@@ -224,10 +224,10 @@ unspecialisedRows =
       , "fromList", "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
       , "pad", "pad.outer", "pad.rank3", "ravel", "ravel.rev", "reduce"
       , "reduce.opaque", "rerank.rank3", "reshape", "rotate", "rotate.inner"
-      , "toList", "toList.stride2.rank3.long", "toVector", "traverseA", "update"
-      , "update2000", "zipWith3A", "zipWith3A.opaque", "zipWith3A.rank5"
-      , "zipWith3A.singleR", "zipWith4A", "zipWith4A.opaque", "zipWith4A.rank5"
-      , "zipWith5A", "zipWith5A.opaque", "zipWith5A.rank5", "zipWithA.opaque" ]
+      , "toVector", "traverseA", "update", "update2000", "zipWith3A"
+      , "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR", "zipWith4A"
+      , "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A", "zipWith5A.opaque"
+      , "zipWith5A.rank5", "zipWithA.opaque" ]
       ++ [ name' | family /= "Dynamic"
                  , name' <-
                      [ "force", "force.narrow", "force.rank5", "mapA"
