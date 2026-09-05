@@ -164,6 +164,7 @@ toList = G.toList . unA
 -- | Convert from a list with the elements given in the linearization order.
 -- Fails if the given shape does not have the same number of elements as the list.
 -- O(n) time.
+{-# INLINE fromList #-}
 fromList :: (HasCallStack, Unbox a) => ShapeL -> [a] -> Array a
 fromList ss = A . G.fromList ss
 
@@ -171,6 +172,7 @@ fromList ss = A . G.fromList ss
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
 -- The O(1) result can be a slice of a larger vector, which it keeps alive;
 -- 'force' the array first to get a vector of just its elements.
+{-# INLINE toVector #-}
 toVector :: (Unbox a) => Array a -> V.Vector a
 toVector = G.toVector . unA
 
@@ -178,6 +180,7 @@ toVector = G.toVector . unA
 -- Fails if the given shape does not have the same number of elements as the
 -- vector.
 -- O(1) time.
+{-# INLINE fromVector #-}
 fromVector :: (HasCallStack, Unbox a) => ShapeL -> V.Vector a -> Array a
 fromVector ss = A . G.fromVector ss
 
@@ -188,7 +191,7 @@ fromVector ss = A . G.fromVector ss
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
-{-# INLINE normalize #-}
+{-# INLINABLE normalize #-}
 normalize :: (Unbox a) => Array a -> Array a
 normalize = A . G.normalize . unA
 
@@ -199,12 +202,13 @@ normalize = A . G.normalize . unA
 -- included: forcing it copies just its own elements and allows the large
 -- vector to be garbage collected, if nothing else refers to it.
 -- O(n) time.
-{-# INLINE force #-}
+{-# INLINABLE force #-}
 force :: (Unbox a) => Array a -> Array a
 force = A . G.force . unA
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
+{-# INLINABLE reshape #-}
 reshape :: (HasCallStack, Unbox a) => ShapeL -> Array a -> Array a
 reshape s = A . G.reshape s . unA
 
@@ -283,6 +287,7 @@ zipWith5A f a b c d e = A $ G.zipWith5A f (unA a) (unA b) (unA c) (unA d) (unA e
 -- A padding of -0.0 at Float or Double is written as +0.0, by
 -- primitive-0.9.1.0's setByteArray, until a primitive release has
 -- https://github.com/haskell/primitive/pull/433.
+{-# INLINABLE pad #-}
 pad :: (HasCallStack, Unbox a) => [(Int, Int)] -> a -> Array a -> Array a
 pad ps v = A . G.pad ps v . unA
 
@@ -300,6 +305,7 @@ transpose is = A . G.transpose is . unA
 -- O(n) time.
 -- Where one array's outer extent is 0, the result is the other itself, sharing
 -- its vector; 'force' copies it out.
+{-# INLINABLE append #-}
 append :: (HasCallStack, Unbox a) => Array a -> Array a -> Array a
 append x y = A $ G.append (unA x) (unA y)
 
@@ -309,6 +315,7 @@ append x y = A $ G.append (unA x) (unA y)
 -- O(n) time.
 -- Of one array, the result is that array itself, sharing its vector; 'force'
 -- copies it out.
+{-# INLINABLE concatOuter #-}
 concatOuter :: (HasCallStack, Unbox a) => [Array a] -> Array a
 concatOuter = A . G.concatOuter . coerce
 
@@ -319,12 +326,14 @@ concatOuter = A . G.concatOuter . coerce
 -- O(n) time.
 -- Of one array, the result is a view of it, sharing its vector; 'force' copies
 -- it out.
+{-# INLINABLE ravel #-}
 ravel :: (HasCallStack, Unbox a) => D.Array (Array a) -> Array a
 ravel = A . G.ravel . G.mapA unA . D.unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
 -- Fails if the array has rank 0.
+{-# INLINABLE unravel #-}
 unravel :: (HasCallStack) => Array a -> D.Array (Array a)
 unravel = D.A . G.mapA A . G.unravel . unA
 
@@ -341,6 +350,7 @@ unravel = D.A . G.mapA A . G.unravel . unA
 --
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
+{-# INLINABLE window #-}
 window :: (HasCallStack) => [Int] -> Array a -> Array a
 window ws = A . G.window ws . unA
 
@@ -360,6 +370,7 @@ stride ws = A . G.stride ws . unA
 -- if the result has more than half of 'maxBound' elements.
 -- With k = 1, or along a dimension the array broadcasts, the result is a view
 -- of the array, sharing its vector; 'force' copies it out.
+{-# INLINABLE rotate #-}
 rotate :: (HasCallStack, Unbox a) => Int -> Int -> Array a -> Array a
 rotate d k = A . G.rotate d k . unA
 
@@ -379,6 +390,7 @@ slice ss = A . G.slice ss . unA
 -- O(n) time.
 -- Over one outer index, the result is a view of the function's result,
 -- sharing its vector; 'force' copies it out.
+{-# INLINABLE rerank #-}
 rerank :: forall a b . (HasCallStack, Unbox b)
        => Int -> (Array a -> Array b) -> Array a -> Array b
 rerank n f = A . G.rerank n (unA . f . A) . unA
@@ -391,6 +403,7 @@ rerank n f = A . G.rerank n (unA . f . A) . unA
 -- O(n) time.
 -- Over one outer index, the result is a view of the function's result,
 -- sharing its vector; 'force' copies it out.
+{-# INLINABLE rerank2 #-}
 rerank2 :: forall a b c . (HasCallStack, Unbox c) =>
            Int -> (Array a -> Array b -> Array c) -> Array a -> Array b -> Array c
 rerank2 n f ta tb = A $ G.rerank2 n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
@@ -404,14 +417,17 @@ rev rs = A . G.rev rs . unA
 -- | Reduce all elements of an array into a rank 0 array.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
+{-# INLINABLE reduce #-}
 reduce :: (Unbox a) => (a -> a -> a) -> a -> Array a -> Array a
 reduce f z = A . G.reduce f z . unA
 
 -- | Constrained version of 'foldr' for Arrays.
+{-# INLINE foldrA #-}
 foldrA :: (Unbox a) => (a -> b -> b) -> b -> Array a -> b
 foldrA f z = G.foldrA f z . unA
 
 -- | Constrained version of 'traverse' for Arrays.
+{-# INLINABLE traverseA #-}
 traverseA
   :: (Unbox a, Unbox b, Applicative f) => (a -> f b) -> Array a -> f (Array b)
 traverseA f = fmap A . G.traverseA f . unA
@@ -467,7 +483,7 @@ allA p = G.allA p . unA
 -- and it must be strictly ascending.
 -- Fails if an index is not a dimension of the result or the argument's
 -- dimensions differ from the result's at those indices.
-{-# INLINE broadcast #-}
+{-# INLINABLE broadcast #-}
 broadcast :: (HasCallStack) =>
              [Int] -> ShapeL -> Array a -> Array a
 broadcast ds sh = A. G.broadcast ds sh . unA
@@ -476,7 +492,7 @@ broadcast ds sh = A. G.broadcast ds sh . unA
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
-{-# INLINE update #-}
+{-# INLINABLE update #-}
 update :: (HasCallStack, Unbox a) =>
           Array a -> [([Int], a)] -> Array a
 update a = A . G.update (unA a)

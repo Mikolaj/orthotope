@@ -210,7 +210,7 @@ specialised b s mu = do
 
 -- The rows on which this library's Storable or Unboxed calls allocated more
 -- than 32 bytes an element over boxed on GHC HEAD 10.1.20261120 (2026-12-19 and
--- 2026-12-21), those of the second list at Ranked and Shaped alone: unchecked.
+-- 2026-12-21): unchecked.
 unspecialisedRows :: [String]
 unspecialisedRows =
   [ family ++ "/" ++ name
@@ -218,21 +218,13 @@ unspecialisedRows =
   , name <-
       [ "/=", "/=.g", "<", "<.g", "<=", "<=.g", "==", "==.g", "==.rank3"
       , "==.rank3.rev", "==.rank5", ">", ">.g", ">=", ">=.g", "allA.opaque"
-      , "anyA.opaque", "append", "compare", "compare.g", "compare.narrow"
-      , "compare.rank5", "concatOuter", "concatOuter.map", "convert"
-      , "convert.rank5", "convertE", "foldrA", "foldrA.opaque", "force.window"
-      , "fromList", "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
-      , "pad", "pad.outer", "pad.rank3", "ravel", "ravel.rev", "reduce"
-      , "reduce.opaque", "rerank.rank3", "reshape", "rotate", "rotate.inner"
-      , "toVector", "traverseA", "update", "update2000", "zipWith3A"
-      , "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR", "zipWith4A"
-      , "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A", "zipWith5A.opaque"
-      , "zipWith5A.rank5", "zipWithA.opaque" ]
-      ++ [ name' | family /= "Dynamic"
-                 , name' <-
-                     [ "force", "force.narrow", "force.rank5", "mapA"
-                     , "mapA.opaque", "normalize", "rerank2", "rerank2.rank3"
-                     , "zipWithA", "zipWithA.rank5", "zipWithA.singleR" ] ] ]
+      , "anyA.opaque", "compare", "compare.g", "compare.narrow", "compare.rank5"
+      , "convert", "convert.rank5", "convertE", "force.window", "fromList"
+      , "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
+      , "rerank.rank3", "rotate", "rotate.inner", "update", "update2000"
+      , "zipWith3A", "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR"
+      , "zipWith4A", "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A"
+      , "zipWith5A.opaque", "zipWith5A.rank5", "zipWithA.opaque" ] ]
 
 -- The control, pad at Unboxed called from Unspecialised, allocates more than
 -- 32 bytes an element over the boxed call: the bound tells an unspecialised
