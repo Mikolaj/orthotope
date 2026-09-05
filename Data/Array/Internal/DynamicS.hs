@@ -70,8 +70,9 @@ instance Vector V.Vector where
   vIndex = (V.!)
   {-# INLINE vLength #-}
   vLength = V.length
-  -- Each element is read and forced at its cell.  The cells of V.toList hold
-  -- thunks of the reads, which keep the vector alive.
+  -- Each element is read by index and forced, as in 'vUnsafeWithElem'.
+  -- vector's toList returns thunks of the reads, which keep the vector alive
+  -- (https://github.com/haskell/vector/issues/570).
   {-# INLINE vToList #-}
   vToList v = build $ \ cons nil ->
     let !n = V.length v

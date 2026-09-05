@@ -113,13 +113,20 @@ test = testGroup "DynamicS" $
               indexN a i = index a i
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
-      -- toList of a view that skips elements reads an element when it makes
-      -- the cell, so the byte 5, which E does not decode, fails there and no
-      -- earlier, although nothing uses the element.
+      -- toList of a view reads an element when it makes the cell, so the byte
+      -- 5, which E does not decode, fails there and no earlier, although
+      -- nothing uses the element.  The views are one that is its whole vector,
+      -- one of runs and two that skip elements, of one dimension and of three.
       toList_4 = do
-        assertEqual "4" [E0] (take 1 (toList skips))
-        assertThrowsIn "4" "E" (length (toList skips))
-        where skips = stride [2] (bytesE [4] [0, 1, 5, 1])
+        check "whole" (bytesE [2] [0, 5])
+        check "runs" (slice [(0, 2), (0, 2)] (bytesE [2, 3] [0, 1, 0, 5, 0, 1]))
+        check "skips" (stride [2] (bytesE [4] [0, 1, 5, 1]))
+        check "skips, rank 3"
+              (stride [2, 2, 2] (bytesE [3, 3, 3] (0 : replicate 26 5)))
+        where
+          check name v = do
+            assertEqual name [E0] (take 1 (toList v))
+            assertThrowsIn name "E" (length (toList v))
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
       -- toVector of a transposed view, for elements of two and of four bytes.

@@ -133,9 +133,8 @@ class Vector v where
   -- It makes them fast, because the vector instances write all the runs into
   -- one mutable buffer.
   --
-  -- The default is short and pure.  It lists the offsets of the view's
-  -- elements by expansion, an axis at a time from the outermost, and reads
-  -- the element at each.  The vector-backed instances override it with
+  -- The default lists the elements of the view by 'elemsT' and builds the
+  -- result from the list.  The vector-backed instances override it with
   -- 'genericUnsafeFillStrided', which is faster, and each passes it the run
   -- length from which runs are copied whole.  With the default, every view
   -- that is not one slice is filled element by element, even if its runs are
@@ -143,10 +142,7 @@ class Vector v where
   -- instance should therefore override this, by 'genericUnsafeFillStrided' if
   -- its vector type is in 'Data.Vector.Generic.Vector'.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
-  vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao l !v =
-    vFromListN l [vIndex v p | p <- foldr expand [ao] axes]
-    where axes = Axis stInner nInner : innerFirst outerAxes
-          expand (Axis s d) os = [o + i * s | o <- os, i <- [0 .. d - 1]]
+  vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT axes ao v (:) [])
 
   -- | The elements of the vector in separate storage.  A slice keeps alive the
   -- vector it was taken from, and the result does not.  A vector that is not a
@@ -388,31 +384,33 @@ compareT s x y
 getStridesT :: ShapeL -> [Int]
 getStridesT = scanr (*) 1
 
--- The shape to walk for the elements of a view: that of the view, or [0] for
--- an empty one, whose outer dimensions would be walked for no element.  Not
--- inlined, because toListT is, and would bring it into every client.
-walkedShape :: ShapeL -> ShapeL
-walkedShape sh = if 0 `elem` sh then [0] else sh
-{-# NOINLINE walkedShape #-}
-
--- Convert an array to a list by indexing through all the elements, unless the
--- array is its whole vector at the normal strides.  The indexing reads each
--- element by 'vUnsafeWithElem', so that at the vector instances no element
--- keeps the array's vector alive.
+-- Convert an array to a list of its elements in row-major order.
 -- The first argument is the array shape.
--- XXX Copy special cases from Tensor.
+--
+-- Dispatches on 'routeT' as 'toVectorListT' does.  An 'RSlice' lists its slice,
+-- and an 'RRuns' lists the slice of each run when 'runSlicesT' reaches it.  An
+-- 'RFill' lists its elements one by one ('elemsT'), because a fill followed by
+-- 'vToList' would materialize the whole array before the first element.  The
+-- list is therefore lazy on every route: a consumer that stops early walks
+-- only a prefix.  It is a 'build', which fuses with a consumer where it is
+-- inlined.  Listing runs by 'elemsT' too would step the odometer once a run,
+-- which on short runs costs more than a slice header: on GHC HEAD 10.1.20261120
+-- (2026-12-20), a fused 'sum' over runs of two Storable Doubles took 2.5 times
+-- the cycles.  An 'RSlice' is sliced even if the slice is the whole vector,
+-- as in 'nonEmptyVectorT'.  With 'wholeOrSliceT', a fused consumer's loop is
+-- compiled for each of its two outcomes.  On the same compiler, Shaped's boxed
+-- foldr of [3, 3] then ran 9 more instructions a call, though the sum of a
+-- large boxed list ran 1 fewer an element, in the same number of cycles.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
-toListT sh (T ss0 o0 v)
-  -- The array is its whole vector, in the linearization order.
-  | n : ss' <- getStridesT sh, o0 == 0, ss0 == ss', vLength v == n = vToList v
-  | otherwise = build $ \cons nil ->
-      let go []     _  o rest = vUnsafeWithElem v o (`cons` rest)
-          go (n:ns) ss o rest = foldr
-            (\i -> case indexT (T ss o v) i of T ss' o' _ -> go ns ss' o')
-            rest
-            [0..n-1]
-      in  go (walkedShape sh) ss0 o0 nil
+toListT sh a@(T _ _ v)
+  | l == 0 = []
+  | otherwise = case routeT sh l a of
+      RSlice ao _ -> vToList (vUnsafeSlice ao l v)
+      RRuns axes ao _ -> build $ \cons nil ->
+        runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
+      RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
+  where !l = product sh
 
 -- | The start and the length of the contiguous slice of its vector that has
 -- exactly the elements a view accesses.  Each function that returns a Range
@@ -826,8 +824,8 @@ data Route
       -- vector does.
   | RFill Axes !Int !Int
       -- ^ Any other canonical view, whose uniform run length is one.  The
-      -- conversions to vectors fill one vector of the count from it, from the
-      -- start.
+      -- conversions to vectors fill one vector of the count from it, and
+      -- 'toListT' walks it an element at a time, from the start.
 
 -- By measurement, the axes are a strict field in 'RRuns' and a lazy one in
 -- 'RFill'.  On the specialisation benchmark's small arrays, on GHC HEAD
@@ -971,6 +969,18 @@ runSlicesT :: forall v a b. (Vector v, VecElem v a)
            => Axes -> Int -> v a -> (v a -> b -> b) -> b -> b
 runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
   outerOffsetsT outerAxes start (\p rest -> cons (vUnsafeSlice p n v) rest) nil
+
+-- The elements of a non-empty canonical view in row-major order, as the cons
+-- and nil of a 'build', by 'offsetsT' with the innermost axis as its counter.
+-- Each element is read by 'vUnsafeWithElem', so that at the vector instances no
+-- element keeps the vector alive, and only the consumer forces the elements of
+-- a boxed vector.  The vector has a bang as in 'runSlicesT'.
+{-# INLINE elemsT #-}
+elemsT :: forall v a b. (Vector v, VecElem v a)
+       => Axes -> Int -> v a -> (a -> b -> b) -> b -> b
+elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
+  offsetsT (Axis t n) outerAxes start
+           (\p rest -> vUnsafeWithElem v p (`cons` rest)) nil
 
 -- The offsets of the positions of a counter axis under the axes outside it,
 -- in row-major order, each passed to the step when the walk reaches it.  The
@@ -1712,7 +1722,16 @@ reduceT sh f z a = scalarT $! foldl' foldSlice z (toVectorListT sh a)
         {-# NOINLINE foldSlice #-}
         foldSlice acc x = vFold f acc x
 
--- Right fold via toListT.
+-- Right fold via toListT.  If f is strict in its second argument, as (+) is,
+-- the stack grows by a frame an element on an 'RSlice' and on an 'RFill'.  On
+-- 'RRuns' the last runs are folded first, so the stack grows by a frame a
+-- run plus a frame for each element of one run.  On GHC HEAD 10.1.20261120
+-- (2026-12-20), foldr (+) 0 of [400, 500] Doubles allocated 16.5 bytes an
+-- element on a dense view and 0.08 on a view of runs.  Since foldr f z (xs ++
+-- ys) == foldr f (foldr f z ys) xs, the slice and the walk could be cut into
+-- blocks and the last block folded first, which would bound the stack as on
+-- 'RRuns'.  That is left out to limit complication, until the depth becomes a
+-- bottleneck for anybody.
 {-# INLINE foldrT #-}
 foldrT
   :: (Vector v, VecElem v a) => ShapeL -> (a -> b -> b) -> b -> T v a -> b
