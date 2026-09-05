@@ -221,11 +221,10 @@ specialised b s mu = do
 
 -- The unchecked rows, on which this library's Storable or Unboxed calls
 -- allocated more than 32 bytes an element over boxed on GHC HEAD 10.1.20261120
--- (2026-12-19 and 2026-12-21), those of the last list only at Ranked and
--- Shaped.  Before GHC 9.14, ==.narrow is one too: on 9.12.4 (2026-12-23) its
--- Unboxed call takes the element's dictionary at run time and allocates 128
--- bytes an element, while on 9.14.2 it allocates none.  The older GHCs are
--- assumed to do as 9.12.4.
+-- (2026-12-19 and 2026-12-21).  Before GHC 9.14, ==.narrow is one too: on
+-- 9.12.4 (2026-12-23) its Unboxed call takes the element's dictionary at run
+-- time and allocates 128 bytes an element, while on 9.14.2 it allocates none.
+-- The older GHCs are assumed to do as 9.12.4.
 unspecialisedRows :: [String]
 unspecialisedRows =
   [ family ++ "/" ++ name
@@ -234,21 +233,13 @@ unspecialisedRows =
       [ "==.narrow" | compilerVersion < makeVersion [9, 14] ] ++
       [ "/=", "/=.g", "<", "<.g", "<=", "<=.g", "==", "==.g", "==.rank3"
       , "==.rank3.rev", "==.rank5", ">", ">.g", ">=", ">=.g", "allA.opaque"
-      , "anyA.opaque", "append", "compare", "compare.g", "compare.narrow"
-      , "compare.rank5", "concatOuter", "concatOuter.map", "convert"
-      , "convert.rank5", "convertE", "foldrA", "foldrA.opaque", "force.window"
-      , "fromList", "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
-      , "pad", "pad.outer", "pad.rank3", "ravel", "ravel.rev", "reduce"
-      , "reduce.opaque", "rerank.rank3", "reshape", "rotate", "rotate.inner"
-      , "toVector", "traverseA", "update", "update2000", "zipWith3A"
-      , "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR", "zipWith4A"
-      , "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A", "zipWith5A.opaque"
-      , "zipWith5A.rank5", "zipWithA.opaque" ]
-      ++ [ name' | family /= "Dynamic"
-                 , name' <-
-                     [ "force", "force.narrow", "force.rank5", "mapA"
-                     , "mapA.opaque", "normalize", "rerank2", "rerank2.rank3"
-                     , "zipWithA", "zipWithA.rank5", "zipWithA.singleR" ] ] ]
+      , "anyA.opaque", "compare", "compare.g", "compare.narrow", "compare.rank5"
+      , "convert", "convert.rank5", "convertE", "force.window", "fromList"
+      , "fromList.map", "indexIndex", "max", "max.g", "min", "min.g"
+      , "rerank.rank3", "rotate", "rotate.inner", "update", "update2000"
+      , "zipWith3A", "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR"
+      , "zipWith4A", "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A"
+      , "zipWith5A.opaque", "zipWith5A.rank5", "zipWithA.opaque" ] ]
 
 -- The control, pad at Unboxed called from Unspecialised, allocates more than 32
 -- bytes an element over the boxed call, so the bound detects an unspecialised
