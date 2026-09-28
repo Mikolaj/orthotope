@@ -129,7 +129,7 @@ class Vector v where
   -- vector type is an instance of 'Data.Vector.Generic.Vector', or risk their
   -- slowness on such views.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
-  vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao !l !v =
+  vUnsafeFillStrided (Axes stInner nInner outerAxes) !ao l !v =
     let !baseOffsets = runBaseOffsetsT ao (outerFirst outerAxes)
         gen i = case i `quotRem` nInner of
           (!q, !r) -> vIndex v (VU.unsafeIndex baseOffsets q + r * stInner)
@@ -526,8 +526,9 @@ runBaseOffsetsT o0 outer = foldl' expand (VU.singleton o0) outer
 -- bang-for-bang from the fastest fill of the micro-benchmark preserved
 -- at https://github.com/Mikolaj/orthotope/tree/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/
 -- as of the commit "Read the runs' elements as genericFillStrided does" (the
--- bang patterns are part of what was measured), but for the copied run; one
--- choice made for the NCG, marked at the line it is on, costs -fllvm a little.
+-- bang patterns are part of what was measured), but for the count's bang, whose
+-- removal shrinks the -O1 Core, and for the copied run; one choice made for the
+-- NCG, marked at the line it is on, costs -fllvm a little.
 --
 -- The implementation is similar to what once was in orthotope file
 -- FastReshape.hs (a Storable-only odometer flatten behind an unsafeCast to
@@ -545,7 +546,7 @@ runBaseOffsetsT o0 outer = foldl' expand (VU.singleton o0) outer
 {-# INLINABLE genericUnsafeFillStrided #-}
 genericUnsafeFillStrided :: forall w a. (VG.Vector w a)
                          => Int -> Axes -> Int -> Int -> w a -> w a
-genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao !l !v =
+genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
   assert (l > 0) $ VG.create fill
  where
   fill :: forall s. ST s (VG.Mutable w s a)
@@ -764,7 +765,7 @@ data Route
       -- ^ the canonical strides are the natural ones: one contiguous
       -- slice of the vector, at the start and of the count.  Rank 0
       -- lands here: no dimensions, no strides, one element
-  | RRuns Axes !Int !Int
+  | RRuns !Axes !Int !Int
       -- ^ canonical innermost stride 1 under other dimensions:
       -- contiguous runs of the innermost extent, one per canonical
       -- outer index, from the start; the count is not needed to walk
@@ -773,6 +774,13 @@ data Route
       -- ^ any other canonical view, its uniform run length one: the
       -- conversions to vectors fill it as one vector of the count, from
       -- the start
+
+-- The axes are a strict field in 'RRuns' and a lazy one in 'RFill' by
+-- measurement, on the specialisation benchmark's small arrays with GHC HEAD
+-- 10.1.20261120 (2026-12-20): the bang in 'RRuns' saves 5 instructions a call
+-- of anyA and allA and 8 of allSameA on views of runs, where one in 'RFill'
+-- would save at most 4 on a view it routes and cost boxed allSameA 1 on
+-- a view that is one slice.
 
 -- | An axis as its stride and extent.
 data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
@@ -884,7 +892,7 @@ canonicalizeT _ _ axes = axes
 -- 0, or at rank 1 with stride 1.
 {-# INLINE routeOfT #-}
 routeOfT :: Int -> Int -> Axes -> Route
-routeOfT start l (Axes 1 _ (InnerFirst [])) = RSlice start l
+routeOfT start !l (Axes 1 _ (InnerFirst [])) = RSlice start l
 routeOfT start l axes@(Axes 1 _ _) = RRuns axes start l
 routeOfT start l axes = RFill axes start l
 
@@ -970,7 +978,7 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 offsetsT :: forall b. Axis -> [Axis] -> Int -> (Int -> b -> b) -> b -> b
 offsetsT (Axis sk dk) above !start step nil =
   let block :: Int -> Odometer -> b
-      block !o outer =
+      block o outer =
         let go :: Int -> Int -> b
             go !c !p
               | c > 0 = step p (go (c - 1) (p + sk))
@@ -1659,9 +1667,11 @@ subArraysT sh ten = sub sh ten []
 reverseT :: [Int] -> ShapeL -> T v a -> T v a
 reverseT rs sh (T ats ao v) = T rts ro v
   where (ro, rts) = rev 0 sh ats
+        -- The second bang, which -Wredundant-bang-patterns reports, keeps
+        -- the two equations in one match group, as at 'absAxesAndStartT'.
         rev !_ [] [] = (ao, [])
-        rev r (m:ms) (t:ts) | r `elem` rs = (o + (m-1)*t, -t : ts')
-                            | otherwise   = (o,            t : ts')
+        rev !r (m:ms) (t:ts) | r `elem` rs = (o + (m-1)*t, -t : ts')
+                             | otherwise   = (o,            t : ts')
           where (o, ts') = rev (r+1) ms ts
         rev _ _ _ =
           error "reverseT: violated contract: not one stride per dimension"
@@ -1825,7 +1835,7 @@ padT v aps ash at
         -- would be copied twice, where a view of runs gives slices copied
         -- once that cost only their headers.
         pad' [] sh _ t = toVectorListT sh t
-        pad' ((l,h):ps) (s:sh) (n:ns) t =
+        pad' ((l,h):ps) (s:sh) (!n:ns) t =
           [vReplicate (n*l) v] ++ concatMap (pad' ps sh ns . indexT t) [0..s-1] ++ [vReplicate (n*h) v]
         pad' _ _ _ _ = error $
           "padT: violated contract: padding list longer than the rank "
