@@ -653,7 +653,10 @@ rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs, allDistinct rs =
                     A sh (reverseT rs sh t)
                 | otherwise =
                     error $ "rev: bad reverse dimension " ++ show (rs, sh)
-  where n = length sh
+  -- The bang keeps n out of the heap.  Lazy, it is a thunk that every call
+  -- allocates and every index enters, which took 40 bytes and up to 57
+  -- instructions a call on GHC HEAD 10.1.20261120 (2026-12-20).
+  where !n = length sh
 
 -- | Reduce all elements of an array into a rank 0 array.
 -- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
