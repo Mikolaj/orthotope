@@ -69,6 +69,8 @@ instance Vector V.Vector where
   type VecElem V.Vector = Unbox
   {-# INLINE vIndex #-}
   vIndex = (V.!)
+  {-# INLINE vUnsafeIndex #-}
+  vUnsafeIndex = V.unsafeIndex
   {-# INLINE vLength #-}
   vLength = V.length
   -- Each element is read by index and forced, as in 'vUnsafeWithElem'.

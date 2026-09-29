@@ -41,7 +41,7 @@
   - mapA, the zips, toList, foldrA, traverseA and convert to boxed of Storable arrays hand on each element read and forced to weak head normal form rather than a thunk holding the vector, so on a type whose peek can fail they can fail where they did not
   - rnf of an array of the boxed modules Dynamic, Ranked and Shaped forces only the elements of the view
   - convert converts only the elements of the view
-  - rnf of a boxed array, convert and == can build in full a view that skips elements and reads others more than once, as a window over a stride does, and so take memory for all its elements where they did not
+  - rnf of a boxed array and convert can build in full a view that skips elements and reads others more than once, as a window over a stride does, and so take memory for all its elements where they did not
   - reduce stores the element of its result evaluated, at boxed arrays too, so where the function fails, forcing the array does, and the array does not keep the vector it was reduced from alive
   - prettyShow keeps the lines of an element in their places to one another, where it moved the shorter ones to the right
   - permute, of Data.Array.Internal, is strict in the spine of its result and in every element it selects, where it was map (xs !!)

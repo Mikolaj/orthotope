@@ -67,6 +67,8 @@ instance Vector V.Vector where
   type VecElem V.Vector = Unbox
   {-# INLINE vIndex #-}
   vIndex = (V.!)
+  {-# INLINE vUnsafeIndex #-}
+  vUnsafeIndex = V.unsafeIndex
   {-# INLINE vLength #-}
   vLength = V.length
   {-# INLINE vToList #-}

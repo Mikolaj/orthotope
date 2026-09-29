@@ -75,8 +75,8 @@ unboxedBackends nan =
   , backend @VU.Vector @a nan True "Unboxed"
   ]
 
-backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
-                        , Elem a, Ord (v a), Owns (v a) ) =>
+backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double, Elem a
+                        , Owns (v a) ) =>
            Bool -> Bool -> String -> Test
 backend nan vectorInstance n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
@@ -169,7 +169,7 @@ prop_toList v =
 -- reverse order of its dimensions.  They also agree between two views of one
 -- layout over vectors that differ in at most one element, inside the views or
 -- outside them.
-prop_compare :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Ord (v a)) =>
+prop_compare :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                 View -> Property
 prop_compare v@(View sh _) =
   let n = product sh
@@ -206,7 +206,7 @@ prop_compare v@(View sh _) =
 -- some order.  reduce is given flip (-) too, because reduce (+) 0 has the same
 -- result whatever the order of the elements or of the function's arguments, and
 -- however often the initial value is used.
-prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_reduce v@(View sh _) =
   forAll (genElems (1, 9) (product sh)) $ \ xs ->
@@ -309,8 +309,7 @@ prop_badOps v =
 -- the view and the array of its shape, either way round, and traverseA in the
 -- applicative of pairs.  concatOuter of only the view is the view.  append and
 -- concatOuter fail on scalars.
-prop_copy :: forall v a . ( Owns (v a), I.Vector v, I.VecElem v a, Elem a
-                          , Eq (v a) ) =>
+prop_copy :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
              View -> Property
 prop_copy v =
   let x = mkViewUpTo v :: Array v a
@@ -355,8 +354,7 @@ prop_copy v =
 -- times.  In the fill, the windows add a level under that of the rows, the one
 -- row broadcast has a stride of 0 at the level of the rows, and the two rows
 -- broadcast have one above it.  The vector is short enough for upTo at Word8.
-prop_longRows :: forall v a . ( Owns (v a), I.Vector v, I.VecElem v a, Elem a
-                              , Eq (v a) ) =>
+prop_longRows :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
                  Property
 prop_longRows =
   forAll (elements [ view
@@ -375,7 +373,7 @@ prop_longRows =
 -- 2, -1, -2 and 0, or are one row at stride 2, broadcast.  The random views, of
 -- extents up to 4, have longer rows only by merging axes.
 prop_shortRows :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
-                               , Elem a, Ord (v a) ) =>
+                               , Elem a ) =>
                   Bool -> Property
 prop_shortRows nan =
   forAll (choose (2, 4)) $ \ d ->
@@ -395,8 +393,7 @@ prop_shortRows nan =
 -- element.  They have one row, or rows under one to four outer axes.  The rows
 -- have 1 to 3 elements or 31 to 33.  The function is one that GHC knows or one
 -- that it does not.
-prop_reduceRows :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
-                   Property
+prop_reduceRows :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_reduceRows =
   forAll (elements [1, 2, 3, 31, 32, 33]) $ \ r ->
   forAll (choose (0, 3)) $ \ k ->
@@ -483,7 +480,7 @@ prop_inView v =
 -- an index stays, and leaves the array it updates as it was.  It fails and
 -- names each index outside the view: every component out of bounds, the first
 -- below 0, the last at its extent, or a component too many.
-prop_update :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_update :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_update v =
   let x = mkViewUpTo v :: Array v a
@@ -514,7 +511,7 @@ prop_update v =
 -- fromVector makes an array of the elements of a vector, here a slice of a
 -- longer one, and fails on a vector of another length.  iterateN makes one of
 -- the first iterates of a function.
-prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =
   forAllSliced $ \ sh xs vec ->
@@ -528,7 +525,7 @@ prop_fromVector =
            === (fromList [n] (take n (iterate (* 3) 1)) :: Array v a)
 
 -- An array reads back from its show.
-prop_show :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_show :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
              View -> Property
 prop_show v = forAllView v $ \ (x :: Array v a) -> read (show x) === x
 
@@ -539,7 +536,7 @@ prop_show v = forAllView v $ \ (x :: Array v a) -> read (show x) === x
 -- of those dimensions is empty, unravel gives an empty array, and rerank and
 -- rerank2 fail, because they have no result of the function to take a shape
 -- from.
-prop_rerank :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_rerank :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_rerank v =
   let x = mkViewUpTo v :: Array v a
@@ -588,7 +585,7 @@ prop_ravel v =
 -- of its end, at stride -1 or at stride 2, or it has only the array at offset
 -- 1, of which ravel returns a view.  The inner arrays have rank 1 and 2, and
 -- some are empty.
-prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_ravelOuter =
   forAll (choose (4, 6)) $ \ s ->
@@ -621,7 +618,7 @@ shrinkExtent = filter (>= 0) . shrink
 -- subarray is the subarray rotated left by k-1-i rows.  An array whose
 -- elements, 1 to n, the type cannot hold, past 255 in Word8, is discarded,
 -- because repeated elements could hide a misplaced one.
-prop_rotate :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+prop_rotate :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                RotateCase -> Property
 prop_rotate (RotateCase osh h t k) =
   let m = product t

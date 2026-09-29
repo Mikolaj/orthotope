@@ -73,7 +73,7 @@ unboxedBackends =
   , backend @VU.Vector @a "Unboxed"
   ]
 
-backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
+backend :: forall v a . ( I.Vector v, I.VecElem v a, Eq (v a), Show (v a)
                         , Elem a ) =>
            String -> Test
 backend n = testGroup n
@@ -133,7 +133,7 @@ same name r d = counterexample name (sameAs (obs r) (obsD d))
 -- Dynamic's do or, on a scalar, give what they give.  concatOuter of the view
 -- and an array of its shape gives what Dynamic's does or, on a scalar, fails as
 -- it does.
-prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
+prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Eq (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
 prop_views v = forAllView v $ \ (x :: DG.Array v a) ->

@@ -72,12 +72,12 @@ lengthMismatch n xs
 
 -- | The interface to the underlying storage of the arrays.  'VecElem' is the
 -- constraint that the vector type needs on its elements, such as 'Unbox' for
--- unboxed vectors, or a class with an instance for every type if it needs none.
--- 'vConcat' of the empty list must be the empty vector, because an operation
--- on arrays without elements may concatenate no vectors.  'vIndex' should take
--- constant time, because operations such as '==' read every element with it.
--- 'vFold' must be a strict left fold from the first element, because reduce
--- has to be one.
+-- unboxed vectors, or a class with an instance for every type if it needs
+-- none.  'vConcat' of the empty list must be the empty vector, because an
+-- operation on arrays without elements may concatenate no vectors.  'vIndex'
+-- and 'vUnsafeIndex' should take constant time, because operations such as '=='
+-- read every element with the second.  'vFold' must be a strict left fold from
+-- the first element, because reduce has to be one.
 class Vector v where
   type VecElem v :: Type -> Constraint
   vIndex    :: (VecElem v a) => v a -> Int -> a
@@ -114,6 +114,12 @@ class Vector v where
   {-# INLINABLE vFromListExactN #-}
   vFromListExactN n xs =
     maybe (Right (vFromListN n xs)) Left (lengthMismatch n xs)
+
+  -- | 'vIndex' at an index that is in bounds.  The instance need not check
+  -- that.  The default is 'vIndex', and the vector instances read without the
+  -- check.
+  vUnsafeIndex :: (VecElem v a) => v a -> Int -> a
+  vUnsafeIndex = vIndex
 
   -- | 'vSlice' of a slice that is in bounds.  The instance need not check that.
   -- The default is 'vSlice', and the vector instances slice without the check.
@@ -331,53 +337,128 @@ sumOverflows :: [Int] -> Bool
 sumOverflows ss = sumExtents ss < 0
 
 -- Whether two arrays of the given shapes are equal.  The comparison stops at
--- the first element that differs.  Two views of one shape with the same strides
--- have their elements at the same places relative to their offsets.  If they
--- read every element of one part of their vectors ('readRangeT'), the two
--- parts are compared by an index loop, which allocates nothing.  Any other two
--- non-empty views of one shape are built and their vectors compared.  Two with
--- the same strides are built without their broadcast dimensions, which only
--- repeat elements.
--- TODO: compare these in place too.
+-- the first element that differs, and its loops allocate nothing.  Two views
+-- of one shape with the same strides have their elements at the same places
+-- relative to their offsets.  If they read every element of one part of their
+-- vectors ('readRangeT'), the two parts are compared.  Otherwise the views are
+-- compared as 'foldPartsT' folds them.
 --
 -- The parts that two views with the same strides read whole are compared in the
 -- order of the vectors, while compare follows the order of the views.  With an
 -- undefined element, x == y can therefore fail on it when compare x y returns,
 -- and can return False when compare reaches the element first and fails.
 --
--- This loop replaces '==' of the vectors, whose inner step receives every
--- element of the first Storable vector as a thunk and then boxes it
--- (https://github.com/haskell/vector/issues/570).  On two Storable vectors of
--- 60000 Doubles, at -O1 on GHC HEAD 10.1.20261120 (2026-12-12), '==' ran 3.6
--- times the instructions and allocated 72 bytes an element.
+-- The loops here and in 'compareT' replace '==' and 'compare' of the vectors,
+-- whose inner step receives every element of the first Storable vector as a
+-- thunk and then boxes it (https://github.com/haskell/vector/issues/570).  On
+-- two Storable vectors of 60000 Doubles, at -O1 on GHC HEAD 10.1.20261120
+-- (2026-12-12), '==' ran 3.6 times the instructions of the loop and allocated
+-- 72 bytes an element.  The loops read two slices from index 0, because slicing
+-- adds the offset of a part to that of its vector.
 {-# INLINABLE equalT #-}
-equalT :: (Vector v, VecElem v a, Eq a, Eq (v a))
+equalT :: (Vector v, VecElem v a, Eq a)
        => ShapeL -> ShapeL -> T v a -> T v a -> Bool
 equalT s s' x@(T _ _ vx) y@(T _ _ vy)
   | Range lo n <- sameRangeT s s' x y =
       eqWith vx vy lo (lo + offset y - offset x) n
   | s /= s' = False
   | 0 `elem` s = True
-  | strides x == strides y =
-      let (_, rs, x') = dropBroadcastT s x
-          (_, _, y') = dropBroadcastT s y
-          !l = product rs
-      in  nonEmptyVectorT rs l x' == nonEmptyVectorT rs l y'
-  | otherwise = let !l = product s
-                in  nonEmptyVectorT s l x == nonEmptyVectorT s l y
-  where eqWith u w !ox !oy !k = loop u w 0
+  | otherwise = foldPartsT (&&) True (==) eqWith s (product s) x y
+  where eqWith u w !ox !oy !k =
+          loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
           where loop !u' !w' !i = i >= k
-                  || (vIndex u' (ox + i) == vIndex w' (oy + i)
+                  || (vUnsafeIndex u' i == vUnsafeIndex w' i
                       && loop u' w' (i + 1))
 
--- Note this assumes the shape is the same for both Vectors.
+-- Fold two non-empty arrays of the given shape and count part by part, in the
+-- order of their views.  A part is a run, or one element where a walk goes
+-- element by element.  Two runs of n elements, in u from p on and in w from
+-- q on, give goWith u w p q n, and two elements give elemWith of them.  c
+-- combines these results, and e ends the fold.
+--
+-- Two views with the same strides have their elements at the same places
+-- relative to their offsets.  They are folded along one route ('routePartsT'),
+-- without their broadcast dimensions, which only repeat elements.  If one of
+-- two other views is one slice, the parts of the other are folded against it,
+-- from its start on.  If neither is, the parts of the first view are folded
+-- against a copy of the second, normalized.  No case reads an element outside
+-- the views, and only the last one copies.
+--
+-- The continuations that end a walk against a slice have a bang on the cursor,
+-- which keeps it unboxed.  With goWith in place of elemWith, on GHC HEAD
+-- 10.1.20261120 (2026-12-20), == and compare of two views of 200000 Doubles
+-- that skip every second element, and of a transposed view and a dense one, ran
+-- 1.9 to 4.1 times the instructions.  The callers test for empty arrays.  With
+-- the test here, compare ran 1.2 times the instructions.
+{-# INLINE foldPartsT #-}
+foldPartsT :: (Vector v, VecElem v a)
+           => (r -> r -> r) -> r -> (a -> a -> r)
+           -> (v a -> v a -> Int -> Int -> Int -> r)
+           -> ShapeL -> Int -> T v a -> T v a -> r
+foldPartsT c e elemWith goWith s !l x@(T _ _ vx) y@(T _ _ vy)
+  | strides x == strides y =
+      let route = case routeT s l x of
+            -- One slice repeats nothing, so its strides need no search.
+            rx@(RSlice _ _) -> rx
+            rx | 0 `notElem` strides x -> rx
+               | otherwise -> routeDropBroadcastT s x
+      in  routePartsT route (\p n rest -> go p (p + d) n `c` rest)
+                      (\p rest -> elemAt vx vy p (p + d) `c` rest) e
+  | otherwise = case (routeT s l x, routeT s l y) of
+      (rx, RSlice oy _) -> against rx vy oy
+      (RSlice ox _, ry) ->
+        routePartsT ry (\p n rest !q -> go q p n `c` rest (q + n))
+                    (\p rest !q -> elemAt vx vy q p `c` rest (q + 1))
+                    (\ !_ -> e) ox
+      (rx, ry) -> against rx (routeVectorT vy ry) 0
+  where
+    !d = offset y - offset x
+    go = goWith vx vy
+    -- One walk of the parts of x, against the slice of y or the normalized y.
+    against rx !vz !oz =
+      routePartsT rx (\p n rest !q -> goWith vx vz p q n `c` rest (q + n))
+                  (\p rest !q -> elemAt vx vz p q `c` rest (q + 1))
+                  (\ !_ -> e) oz
+    elemAt u w p q = elemWith (vUnsafeIndex u p) (vUnsafeIndex w q)
+
+-- Compare two arrays of the same shape lexicographically in row-major order,
+-- as 'foldPartsT' folds them.  Leaving out the broadcast dimensions keeps the
+-- order: the first element that differs in the views is also the first that
+-- differs in what remains.
 {-# INLINABLE compareT #-}
-compareT :: (Vector v, VecElem v a, Ord a, Ord (v a))
+compareT :: forall v a. (Vector v, VecElem v a, Ord a)
             => ShapeL -> T v a -> T v a -> Ordering
 compareT s x y
   | l == 0 = EQ
-  | otherwise = compare (nonEmptyVectorT s l x) (nonEmptyVectorT s l y)
+  | otherwise = foldPartsT (Prelude.<>) EQ cmpElemT cmpWith s l x y
   where !l = product s
+        -- Out of line.  GHC would inline it into the walks of the parts, and
+        -- there, on GHC HEAD 10.1.20261120 (2026-12-27), it cost compare of
+        -- large boxed arrays up to 41% more instructions.  The signature
+        -- keeps it at the caller's types.  Generalised over them, it stays
+        -- unspecialised.
+        {-# NOINLINE cmpWith #-}
+        cmpWith :: v a -> v a -> Int -> Int -> Int -> Ordering
+        cmpWith u w !ox !oy !k =
+          loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
+          where loop !u' !w' !i
+                  | i >= k = EQ
+                  | otherwise = case cmpElemT (vUnsafeIndex u' i)
+                                              (vUnsafeIndex w' i) of
+                      EQ -> loop u' w' (i + 1)
+                      o -> o
+
+-- The comparison of two elements, which first tests them by ==, because
+-- 'compare' needs two tests to find two Doubles or Ints equal.  If an Ord
+-- instance breaks the law @(x == y) == (compare x y == EQ)@, elements that only
+-- == finds equal count as equal.  If == of two elements fails, so does this,
+-- even where 'compare' of them returns: == of two boxed arrays can fail on an
+-- undefined element that 'compare' does not reach ('equalT').
+{-# INLINE [1] cmpElemT #-}
+cmpElemT :: Ord a => a -> a -> Ordering
+cmpElemT a b
+  | a == b = EQ
+  | otherwise = compare a b
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
@@ -881,7 +962,8 @@ data Route
   | RFill Axes !Int !Int
       -- ^ Any other canonical view, whose uniform run length is one.  The
       -- conversions to vectors fill one vector of the count from it, and
-      -- 'toListT' walks it an element at a time, from the start.
+      -- 'toListT' and the comparisons walk it an element at a time, from the
+      -- start.
 
 -- By measurement, the axes are a strict field in 'RRuns' and a lazy one in
 -- 'RFill'.  On the specialisation benchmark's small arrays, on GHC HEAD
@@ -1245,6 +1327,26 @@ routeSlicesT v route cons nil = case route of
     -- No slice can be taken, so 'vUnsafeFillStrided' fills the result.  Its
     -- vector-backed instances write a mutable buffer directly.
     cons (vUnsafeFillStrided axes ao l v) nil
+
+-- The parts of the vector that a route reads, in its order, by the steps and
+-- nil of a right fold.  step takes the offset and the length of each run, or of
+-- the one slice of an 'RSlice'.  stepElem takes the offset of each element of
+-- an 'RFill', where the uniform run length is one.
+{-# INLINE routePartsT #-}
+routePartsT :: Route -> (Int -> Int -> b -> b) -> (Int -> b -> b) -> b -> b
+routePartsT route step stepElem nil = case route of
+  RSlice ao l -> step ao l nil
+  RRuns (Axes _ n (InnerFirst outerAxes)) ao _ ->
+    outerOffsetsT outerAxes ao (\p rest -> step p n rest) nil
+  RFill (Axes t n (InnerFirst outerAxes)) ao _ ->
+    offsetsT (Axis t n) outerAxes ao stepElem nil
+
+-- The route of a non-empty view without its broadcast dimensions.  Not INLINE:
+-- inlined in 'foldPartsT', it cost GHC HEAD 10.1.20261120 (2026-12-20) 1% more
+-- instructions to compile this module.
+routeDropBroadcastT :: ShapeL -> T v a -> Route
+routeDropBroadcastT sh a = routeT sh' (product sh') a'
+  where (_, sh', a') = dropBroadcastT sh a
 
 -- Convert an array to one vector holding all the elements in the
 -- natural order.  It dispatches as 'toVectorListT' does, except that
