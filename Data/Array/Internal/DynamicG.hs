@@ -70,13 +70,13 @@ instance (Vector v, Read a, VecElem v a) => Read (Array v a) where
                     (xs, r4) <- readsPrec 11 r3, not (badShape s),
                     product s == length xs]
 
-instance (Vector v, Eq a, VecElem v a, Eq (v a)) => Eq (Array v a) where
+instance (Vector v, Eq a, VecElem v a) => Eq (Array v a) where
   (A s v) == (A s' v') = equalT s s' v v'
   {-# INLINE (==) #-}
 
-instance (Vector v, Ord a, Ord (v a), VecElem v a) => Ord (Array v a) where
+instance (Vector v, Ord a, VecElem v a) => Ord (Array v a) where
   (A s v) `compare` (A s' v') = compare s s' <> compareT s v v'
-  {-# INLINE compare #-}
+  {-# INLINABLE compare #-}
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
   pPrintPrec l p (A sh t) = ppT l p sh t

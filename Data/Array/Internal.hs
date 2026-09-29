@@ -100,6 +100,11 @@ class Vector v where
                | otherwise -> Left TooLong
       where !l = length ys
 
+  -- | 'vIndex' at an index in bounds, which the instance need not check: the
+  -- default is 'vIndex', and the vector instances read without the check.
+  vUnsafeIndex :: (VecElem v a) => v a -> Int -> a
+  vUnsafeIndex = vIndex
+
   -- | 'vSlice' of a slice in bounds, which the instance need not check: the
   -- default is 'vSlice', and the vector instances slice without the check.
   vUnsafeSlice :: (VecElem v a) => Int -> Int -> v a -> v a
@@ -279,10 +284,8 @@ sumOverflows ss = sumExtents ss < 0
 -- the first element that differs.  Two views of one shape and the same strides
 -- read their vectors alike, from offsets that may differ: where they read every
 -- element of one part of their vectors ('readRangeT') they compare the two
--- parts, by an index loop, which allocates nothing.  Any other two views are
--- built and their vectors compared, those of the same strides without their
--- broadcast dimensions, which repeat what the rest holds.
--- TODO: compare these in place too.
+-- parts, and otherwise they compare as 'foldPartsT' folds them.  The index
+-- loops allocate nothing.
 --
 -- The parts that two views of the same strides read whole are compared
 -- in the order of the vectors, not of the views, so where they hold an
@@ -290,40 +293,98 @@ sumOverflows ss = sumExtents ss < 0
 -- follows the views, returns, and can return False where compare meets
 -- it first and fails.
 --
--- The loop is written out rather than taken from the vectors' own '==', whose
--- inner step receives every element of the first Storable vector as a thunk
--- and then boxes it (https://github.com/haskell/vector/issues/570): on two
--- Storable vectors of 60000 Doubles, at -O1 on GHC HEAD 10.1.20261120
--- (2026-12-12), it ran 3.6 times the instructions and allocated 72 bytes
--- an element.
+-- The loops, here and in 'compareT', are written out rather than taken
+-- from the vectors' own '==' and 'compare', whose inner step receives
+-- every element of the first Storable vector as a thunk and then boxes it
+-- (https://github.com/haskell/vector/issues/570): on two Storable vectors
+-- of 60000 Doubles, at -O1 on GHC HEAD 10.1.20261120 (2026-12-12), '==' ran
+-- 3.6 times the instructions of the loop and allocated 72 bytes an element.
+-- They read two slices from 0, which folds the offsets of the parts into the
+-- vectors' own.
 {-# INLINABLE equalT #-}
-equalT :: (Vector v, VecElem v a, Eq a, Eq (v a))
+equalT :: (Vector v, VecElem v a, Eq a)
        => ShapeL -> ShapeL -> T v a -> T v a -> Bool
 equalT s s' x@(T _ _ vx) y@(T _ _ vy)
   | Range lo n <- sameRangeT s s' x y =
       eqWith vx vy lo (lo + offset y - offset x) n
   | s /= s' = False
   | 0 `elem` s = True
-  | strides x == strides y =
-      let (_, rs, x') = dropBroadcastT s x
-          (_, _, y') = dropBroadcastT s y
-          !l = product rs
-      in  nonEmptyVectorT rs l x' == nonEmptyVectorT rs l y'
-  | otherwise = let !l = product s
-                in  nonEmptyVectorT s l x == nonEmptyVectorT s l y
-  where eqWith u w !ox !oy !k = loop u w 0
+  | otherwise = foldPartsT (&&) True (==) eqWith s (product s) x y
+  where eqWith u w !ox !oy !k =
+          loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
           where loop !u' !w' !i = i >= k
-                  || (vIndex u' (ox + i) == vIndex w' (oy + i)
-                      && loop u' w' (i + 1))
+                  || (vIndex u' i == vIndex w' i && loop u' w' (i + 1))
 
--- Note this assumes the shape is the same for both Vectors.
+-- Fold two non-empty arrays of the shape and the count given part by part, in
+-- the order of their views: c combines what goWith u w p q n makes of each pair
+-- of parts, n elements of u from p and of w from q, or elemWith of the two
+-- elements where a walk goes element by element, and e ends the fold.  Two views
+-- of the same strides read their vectors alike, from offsets that may differ,
+-- and fold without the broadcast dimensions, if any, which repeat what the rest
+-- holds, part by part along the route ('routePartsT').  Otherwise a view and
+-- a slice fold as the view's parts against the slice from its start on, and any
+-- other pair as the first view's parts against the second normalized, a slice
+-- of its own.  No case reads an element outside the views or materializes one
+-- but the last, which copies the second.
+--
+-- The continuations ending a walk against a slice bang the cursor they are
+-- handed, which keeps it unboxed.  On GHC HEAD 10.1.20261120 (2026-12-20),
+-- with goWith in place of elemWith, == and compare of two views of 200000
+-- Doubles that skip every second element, and of a transposed view and a dense
+-- one, ran 1.9 to 4.1 times the instructions.  The callers tell the empty
+-- arrays: told here, they took compare 1.2 times the instructions.
+{-# INLINE foldPartsT #-}
+foldPartsT :: (Vector v, VecElem v a)
+           => (r -> r -> r) -> r -> (a -> a -> r)
+           -> (v a -> v a -> Int -> Int -> Int -> r)
+           -> ShapeL -> Int -> T v a -> T v a -> r
+foldPartsT c e elemWith goWith s !l x@(T _ _ vx) y@(T _ _ vy)
+  | strides x == strides y =
+      let route = case routeT s l x of
+            -- One slice repeats nothing, so its strides need no search.
+            rx@(RSlice _ _) -> rx
+            rx | 0 `notElem` strides x -> rx
+               | otherwise -> routeDropBroadcastT s x
+      in  routePartsT route (\p n rest -> go p (p + d) n `c` rest)
+                      (\p rest -> elemAt vx vy p (p + d) `c` rest) e
+  | otherwise = case (routeT s l x, routeT s l y) of
+      (rx, RSlice oy _) -> against rx vy oy
+      (RSlice ox _, ry) ->
+        routePartsT ry (\p n rest !q -> go q p n `c` rest (q + n))
+                    (\p rest !q -> elemAt vx vy q p `c` rest (q + 1))
+                    (\ !_ -> e) ox
+      (rx, ry) -> against rx (routeVectorT vy ry) 0
+  where
+    !d = offset y - offset x
+    go = goWith vx vy
+    -- One walk of x's parts, against y's slice or y normalized.
+    against rx !vz !oz =
+      routePartsT rx (\p n rest !q -> goWith vx vz p q n `c` rest (q + n))
+                  (\p rest !q -> elemAt vx vz p q `c` rest (q + 1))
+                  (\ !_ -> e) oz
+    -- Both reads are in bounds, but x's keeps its check: unchecked too, on GHC
+    -- HEAD 10.1.20261120 (2026-12-22), it took == of two views in runs of two
+    -- Storable Doubles 4% more instructions, a register spilled at every run.
+    elemAt u w p q = elemWith (vIndex u p) (vUnsafeIndex w q)
+
+-- Compare two arrays of the same shape lexicographically in row-major order, as
+-- 'foldPartsT' folds them.  Without the broadcast dimensions the order is kept:
+-- the first element that differs in the views is the first one that differs in
+-- what remains.
 {-# INLINABLE compareT #-}
-compareT :: (Vector v, VecElem v a, Ord a, Ord (v a))
+compareT :: (Vector v, VecElem v a, Ord a)
             => ShapeL -> T v a -> T v a -> Ordering
 compareT s x y
   | l == 0 = EQ
-  | otherwise = compare (nonEmptyVectorT s l x) (nonEmptyVectorT s l y)
+  | otherwise = foldPartsT (Prelude.<>) EQ compare cmpWith s l x y
   where !l = product s
+        cmpWith u w !ox !oy !k =
+          loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
+          where loop !u' !w' !i
+                  | i >= k = EQ
+                  | otherwise = case compare (vIndex u' i) (vIndex w' i) of
+                      EQ -> loop u' w' (i + 1)
+                      o -> o
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
@@ -775,11 +836,11 @@ genericZipWith5 f a b c d e =
       <*> VG.unsafeIndexM d i <*> VG.unsafeIndexM e i
 
 -- | The route a non-empty view takes once canonicalized: what its consumer does
--- with it, which is what 'toVectorListT', 'toVectorT' and 'toListT' and, on the
--- view with its axes reordered, 'toUnorderedVectorListT', 'toUnorderedVectorT',
--- 'unorderedPartsT', 'unorderedFoldT' and 'extremumT' dispatch on.  A view of
--- no elements (@product sh == 0@) has no route: each answers it before
--- computing one.
+-- with it, which is what 'toVectorListT', 'toVectorT', 'toListT' and
+-- 'foldPartsT' and, on the view with its axes reordered,
+-- 'toUnorderedVectorListT', 'toUnorderedVectorT', 'unorderedPartsT',
+-- 'unorderedFoldT' and 'extremumT' dispatch on.  A view of no elements
+-- (@product sh == 0@) has no route: each answers it before computing one.
 --
 -- Three constructors: slice the view, walk its runs as slices, or fill a vector
 -- from it.  Every route carries the offset it starts at and the count of
@@ -815,7 +876,8 @@ data Route
   | RFill Axes !Int !Int
       -- ^ any other canonical view, its uniform run length one: the
       -- conversions to vectors fill it as one vector of the count, from
-      -- the start, and 'toListT' walks it an element at a time
+      -- the start, and 'toListT' and the comparisons walk it an element
+      -- at a time
 
 -- The axes are a strict field in 'RRuns' and a lazy one in 'RFill' by
 -- measurement, on the specialisation benchmark's small arrays with GHC HEAD
@@ -1048,7 +1110,7 @@ elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
 
 -- The offsets of a counter axis's positions under the axes outside it,
 -- in row-major order, each handed to the step as the walk reaches it: the loop
--- of 'runSlicesT' and of the runs of 'unorderedPartsT'.  The
+-- of 'runSlicesT', of 'routePartsT' and of the runs of 'unorderedPartsT'.  The
 -- arguments are the counter axis, the axes outside it innermost first, the
 -- start offset, and the step and nil of the 'build' fold the walk is written
 -- under.
@@ -1100,8 +1162,8 @@ odometerT start (axis@(Axis _ d) : above) =
   OdoLevel start d axis (odometerT start above)
 
 -- The offsets 'offsetsT' walks under the outer axes, innermost first, the
--- start alone where there is no outer axis: the walk of 'runSlicesT' and of
--- the runs of 'unorderedPartsT'.  On
+-- start alone where there is no outer axis: the walk of 'runSlicesT', of
+-- 'routePartsT' on 'RRuns' and of the runs of 'unorderedPartsT'.  On
 -- 'RRuns' there is always an outer axis: 'routeOfT' sends a view of one run
 -- to 'RSlice', where it is the vector or one slice of it.
 {-# INLINE outerOffsetsT #-}
@@ -1201,6 +1263,26 @@ routeSlicesT v route cons nil = case route of
     -- No slice can be taken.  Fill the result through 'vUnsafeFillStrided',
     -- whose vector-backed instances write a mutable buffer directly.
     cons (vUnsafeFillStrided axes ao l v) nil
+
+-- The parts of the vector a route reads, in the route's order, by the steps
+-- and nil of a right fold: the one slice or a run at a time by step, with
+-- the offset and the length of each, or, where the uniform run length is one
+-- element, an element at a time by stepElem, with the offset of each.
+{-# INLINE routePartsT #-}
+routePartsT :: Route -> (Int -> Int -> b -> b) -> (Int -> b -> b) -> b -> b
+routePartsT route step stepElem nil = case route of
+  RSlice ao l -> step ao l nil
+  RRuns (Axes _ n (InnerFirst outerAxes)) ao _ ->
+    outerOffsetsT outerAxes ao (\p rest -> step p n rest) nil
+  RFill (Axes t n (InnerFirst outerAxes)) ao _ ->
+    offsetsT (Axis t n) outerAxes ao stepElem nil
+
+-- The route of a non-empty view without its broadcast dimensions.  Not INLINE:
+-- in 'foldPartsT' that took GHC HEAD 10.1.20261120 (2026-12-20) 1% more
+-- instructions to compile this module.
+routeDropBroadcastT :: ShapeL -> T v a -> Route
+routeDropBroadcastT sh a = routeT sh' (product sh') a'
+  where (_, sh', a') = dropBroadcastT sh a
 
 -- Convert an array to one vector holding all the elements in the
 -- natural order.  Dispatches as 'toVectorListT' does, except that a
