@@ -12,20 +12,26 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 module DynamicSTest(test) where
 
 import Control.Exception (evaluate)
 import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
+import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicS
 import qualified Data.Array.Internal.DynamicS as DS
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
 import qualified Data.Array.Shaped as S
 import qualified Data.Array.ShapedS as SS
+import Data.Int (Int8)
 import Data.IORef (IORef, mkWeakIORef)
 import qualified Data.Vector.Storable as V
+import qualified Data.Vector as VB
 import Data.Word (Word16, Word32, Word8)
 import Foreign.ForeignPtr (mallocForeignPtrArray, withForeignPtr)
 import Foreign.Marshal.Array (pokeArray)
@@ -36,7 +42,10 @@ import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
-import Views (Owns (..), assertOrdAsG, assertThrowsIn, heldAfterGC)
+import Test.QuickCheck (Property, (.&&.), (===))
+import Views
+  (Elem, Owns (..), View, assertOrdAsG, assertThrowsIn, failsWith, forAllView,
+   heldAfterGC, testPropertyN, valuesG)
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.
@@ -483,4 +492,36 @@ test = testGroup "DynamicS" $
         , testCase "unit_1" unit_1
         , testCase "wholeRuns_1" wholeRuns_1
         ]
-  in  tests
+  -- prop_bitcast has no counterpart in DynamicUTest, because the Unboxed
+  -- modules export no bitcast.
+  in  tests ++ [ testPropertyN "prop_convert" prop_convert
+              , testPropertyN "prop_bitcast" (prop_bitcast @Int @Word)
+              , testPropertyN "prop_bitcast to Double"
+                              (prop_bitcast @Int @Double)
+              , testGroup "Word8"
+                  [testPropertyN "prop_bitcast" (prop_bitcast @Word8 @Int8)] ]
+
+-- convert of a view to the boxed module and back keeps its shape and its
+-- elements in order.  The converted vector is no longer than the view.
+prop_convert :: View -> Property
+prop_convert v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array Int
+      d = convert x :: D.Array Int
+  in  D.shapeL d === shapeL x .&&. D.toList d === toList x
+      .&&. convert d === x
+      .&&. VB.length (valuesG (convert d :: G.Array VB.Vector Int))
+             <= length (toList x)
+
+-- bitcast of a view to a type b of the same size keeps the bits of each
+-- element, and bitcast to a type of another size, or of size 0, fails.
+prop_bitcast :: forall a b . (Elem a, Unbox a, Unbox b) => View -> Property
+prop_bitcast v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array a
+      w = bitcast x :: Array b
+  in  V.unsafeCast (toVector w) === toVector x .&&. bitcast w === x
+      .&&. failsWith (msg (sizeOf (0 :: a), sizeOf (0 :: Word16)))
+                     (bitcast x :: Array Word16)
+      .&&. failsWith (msg (sizeOf (0 :: a), sizeOf ())) (bitcast x :: Array ())
+  where msg szs = "bitcast: the types must have the same size. " ++ show szs

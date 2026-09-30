@@ -23,10 +23,10 @@
 -- instances of Vector.  The elements are Ints, and at Storable and Unboxed
 -- also Word8s.  The random views of the dynamic test modules become Ranked
 -- arrays of their ranks, and Ranked does every operation of those views.  The
--- operations whose types fix their ranks run on the random views of rank 3, and
--- rotate also on those of ranks 1 and 2.  The arrays built from nothing are
--- tested too.  ravel of outer arrays of other layouts than unravel's is checked
--- against Ranked's slice, rev and stride.
+-- operations whose types fix their ranks run on the random views of rank 3,
+-- and rotate also on those of ranks 1 and 2.  The arrays built from nothing
+-- and fromVector's own checks are tested too.  ravel of outer arrays of other
+-- layouts than unravel's is checked against Ranked's slice, rev and stride.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -48,8 +48,9 @@ import Test.QuickCheck
   ( Arbitrary (..), Property, choose, conjoin, counterexample, forAll
   , ioProperty, property, suchThat, (.&&.), (===) )
 import Views
-  ( Elem, Op (..), View (..), adjustAt, applyOpG, forAllView, genElems, nested
-  , obsD, testPropertyN, upTo, viewShape )
+  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsWith, forAllSliced
+  , forAllView, genElems, nested, obsD, testPropertyN, upTo, viewShape
+  , wrongLengths )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -80,6 +81,7 @@ backend n = testGroup n
   , testPropertyN "prop_rank3" (prop_rank3 @v @a)
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
+  , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   ]
 
 -- Run the continuation at the given rank, as a type.
@@ -298,3 +300,24 @@ prop_rotate =
   in  if DG.rank x == 1 then rot 0 (RG.rotate @0 @1 k (toR x :: RG.Array 1 v a))
       else rot 0 (RG.rotate @0 @2 k (toR x :: RG.Array 2 v a))
            .&&. rot 1 (RG.rotate @1 @1 k (toR x :: RG.Array 2 v a))
+
+-- fromVector makes an array of the elements of a vector, here a slice of
+-- a longer one, which force copies out.  By its own checks it fails on a
+-- vector of another length, a shape of another rank and a bad shape.  No other
+-- property here runs force, which DynamicGTest runs in prop_copy at every
+-- backend and so leaves out of its prop_fromVector.
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_fromVector =
+  forAllSliced $ \ sh xs vec ->
+  withRank (length sh) $ \ (_ :: Proxy n) ->
+  let r = RG.fromVector sh vec :: RG.Array n v a
+      fails msg sh' v' = failsWith ("fromVector: " ++ msg)
+                                   (RG.fromVector sh' v' :: RG.Array n v a)
+      wrongSize ys = fails ("size mismatch " ++ show (product sh, length ys))
+                           sh (I.vFromList ys)
+  in  obs r === (sh, xs) .&&. obs (RG.force r) === (sh, xs)
+      .&&. conjoin (map wrongSize (wrongLengths xs))
+      .&&. fails ("rank mismatch " ++ show (length sh + 1, length sh))
+                 (1 : sh) vec
+      .&&. fails ("bad shape " ++ show (-1 : sh)) (-1 : sh) vec
