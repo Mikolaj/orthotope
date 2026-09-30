@@ -80,8 +80,9 @@ it wraps. If the error names an operation that this one called, the stack may
 stop at a line inside this one. The call stack of `convert`, a method of a
 class, stops in its module.
 
-Some failures can occur throughout and are not documented at each operation: in
-the `Ranked` modules, a rank other than the one the types give.
+Some failures can occur throughout and are not documented at each operation: a
+shape with a negative extent and, in the `Ranked` modules, a rank other than the
+one the types give.
 
 The `Shaped` modules check most arguments in their types instead.
 
