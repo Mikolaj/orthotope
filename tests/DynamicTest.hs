@@ -16,7 +16,12 @@ module DynamicTest(test) where
 
 import Control.DeepSeq (rnf)
 import Data.Array.Dynamic
+import Data.Array.DynamicS ()
+import Data.Array.DynamicU ()
+import qualified Data.Array.Internal as I
 import qualified Data.Vector as V
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Unboxed as VU
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
@@ -51,6 +56,14 @@ test = testGroup "Dynamic" $
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
+      -- vFromListN keeps at most n elements, and all of a shorter list.
+      vFromListN_1 = sequence_
+        [ do let ys = take n xs
+             assertEqual "list" ys (I.vFromListN n xs)
+             assertEqual "boxed" (V.fromList ys) (I.vFromListN n xs)
+             assertEqual "Storable" (VS.fromList ys) (I.vFromListN n xs)
+             assertEqual "Unboxed" (VU.fromList ys) (I.vFromListN n xs)
+        | n <- [-1 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
       normalize_1 = assertEqual "1" a1 (normalize a1)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "1" (fromList [1,2,3,1] [1,4,2,5,3,6]) (reshape [1,2,3,1] a2)
@@ -326,6 +339,7 @@ test = testGroup "Dynamic" $
         , testCase "fromList_2" fromList_2
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
+        , testCase "vFromListN_1" vFromListN_1
         , testCase "normalize_1" normalize_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
