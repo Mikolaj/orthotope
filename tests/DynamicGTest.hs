@@ -17,10 +17,11 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector.  All but prop_rotate are over random
--- views.  The elements are Ints, and at Storable and Unboxed also Word8s,
--- except in prop_allSameA, whose elements are Doubles.  The list instance runs
--- the generic code with the methods of the lists.
+-- Unboxed and list instances of Vector.  Most properties are over random
+-- views, and the others are over the arrays that their comments describe.
+-- The elements are Ints, and at Storable and Unboxed also Word8s, except in
+-- prop_allSameA, whose elements are Doubles.  The list instance runs the
+-- generic code with the methods of the lists.
 module DynamicGTest(test) where
 
 import Data.Array.DynamicG
@@ -28,6 +29,7 @@ import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
+import Data.List (sort)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
@@ -35,11 +37,11 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Property, choose, conjoin, elements, forAll, shrinkList
-  , vectorOf, (.&&.), (===), (==>) )
+  ( Arbitrary (..), Property, choose, conjoin, elements, forAll, property
+  , shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, View (..), adjustAt, genShape, mkViewG, mkViewUpTo, testPropertyN
-  , upTo )
+  ( Elem, Op (..), View (..), adjustAt, genElems, genShape, mkViewG, mkViewUpTo
+  , testPropertyN, upTo )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -70,6 +72,9 @@ backend nan n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
   , testPropertyN "prop_compare" (prop_compare @v @a)
+  , testPropertyN "prop_reduce" (prop_reduce @v @a)
+  , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
+  , testPropertyN "prop_reduceRows" (prop_reduceRows @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
 
@@ -149,6 +154,73 @@ prop_compare v@(View sh _) =
           .&&. compare yt x === compare l' l
           .&&. (x == z) === (l == lz) .&&. compare x z === compare l lz
           .&&. (x == w) === (l == lw) .&&. compare x w === compare l lw
+
+-- reduce, sumA, productA, maximumA, minimumA, anyA, allA and foldrA agree with
+-- those of the list.  The vector that toUnorderedVectorT returns, and the
+-- vectors that toUnorderedVectorListT lists, have the elements of the list in
+-- some order.  reduce is given flip (-) too, because reduce (+) 0 has the same
+-- result whatever the order of the elements or of the function's arguments, and
+-- however often the initial value is used.
+prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+               View -> Property
+prop_reduce v@(View sh _) =
+  forAll (genElems (1, 9) (product sh)) $ \ xs ->
+  forAll (fromIntegral <$> choose (0, 9 :: Int)) $ \ t ->
+  let x = mkViewG v xs :: Array v a
+      l = toList x
+      DG.A xsh tx = x
+  in  reduce (+) 0 x === scalar (sum l)
+      .&&. reduce (flip (-)) 1 x === scalar (foldl (flip (-)) 1 l)
+      .&&. sumA x === sum l .&&. productA x === product l
+      .&&. anyA (> t) x === any (> t) l .&&. allA (> t) x === all (> t) l
+      .&&. (if null l then property True
+            else maximumA x === maximum l .&&. minimumA x === minimum l)
+      .&&. foldrA (:) [] x === l
+      .&&. sort (I.vToList (I.toUnorderedVectorT xsh tx)) === sort l
+      .&&. sort (concatMap I.vToList (I.toUnorderedVectorListT xsh tx))
+           === sort l
+
+-- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
+-- views of 2 to 4 rows of 2 to 17 elements.  The rows lie apart, at strides 1,
+-- 2, -1, -2 and 0, or are one row at stride 2, broadcast.  The random views, of
+-- extents up to 4, have longer rows only by merging axes.
+prop_shortRows :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
+                               , Elem a, Ord (v a) ) =>
+                  Bool -> Property
+prop_shortRows nan =
+  forAll (choose (2, 4)) $ \ d ->
+  forAll (choose (2, 17)) $ \ r ->
+  forAll (elements
+            [ View [d, r + 2] [Slice [(0, d), (1, r)]]
+            , View [d, 2 * r + 2] [Stride [1, 2], Slice [(0, d), (0, r)]]
+            , View [d, r + 1] [Slice [(0, d), (1, r)], Rev [1]]
+            , View [d, 2 * r + 2]
+                   [Stride [1, 2], Rev [1], Slice [(0, d), (0, r)]]
+            , View [d] [Broadcast [0] [d, r]]
+            , View [2 * r] [Stride [2], Broadcast [1] [d, r]] ]) $ \ v ->
+  prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
+  .&&. (if nan then prop_allSameA @v v else property True)
+
+-- reduce at views that are not one slice of their vector, except those of one
+-- element.  They have one row, or rows under one to four outer axes.  The rows
+-- have 1 to 3 elements or 31 to 33.  The function is one that GHC knows or one
+-- that it does not.
+prop_reduceRows :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+                   Property
+prop_reduceRows =
+  forAll (elements [1, 2, 3, 31, 32, 33]) $ \ r ->
+  forAll (choose (0, 3)) $ \ k ->
+  forAll (vectorOf k (choose (1, 3))) $ \ ds ->
+  forAll (genElems (1, 9) (2 * r * product ds)) $ \ xs ->
+  forAll (choose (0, 1)) $ \ c ->
+  let y = transpose [k + 1, k .. 0] (fromList (r : ds ++ [2]) xs) :: Array v a
+      x = index y 1
+      f = [flip (-), \ a b -> 2 * a - b] !! c
+      check z = reduce (flip (-)) 1 z
+                === scalar (foldl (flip (-)) 1 (toList z))
+                .&&. reduce f 1 z === scalar (foldl f 1 (toList z))
+  in  check x .&&. check (rev [k] x) .&&. check (rev [0] x)
+      .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.

@@ -35,7 +35,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Property, choose, classify, elements, forAll, property, (.&&.), (===))
+  (Property, choose, classify, conjoin, elements, forAll, property, vectorOf,
+   (.&&.), (===))
 import Text.Read (readMaybe)
 import Views
   ( Owns (..), View (..), assertCalledFrom, assertOrdAsG, assertThrowsIn
@@ -666,7 +667,9 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_compareStops" prop_compareStops
         , testPropertyN "prop_mapA" prop_mapA
         , testPropertyN "prop_toListLazy" prop_toListLazy
+        , testPropertyN "prop_longRuns" prop_longRuns
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
+        , testPropertyN "prop_extremaPartial" prop_extremaPartial
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_rnfRuns" prop_rnfRuns
         , testPropertyN "prop_convert" prop_convert
@@ -810,11 +813,50 @@ prop_toListLazy v@(View sh _) =
                        | i <- [0 .. n - 1] ]
       in  take k (toList x) === pre .&&. length (toList x) === length is
 
+-- The reductions of views of runs of 32 elements or more agree with the list's.
+-- The views are a slice of columns, whose runs lie apart, and a window, whose
+-- runs overlap.  The elements are random, or zeros or ones with at most one
+-- changed.  The ones give products other than 0 and an allA that holds.
+prop_longRuns :: Property
+prop_longRuns =
+  forAll (choose (1, 4)) $ \ r ->
+  forAll (choose (32, 40)) $ \ n ->
+  forAll (choose (1, 3)) $ \ k ->
+  forAll (vectorOf (r * (n + k)) (choose (0, 3))) $ \ xs ->
+  forAll (choose (0, r * (n + k))) $ \ i ->
+  forAll (choose (0, 3)) $ \ t ->
+  let views ys = let a = fromList [r, n + k] ys :: Array Int
+                 in  [slice [(0, r), (k, n)] a, window [n] (index a (r - 1))]
+      raised y = [ if j == i then y + 1 else y | j <- [0 .. r * (n + k) - 1] ]
+      check x = let l = toList x
+                in  sumA x === sum l .&&. productA x === product l
+                    .&&. anyA (> t) x === any (> t) l
+                    .&&. allA (> t) x === all (> t) l
+                    .&&. allSameA x === and (zipWith (==) l (drop 1 l))
+  in  conjoin (map check (concatMap views [xs, raised 0, raised 1]))
+
 -- allSameA evaluates no element of the view except by ==, to which it passes
 -- each as stored, and reads none of an empty view.
 prop_allSameALazy :: View -> Property
 prop_allSameALazy v@(View sh _) =
   allSameA (mkView v (replicate (product sh) (undefined :: L))) === True
+
+-- If no element of a view repeats, maximumA and minimumA compare none with
+-- itself.  Of elements that differ in their first part and have no second, they
+-- return the list's extrema.  Few random views are runs without a repeated
+-- element, so one such view is checked each time.
+prop_extremaPartial :: View -> Property
+prop_extremaPartial v@(View sh _) =
+  let is = viewIndices v
+      pairs n = [ (i, error "compared with itself" :: Int) | i <- [0 .. n - 1] ]
+      distinct = not (null is) && length (nub is) == length is
+      extrema x l = fst (maximumA x) === maximum l
+                    .&&. fst (minimumA x) === minimum l
+      runs = slice [(0, 3), (1, 2)] (fromList [3, 4] (pairs 12))
+  in  classify distinct "no element repeats" $
+      extrema runs [1, 2, 5, 6, 9, 10 :: Int]
+      .&&. if distinct then extrema (mkView v (pairs (product sh))) is
+                       else property True
 
 -- rnf forces every element of the view and no element outside it.
 prop_rnf :: View -> Property
