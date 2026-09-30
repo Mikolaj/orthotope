@@ -21,8 +21,8 @@
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
             , assertCalledFrom, assertOrdAsG
             , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
-            , opSource, View(..), mkView, genRawView, genOps, applyOpG, mkViewG
-            , mkViewUpTo, forAllView, valuesG, obsD, nested
+            , opSource, View(..), viewShape, mkView, genRawView, genOps
+            , applyOpG, mkViewG, mkViewUpTo, forAllView, valuesG, obsD, nested
             , Owns(..), heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
