@@ -39,8 +39,9 @@ import Test.QuickCheck
   , vectorOf, (.&&.), (===) )
 import Text.Read (readMaybe)
 import Views
-  ( View (..), assertCalledFrom, assertThrowsIn, assertThrowsWith, failsWith
-  , genRawView, genShape, heldAfterGC, mkView, testPropertyN, valuesG )
+  ( Owns (..), View (..), assertCalledFrom, assertThrowsIn, assertThrowsWith
+  , failsWith, genRawView, genShape, heldAfterGC, mkView, testPropertyN
+  , valuesG )
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -90,6 +91,46 @@ test = testGroup "Dynamic" $
              assertEqual "Unboxed" (VU.fromList ys) (I.vFromListN n xs)
         | n <- [-1 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
       normalize_1 = assertEqual "1" a1 (normalize a1)
+      -- toVector of a row is a slice of the original vector.  normalize keeps
+      -- it, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0.  force copies the row out of the vector, as it copies a
+      -- normal array.
+      normalize_2 = do
+        assertEqual "index" True (shares row)
+        assertEqual "normalize index" True (shares (normalize row))
+        assertEqual "reshape index" True (shares row1)
+        assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "normalize" True (shares (normalize big))
+        assertEqual "normalize reshape reshape" True
+          (shares (normalize (reshape [4000,1] (reshape [4000] big))))
+        assertEqual "force index" False (shares (force row))
+        assertEqual "force reshape index" False (shares (force row1))
+        assertEqual "force" False (shares (force big))
+        where big = fromList [4,1000] [1..4000] :: Array Int
+              row = index big 1
+              row1 = reshape [1,1000] row
+              shares a = sameStorage (toVector a) (toVector big)
+      -- force of a view that skips elements copies the elements it reads, and
+      -- not thunks of the reads.  With the elements unforced, nothing holds the
+      -- first element of the source, which is outside the view, while the view
+      -- does hold it, by its vector.
+      force_1 = do
+        held <- mapM (heldAfterGC . make) [force, id]
+        assertEqual "the first source element held, after force and by the view"
+                    [False, True] held
+        where
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make :: (Array (IORef Int) -> Array (IORef Int))
+               -> IO (Array (IORef Int), Weak (IORef Int))
+          make op = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r0 (return ())
+            b <- evaluate (op (index (transpose [1, 0]
+                                        (fromList [2, 2] [r0, r1, r1, r1])) 1))
+            return (b, w)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "1" (fromList [1,2,3,1] [1,4,2,5,3,6]) (reshape [1,2,3,1] a2)
       a3, a4 :: Array Int
@@ -499,6 +540,8 @@ test = testGroup "Dynamic" $
         , testCase "fromVector_2" fromVector_2
         , testCase "vFromListN_1" vFromListN_1
         , testCase "normalize_1" normalize_1
+        , testCase "normalize_2" normalize_2
+        , testCase "force_1" force_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
         , testCase "stretch_1" stretch_1

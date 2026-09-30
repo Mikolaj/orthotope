@@ -13,10 +13,12 @@
 -- limitations under the License.
 
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
             , assertCalledFrom, genShape, View(..), mkView, genRawView
-            , valuesG, heldAfterGC) where
+            , valuesG, Owns(..), heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -31,6 +33,17 @@ import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (sort)
 import Data.Maybe (isJust)
+import qualified Data.Primitive.Array as P
+import Data.Primitive.ByteArray (ByteArray (..))
+import qualified Data.Vector as V
+import qualified Data.Vector.Primitive as VP
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Unboxed as VU
+import qualified Data.Vector.Unboxed.Base as VUB
+import Foreign.Storable (Storable)
+import GHC.Exts
+  (isTrue#, sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
+import GHC.ForeignPtr (ForeignPtr (..), ForeignPtrContents (..))
 import System.Mem (performMajorGC)
 import System.Mem.Weak (Weak, deRefWeak)
 import Test.Framework (Test, TestOptions' (..), plusTestOptions)
@@ -244,6 +257,33 @@ valuesG (DG.A _ t) = I.values t
 -- The view over the elements given, as a boxed Dynamic array.
 mkView :: View -> [a] -> Array a
 mkView v = DI.A . mkViewG v
+
+-- Whether a vector lies in the storage of another, as a slice of it does.
+class Owns w where
+  sameStorage :: w -> w -> Bool
+
+instance Owns (V.Vector a) where
+  sameStorage w w' = case (V.toArraySlice w, V.toArraySlice w') of
+    ((P.Array a, _, _), (P.Array a', _, _)) ->
+      isTrue# (sameMutableArray# (unsafeCoerce# a) (unsafeCoerce# a'))
+
+instance Storable a => Owns (VS.Vector a) where
+  sameStorage w w' = case (VS.unsafeToForeignPtr0 w,
+                           VS.unsafeToForeignPtr0 w') of
+    ((ForeignPtr _ (PlainPtr m), _), (ForeignPtr _ (PlainPtr m'), _)) ->
+      isTrue# (sameMutableByteArray# m m')
+    ((ForeignPtr _ (MallocPtr m _), _), (ForeignPtr _ (MallocPtr m' _), _)) ->
+      isTrue# (sameMutableByteArray# m m')
+    _ -> False
+
+instance Owns (VU.Vector Int) where
+  sameStorage (VUB.V_Int (VP.Vector _ _ b))
+              (VUB.V_Int (VP.Vector _ _ b')) = sameBytes b b'
+
+-- Whether two byte arrays are one.
+sameBytes :: ByteArray -> ByteArray -> Bool
+sameBytes (ByteArray b) (ByteArray b') =
+  isTrue# (sameMutableByteArray# (unsafeCoerce# b) (unsafeCoerce# b'))
 
 -- Whether the weak pointer that the action returns still finds its key after a
 -- major collection, past which the array that the action returns is kept.

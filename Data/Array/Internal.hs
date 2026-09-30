@@ -83,6 +83,11 @@ class Vector v where
 
   vFromListN n = vFromList . take n
 
+  -- | The elements of the vector in separate storage.  A slice keeps alive the
+  -- vector it was taken from, and the result does not.  A vector that is not a
+  -- slice may be copied too.  The vector instances copy by vector's force.
+  vForce :: (VecElem v a) => v a -> v a
+
   -- | Apply a continuation to the element at an index that is in bounds, which
   -- the instance need not check.  The instance chooses how the element is read.
   -- The default passes 'vIndex' unevaluated, a thunk that keeps the vector
@@ -121,6 +126,9 @@ instance Vector [] where
   vAppend = (++)
   vConcat = concat
   vFold = foldl'
+  -- Once the spine of a slice is evaluated, its cells are new ones, which do
+  -- not keep the original list alive.
+  vForce = id
   vEmpty = []
   vSlice o n = take n . drop o
   vSum = sum
@@ -243,7 +251,10 @@ compareT s x y = compare (toVectorT s x) (toVectorT s y)
 getStridesT :: ShapeL -> [Int]
 getStridesT = scanr (*) 1
 
--- Convert an array to a list by indexing through all the elements.
+-- Convert an array to a list by indexing through all the elements, unless the
+-- array is its whole vector at the normal strides.  The indexing reads each
+-- element by 'vUnsafeWithElem', so that at the vector instances no element
+-- keeps the array's vector alive.
 -- The first argument is the array shape.
 -- XXX Copy special cases from Tensor.
 {-# INLINE toListT #-}
@@ -251,11 +262,10 @@ toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
 toListT sh a@(T ss0 o0 v)
   | isCanonicalT (getStridesT sh) a = vToList v
   | otherwise = build $ \cons nil ->
-      -- TODO: because unScalarT uses vIndex, this has unnecessary bounds
-      -- checks.  We should expose an unchecked indexing function in the Vector
-      -- class, add top-level bounds checks to cover the full range we'll
-      -- access, and then do all accesses with the unchecked version.
-      let go []     ss o rest = cons (unScalarT (T ss o v)) rest
+      -- TODO: the instances of vUnsafeWithElem still check the index, which
+      -- they need not.  We should add top-level bounds checks to cover the full
+      -- range we'll access, and then do all accesses without the check.
+      let go []     _  o rest = vUnsafeWithElem v o (`cons` rest)
           go (n:ns) ss o rest = foldr
             (\i -> case indexT (T ss o v) i of T ss' o' _ -> go ns ss' o')
             rest
@@ -401,11 +411,53 @@ toVectorListT sh a@(T ats ao v) =
         -- All slices would have length 1, going via a list is faster.
         [vFromListN l $ toListT sh a]
 
+-- The view as a slice of its vector, if its elements lie there one after
+-- another in the linearization order.
+{-# INLINE sliceOfT #-}
+sliceOfT :: (Vector v, VecElem v a) => ShapeL -> T v a -> Maybe (v a)
+sliceOfT sh (T ats ao v)
+  | l < 0 = Nothing
+  | vLength v == l = Just v
+  | otherwise = Just $ vSlice ao l v
+  where !l = denseSize sh ats
+        -- The size of a view of the given shape and strides, if its elements
+        -- lie one after another in the linearization order, and otherwise -1.
+        -- The strides of its dimensions of extent 1 have no effect.
+        denseSize :: ShapeL -> [Int] -> Int
+        denseSize (s:ss) (t:ts)
+          | s == 1 = n
+          | n < 0 || t /= n = -1
+          | otherwise = t * s
+          where !n = denseSize ss ts
+        denseSize _ _ = 1
+
 {-# INLINE toVectorT #-}
 toVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
 toVectorT sh a = case toVectorListT sh a of
   [v] -> v
   l -> vConcat l
+
+-- Put the array into a vector of just its elements, in the linearization order.
+-- If the elements already lie in that order one after another in its vector,
+-- whatever the strides of its dimensions of extent 1, the result keeps the
+-- vector, or a slice of it, which keeps the whole vector alive.  Otherwise the
+-- elements are copied into a new one.  'forceT' copies them out of a longer
+-- vector.
+{-# INLINE normalizeT #-}
+normalizeT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
+normalizeT sh t = fromVectorT sh $ case sliceOfT sh t of
+  Just v -> v
+  Nothing -> toVectorT sh t
+
+-- The array with its elements in a new vector, in the linearization order, so
+-- that it keeps no shared vector alive.  If the view reads one part of the
+-- vector in that order, 'vForce' copies the part, and otherwise 'toVectorT'
+-- puts the elements into a new vector.
+{-# INLINE forceT #-}
+forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
+forceT sh t = fromVectorT sh $ case sliceOfT sh t of
+  Just v -> vForce v
+  Nothing -> toVectorT sh t
 
 -- Convert to a list of vectors containing altogether the right elements,
 -- but not necessarily in the right order.

@@ -35,7 +35,7 @@ import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
-import Views (assertThrowsIn, heldAfterGC)
+import Views (Owns (..), assertThrowsIn, heldAfterGC)
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.
@@ -81,6 +81,13 @@ test = testGroup "DynamicS" $
               indexN a i = index a i
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
+      -- toList of a view that skips elements reads an element when it makes
+      -- the cell, so the byte 5, which E does not decode, fails there and no
+      -- earlier, although nothing uses the element.
+      toList_4 = do
+        assertEqual "4" [E0] (take 1 (toList skips))
+        assertThrowsIn "4" "E" (length (toList skips))
+        where skips = stride [2] (bytesE [4] [0, 1, 5, 1])
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
       fromList_1 = assertThrowsIn "sh" "fromList" (fromList [] [1,2::Int])
@@ -89,19 +96,40 @@ test = testGroup "DynamicS" $
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
       normalize_1 = assertEqual "1" a1 (normalize a1)
+      -- toVector of a row is a slice of the original vector.  normalize keeps
+      -- it, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0.  force copies the row out of the vector, as it copies a
+      -- normal array.
+      normalize_2 = do
+        assertEqual "index" True (shares row)
+        assertEqual "normalize index" True (shares (normalize row))
+        assertEqual "reshape index" True (shares row1)
+        assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "normalize" True (shares (normalize big))
+        assertEqual "normalize reshape reshape" True
+          (shares (normalize (reshape [4000,1] (reshape [4000] big))))
+        assertEqual "force index" False (shares (force row))
+        assertEqual "force reshape index" False (shares (force row1))
+        assertEqual "force" False (shares (force big))
+        where big = fromList [4,1000] [1..4000] :: Array Int
+              row = index big 1
+              row1 = reshape [1,1000] row
+              shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "1" (fromList [1,2,3,1] [1,4,2,5,3,6]) (reshape [1,2,3,1] a2)
       -- The result of convert of a slice or of every other element, to each
-      -- boxed module, holds the elements it reads and not the vector.  The
-      -- slice does hold the vector.
+      -- boxed module, holds the elements it reads and not the vector.  So do
+      -- the first elements of toList of a dense array.  The slice does hold the
+      -- vector.
       source_1 = do
         converted <- concat <$> sequence
           [ held (convert :: Array Int -> D.Array Int)
           , held (convert . ranked :: Array Int -> R.Array 1 Int)
           , held (convert . shaped :: Array Int -> S.Array '[4] Int) ]
+        listed <- heldAfterGC (make (first3 . toList))
         sliced <- heldAfterGC (make part)
-        assertEqual "the source held, after converts and a slice"
-                    (replicate 6 False, True) (converted, sliced)
+        assertEqual "the source held, after converts, a toList and a slice"
+                    (replicate 6 False, False, True) (converted, listed, sliced)
         where
           held :: (Array Int -> b) -> IO [Bool]
           held op = mapM (heldAfterGC . make . (op .)) [part, stride [2]]
@@ -111,6 +139,8 @@ test = testGroup "DynamicS" $
           shaped :: Array Int -> SS.Array '[4] Int
           shaped = convert
           part = slice [(2,4)]
+          -- The first three elements, the list forced and the elements not.
+          first3 xs = let ys = take 3 xs in length ys `seq` ys
           -- NOINLINE, so that what make allocates stays reachable only
           -- through what it returns.
           {-# NOINLINE make #-}
@@ -361,6 +391,7 @@ test = testGroup "DynamicS" $
         , testCase "constraints_1" constraints_1
         , testCase "toList_1" toList_1
         , testCase "toList_2" toList_2
+        , testCase "toList_4" toList_4
         , testCase "toVector_1" toVector_1
         , testCase "toVector_2" toVector_2
         , testCase "fromList_1" fromList_1
@@ -368,6 +399,7 @@ test = testGroup "DynamicS" $
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
+        , testCase "normalize_2" normalize_2
         , testCase "source_1" source_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
