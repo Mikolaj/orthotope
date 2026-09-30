@@ -397,8 +397,9 @@ for shaped arrays.
 `test-framework`, where `/`, `*` and a leading `!` have special meanings, so `-t
 /small/` selects nothing. Any other text selects the tests that have it in their
 name or in that of a group they are in: `-t Ranked` also selects `RankedS`,
-`RankedU` and `RankedG`, and the rows of `BenchRows` named for them. `-l` lists
-the tests.
+`RankedU` and `RankedG`, the rows of `BenchRows` named for them and the cases
+of `BenchViews` named for `Ranked`, in its groups `specialisation` and `walks`.
+`-l` lists the tests.
 
 ```
 cabal test --test-options='-t BenchViews'

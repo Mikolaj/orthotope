@@ -177,6 +177,12 @@ test = testGroup "Dynamic" $
               row = index big 1
               row1 = reshape [1,1000] row
               shares a = sameStorage (toVector a) (toVector big)
+      -- An empty view whose stride wrapped to 0, which is also the stride of a
+      -- dense view of its shape.  Its offset lies past the end of its vector.
+      normalize_3 = assertEqual "3" [e, e] [normalize v, force v]
+        where v = stride [2^(62 :: Int)] (slice [(4,0), (4,0)] a4x4)
+              a4x4 = fromList [4,4] [0 .. 15] :: Array Int
+              e = fromList [0,0] []
       -- force of a view that skips elements copies the elements it reads, and
       -- not thunks of the reads.  With the elements unforced, nothing holds the
       -- first element of the source, which is outside the view, while the view
@@ -888,6 +894,7 @@ test = testGroup "Dynamic" $
         , testCase "vSlice_2" vSlice_2
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
+        , testCase "normalize_3" normalize_3
         , testCase "force_1" force_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2

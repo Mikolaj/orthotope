@@ -446,8 +446,9 @@ constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
 
 -- Convert an array to a list of vectors, which together contain
 -- all the elements in the natural order.
--- An invariant: if the input array is non-empty the returned list
--- will have no empty vectors.
+--
+-- An invariant: the returned list has no empty vectors, and that of an empty
+-- array is empty.
 -- The minimum/maximum operations rely on this invariant.
 {-# INLINE toVectorListT #-}
 toVectorListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [v a]
@@ -465,7 +466,10 @@ toVectorListT sh a@(T ats ao v) =
           DL.concat [ loop bs ss ts (i*t + o) | i <- [0 .. s-1] ]
       loop _ _ _ _ =  -- due to how @loop@ is called
         error "toVectorListT: violated contract: not one stride per dimension"
-  in  if ats == ts' && vLength v == l then
+  in  if l == 0 then
+        -- An empty array, no vector
+        []
+      else if ats == ts' && vLength v == l then
         -- All strides are normal, return entire vector
         [v]
       else if null sh then
@@ -478,11 +482,12 @@ toVectorListT sh a@(T ats ao v) =
         [vFromListN l $ toListT sh a]
 
 -- The view as a slice of its vector, if its elements lie there one after
--- another in the linearization order.
+-- another in the linearization order.  An empty view gives Nothing, because its
+-- offset can lie past the end of its vector.
 {-# INLINE sliceOfT #-}
 sliceOfT :: (Vector v, VecElem v a) => ShapeL -> T v a -> Maybe (v a)
 sliceOfT sh (T ats ao v)
-  | l < 0 = Nothing
+  | l <= 0 = Nothing
   | vLength v == l = Just v
   | otherwise = Just $ vSlice ao l v
   where !l = denseSize sh ats
@@ -549,7 +554,10 @@ toUnorderedVectorListT sh a@(T ats ao v) =
     (ats', sh') = unzip $ sortBy (flip compare) $ zip ats sh
     l : ts' = getStridesT sh'
   in
-      if ats' == ts' then
+      if l == 0 then
+        -- An empty array, no vector
+        []
+      else if ats' == ts' then
         [vSlice ao l v]
       else
         toVectorListT sh a
