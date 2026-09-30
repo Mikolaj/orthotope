@@ -35,11 +35,12 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Property, choose, elements, forAll, property, (.&&.), (===))
+  (Property, choose, classify, elements, forAll, property, (.&&.), (===))
 import Text.Read (readMaybe)
 import Views
-  ( Owns (..), View (..), assertCalledFrom, assertThrowsIn, assertThrowsWith
-  , failsWith, genRawView, heldAfterGC, mkView, testPropertyN, valuesG )
+  ( Owns (..), View (..), assertCalledFrom, assertOrdAsG, assertThrowsIn
+  , assertThrowsWith, failsWith, genRawView, heldAfterGC, mkView, testPropertyN
+  , valuesG )
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -60,8 +61,33 @@ test = testGroup "Dynamic" $
       eq_3 = assertEqual "3" False
                              (fromList [2,3] (replicate 6 1)
                                == (fromList [3,2] (replicate 6 1) :: Array Int))
+      -- == of the generic arrays, which == here uses, and compare tell any two
+      -- shapes apart even if all elements are alike, stored one by one or once.
+      eq_4 = assertEqual "4" []
+               [ (sh, sh') | f <- [ones, once], sh <- shapes, sh' <- shapes
+                           , let x = f sh
+                                 y = f sh'
+                           , (DI.unA x == DI.unA y, compare x y)
+                             /= (sh == sh', compare sh sh') ]
+        where ones, once :: ShapeL -> Array Int
+              ones sh = fromList sh (replicate (product sh) 1)
+              once sh = constant sh 1
+              shapes = concatMap (mapM (const [0 .. 2]) . enumFromTo 1)
+                                 [0 .. 4 :: Int]
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a2)
+      -- compare orders by the shapes first: the elements order the other way.
+      ord_3 = assertEqual "3" LT
+                              (compare (fromList [2,3] (replicate 6 2))
+                                 (fromList [3,2] (replicate 6 1) :: Array Int))
+      ord_4 = assertOrdAsG DI.unA (fromList [2])
+      -- compare orders the shapes as lists do: by the first dimension that
+      -- differs, and a shape before those that extend it.
+      ord_5 = assertEqual "5" [LT, LT, GT]
+                              [ compare (ones [2,3]) (ones [2,4])
+                              , compare (ones [2]) (ones [2,1])
+                              , compare (ones [2,1]) (ones [2]) ]
+        where ones sh = fromList sh (replicate (product sh) 1) :: Array Int
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -547,8 +573,12 @@ test = testGroup "Dynamic" $
         , testCase "eq_1" eq_1
         , testCase "eq_2" eq_2
         , testCase "eq_3" eq_3
+        , testCase "eq_4" eq_4
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
+        , testCase "ord_3" ord_3
+        , testCase "ord_4" ord_4
+        , testCase "ord_5" ord_5
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
@@ -633,6 +663,7 @@ test = testGroup "Dynamic" $
         , testCase "rotate_9" rotate_9
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
+        , testPropertyN "prop_compareStops" prop_compareStops
         , testPropertyN "prop_mapA" prop_mapA
         , testPropertyN "prop_toListLazy" prop_toListLazy
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
@@ -724,6 +755,37 @@ prop_eq v =
       y = mapA (`div` 2) x
   in  (x == x) === True .&&. (x == y) === (toList x == toList y)
       .&&. (x == normalize x) === True
+
+-- compare evaluates no element after the first that differs, in the order of
+-- the view.  This is checked between a view and the view with that element
+-- changed, and between the view and an array of the changed view's elements,
+-- laid out in order or in the reverse order of its dimensions.  == evaluates
+-- none after it either, if the view skips elements of its vector ('readRangeT')
+-- or the array is laid out in order.  Otherwise == can follow the order of the
+-- vectors.  The test misses the evaluation of a later element that repeats an
+-- earlier one.
+prop_compareStops :: View -> Property
+prop_compareStops v@(View sh _) =
+  let is = viewIndices v
+  in  if null is then property True else forAll (elements is) $ \ j ->
+      let pre = takeWhile (/= j) is
+          elemsWith e = [ if i == j then e else
+                          if i `elem` pre then i else error "after the first"
+                        | i <- [0 .. product sh - 1] ]
+          x = mkView v (elemsWith 0)
+          z = mkView v (elemsWith 1)
+          y = fromList (shapeL x) (toList z)
+          rv = reverse [0 .. length (shapeL x) - 1]
+          yt = transpose rv (fromList (reverse (shapeL x))
+                                      (toList (transpose rv z)))
+          skips = case x of
+            DI.A (DG.A sh' t) -> I.readRangeT sh' t == I.NoRange
+      in  classify skips "skipping elements" $
+          compare x z === LT .&&. compare z x === GT
+          .&&. compare x y === LT .&&. compare y x === GT
+          .&&. compare x yt === LT .&&. compare yt x === GT
+          .&&. (x == y) === False .&&. (y == x) === False
+          .&&. (skips && (x == z || z == x || x == yt || yt == x)) === False
 
 -- mapA agrees with map on the list.  mapA, zipWithA and zipWith3A apply their
 -- function to no element outside the view, which a strict vector would force.

@@ -20,6 +20,7 @@ import Control.DeepSeq (rnf)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.Internal as I
+import qualified Data.Array.Internal.Ranked as RI
 import qualified Data.Array.Internal.RankedG as RG
 import Data.Array.Ranked
 import qualified Data.Array.RankedS as RS
@@ -31,7 +32,8 @@ import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
 import Views
-  (Owns (..), assertCalledFrom, assertThrowsIn, assertThrowsWith)
+  ( Owns (..), assertCalledFrom, assertOrdAsG, assertThrowsIn
+  , assertThrowsWith )
 
 test :: Test
 test = testGroup "Ranked" $
@@ -48,6 +50,11 @@ test = testGroup "Ranked" $
                   == (fromList [3,2] (replicate 6 1) :: Array 2 Int))
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a2)
+      -- compare orders by the shapes first: the elements order the other way.
+      ord_3 = assertEqual "3" LT
+                (compare (fromList [2,3] (replicate 6 2))
+                         (fromList [3,2] (replicate 6 1) :: Array 2 Int))
+      ord_4 = assertOrdAsG RI.unA (fromList [2] :: [Double] -> Array 1 Double)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -465,6 +472,8 @@ test = testGroup "Ranked" $
         , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
+        , testCase "ord_3" ord_3
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
