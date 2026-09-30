@@ -165,17 +165,43 @@ type ShapeL = [Int]
 badShape :: ShapeL -> Bool
 badShape = any (< 0)
 
--- When shapes match, we can be efficient and use loop-fused comparisons instead
--- of materializing a vector.
--- Note this assumes the shape is the same for both Vectors.
--- TODO(augustss): if the array is a small fraction of the vector this can be inefficient.
+-- Whether two arrays of the given shapes are equal.  The comparison stops at
+-- the first element that differs.  Two views of one shape with the same strides
+-- have their elements at the same places relative to their offsets.  If they
+-- read every element of one part of their vectors ('readRangeT'), the two
+-- parts are compared by an index loop, which allocates nothing.  Any other two
+-- non-empty views of one shape are built and their vectors compared.  Two with
+-- the same strides are built without their broadcast dimensions, which only
+-- repeat elements.
+-- TODO: compare these in place too.
+--
+-- The parts that two views with the same strides read whole are compared in the
+-- order of the vectors, while compare follows the order of the views.  With an
+-- undefined element, x == y can therefore fail on it when compare x y returns,
+-- and can return False when compare reaches the element first and fails.
+--
+-- This loop replaces '==' of the vectors, whose inner step receives every
+-- element of the first Storable vector as a thunk and then boxes it
+-- (https://github.com/haskell/vector/issues/570).  On two Storable vectors of
+-- 60000 Doubles, at -O1 on GHC HEAD 10.1.20261120 (2026-12-12), '==' ran 3.6
+-- times the instructions and allocated 72 bytes an element.
 {-# INLINABLE equalT #-}
 equalT :: (Vector v, VecElem v a, Eq a, Eq (v a))
-                  => ShapeL -> T v a -> T v a -> Bool
-equalT s x y | strides x == strides y
-               && offset x == offset y
-               && values x == values y = True
-             | otherwise = toVectorT s x == toVectorT s y
+       => ShapeL -> ShapeL -> T v a -> T v a -> Bool
+equalT s s' x@(T _ _ vx) y@(T _ _ vy)
+  | Range lo n <- sameRangeT s s' x y =
+      eqWith vx vy lo (lo + offset y - offset x) n
+  | s /= s' = False
+  | 0 `elem` s = True
+  | strides x == strides y =
+      let (_, rs, x') = dropBroadcastT s x
+          (_, _, y') = dropBroadcastT s y
+      in  toVectorT rs x' == toVectorT rs y'
+  | otherwise = toVectorT s x == toVectorT s y
+  where eqWith u w !ox !oy !k = loop u w 0
+          where loop !u' !w' !i = i >= k
+                  || (vIndex u' (ox + i) == vIndex w' (oy + i)
+                      && loop u' w' (i + 1))
 
 -- Note this assumes the shape is the same for both Vectors.
 {-# INLINABLE compareT #-}
@@ -217,6 +243,87 @@ isCanonicalT (n:ss') (T ss o v) =
     ss == ss' &&      -- All strides are normal
     vLength v == n    -- The vector is the right size
 isCanonicalT _ _ = error "isCanonicalT: violated contract: no size"
+
+-- | The start and the length of the contiguous slice of its vector that has
+-- exactly the elements a view accesses.  Each function that returns a Range
+-- says in its comment when it returns NoRange.
+data Range = Range !Int !Int | NoRange
+  deriving (Eq, Show)
+
+-- The start and length of the contiguous slice of the vector that has exactly
+-- the elements the array accesses, also with broadcasts and overlapping
+-- windows.  The result is NoRange if the array accesses no element or skips
+-- one.  With the axes sorted by absolute stride, without those of stride 0 or
+-- extent 1, the array accesses one contiguous slice if each stride is at most
+-- one more than the reach of the axes before it.
+{-# INLINE readRangeT #-}
+readRangeT :: ShapeL -> T v a -> Range
+readRangeT [n] (T [s] ao _) = range3T n s 1 1 1 1 ao
+readRangeT [n1, n2] (T [s1, s2] ao _) = range3T n1 s1 n2 s2 1 1 ao
+readRangeT [n1, n2, n3] (T [s1, s2, s3] ao _) = range3T n1 s1 n2 s2 n3 s3 ao
+readRangeT sh (T ats ao _)
+  | 0 `elem` sh = NoRange
+  | otherwise = go 0 $ sortOn fst [ (abs t, s) | (t, s) <- axs ]
+  where axs = [ (t, s) | (t, s) <- zip ats sh, t /= 0, s /= 1 ]
+        -- the lowest index the array accesses
+        lo = ao + sum [ (s - 1) * t | (t, s) <- axs, t < 0 ]
+        go !hi [] = Range lo (hi + 1)
+        go hi ((t, s) : sts) | t <= hi + 1 = go (hi + (s - 1) * t) sts
+                             | otherwise = NoRange
+
+-- readRangeT of the first view if the second has the same shape and strides,
+-- and NoRange if not.
+{-# INLINE sameRangeT #-}
+sameRangeT :: ShapeL -> ShapeL -> T v a -> T v a -> Range
+sameRangeT [n] [m] (T [s] ao _) (T [t] _ _) =
+  if n == m && s == t then range3T n s 1 1 1 1 ao else NoRange
+sameRangeT [n1, n2] [m1, m2] (T [s1, s2] ao _) (T [t1, t2] _ _) =
+  if n1 == m1 && n2 == m2 && s1 == t1 && s2 == t2
+  then range3T n1 s1 n2 s2 1 1 ao
+  else NoRange
+sameRangeT sh sh' x y | sh == sh' && strides x == strides y = readRangeT sh x
+                      | otherwise = NoRange
+
+-- readRangeT at rank 3, and at ranks 1 and 2 given axes of extent 1 and
+-- stride 1.  A view with the canonical strides reads all of one part.  An axis
+-- of extent 1 or stride 0 reaches nothing.  The axes read one part if each
+-- stride is at most one more than the reach of the axes of smaller strides,
+-- where equal strides are ordered by position.
+{-# INLINE range3T #-}
+range3T :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Range
+range3T n1 !s1 n2 !s2 n3 !s3 ao
+  | n1 == 0 || n2 == 0 || n3 == 0 = NoRange
+  | s3 == 1 && s2 == n3 && s1 == n2 * n3 = Range ao (n1 * n2 * n3)
+  | a1 <= 1 + lt a2 a1 r2 + lt a3 a1 r3 && a2 <= 1 + le a1 a2 r1 + lt a3 a2 r3
+    && a3 <= 1 + le a1 a3 r1 + le a2 a3 r2 =
+      Range (ao - neg s1 r1 - neg s2 r2 - neg s3 r3) (r1 + r2 + r3 + 1)
+  | otherwise = NoRange
+  where a1 = if n1 == 1 then 0 else abs s1
+        a2 = if n2 == 1 then 0 else abs s2
+        a3 = if n3 == 1 then 0 else abs s3
+        r1 = (n1 - 1) * a1
+        r2 = (n2 - 1) * a2
+        r3 = (n3 - 1) * a3
+        lt a b r = if a < b then r else 0
+        le a b r = if a <= b then r else 0
+        neg s r = if s < 0 then r else 0
+
+-- The array without its broadcast dimensions, of stride 0 and positive extent,
+-- which repeat one subarray, and without its dimensions of extent 1, whose
+-- strides have no effect.  The result says which dimensions those are and has
+-- the shape and the view of the rest.
+{-# INLINE dropBroadcastT #-}
+dropBroadcastT :: ShapeL -> T v a -> ([Bool], ShapeL, T v a)
+dropBroadcastT sh (T ats ao v) =
+  (bs, keep bs sh, T (keep bs ats) ao v)
+  where bs = flags sh ats
+        flags (s : ss) (t : ts) = let !b = s == 1 || t == 0 && s > 0
+                                      !r = flags ss ts
+                                  in  b : r
+        flags _ _ = []
+        keep (b : bs') (x : xs) | b = keep bs' xs
+                                | otherwise = let !r = keep bs' xs in x : r
+        keep _ _ = []
 
 -- Convert a value to a scalar array.
 {-# INLINE scalarT #-}

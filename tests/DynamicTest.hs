@@ -21,6 +21,7 @@ import Data.Array.DynamicU ()
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
+import Data.List (nub, sort)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
@@ -29,8 +30,10 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Arbitrary (..), Property, choose, shrinkList, (===))
-import Views (assertCalledFrom, assertThrowsIn, genShape, testPropertyN)
+  (Arbitrary (..), Property, choose, forAll, shrinkList, (.&&.), (===))
+import Views
+  ( View (..), assertCalledFrom, assertThrowsIn, genRawView, genShape, mkView
+  , testPropertyN )
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -41,6 +44,10 @@ test = testGroup "Dynamic" $
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
       eq_2 = assertEqual "2" False (a1 == a2)
+      -- == compares the shapes: the elements are alike however they are read.
+      eq_3 = assertEqual "3" False
+                             (fromList [2,3] (replicate 6 1)
+                               == (fromList [3,2] (replicate 6 1) :: Array Int))
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a2)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
@@ -362,6 +369,7 @@ test = testGroup "Dynamic" $
         , testCase "show_2" show_2
         , testCase "eq_1" eq_1
         , testCase "eq_2" eq_2
+        , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
         , testCase "shapeL_1" shapeL_1
@@ -439,6 +447,8 @@ test = testGroup "Dynamic" $
         , testCase "rotate_8" rotate_8
         , testCase "rotate_9" rotate_9
         , testPropertyN "prop_rotate" prop_rotate
+        , testPropertyN "prop_readRangeT" prop_readRangeT
+        , testPropertyN "prop_eq" prop_eq
         , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
@@ -505,3 +515,42 @@ prop_rotate (RotateCase osh h t k) =
              | j <- [0 .. product osh - 1] ]
   in  rotate (length osh) k (fromList (osh ++ h : t) xs)
       === fromList (osh ++ k : h : t) (concatMap rot subs)
+
+-- The positions in the vector of the elements a view reads, in the view's
+-- order.
+viewIndices :: View -> [Int]
+viewIndices v@(View sh _) = toList (mkView v [0 .. product sh - 1])
+
+-- The view over the vector of its indices, where the elements outside the view
+-- fail when forced.
+mkViewOnly :: View -> Array Int
+mkViewOnly v@(View sh _) =
+  let n = product sh
+      is = viewIndices v
+  in  mkView v [ if i `elem` is then i else error "outside the view"
+               | i <- [0 .. n - 1] ]
+
+-- readRangeT returns the part of the vector that a view reads if the view reads
+-- every element of one part, and NoRange if it reads none or skips one.  This
+-- is checked on a random view and on one that starts with Raw.
+prop_readRangeT :: View -> Property
+prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
+  where readRange u@(View sh _) =
+          let x = mkView u (replicate (product sh) ())
+              range is = case sort (nub is) of
+                js@(j : _) | js == [j .. j + length js - 1] ->
+                  I.Range j (length js)
+                _ -> I.NoRange
+              positions (I.T ss o w) =
+                I.T ss o (V.fromList [0 .. V.length w - 1])
+          in  case x of DI.A (DG.A sh' t) -> I.readRangeT sh' t
+                          === range (I.toListT sh' (positions t))
+
+-- == agrees with comparing the lists, on the view against itself, the mapped
+-- view and the normalized view, and compares no element outside the views.
+prop_eq :: View -> Property
+prop_eq v =
+  let x = mkViewOnly v
+      y = mapA (`div` 2) x
+  in  (x == x) === True .&&. (x == y) === (toList x == toList y)
+      .&&. (x == normalize x) === True
