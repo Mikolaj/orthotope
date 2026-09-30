@@ -439,11 +439,37 @@ indexT _ _ = error "indexT: violated contract: rank 0"
 stretchT :: [Bool] -> T v a -> T v a
 stretchT bs (T ss o v) = T (zipWith (\ b s -> if b then 0 else s) bs ss) o v
 
--- Map over the array elements.
+-- Map over the array elements.  A view that skips elements is mapped
+-- without its broadcast dimensions, which then repeat the result.
+-- Future TODO: a view that skips elements and reads others more than once, as
+-- a window over a stride does, is built whole, so f runs once per element of
+-- the view instead of once per element read.  The plan is to merge, in the view
+-- without its broadcast dimensions, every two axes of one stride, of extents n
+-- and k, into one of extent n + k - 1.  That does not change the footprint, the
+-- elements that the view reads.  If the merged view reads each of them once,
+-- build it with toVectorT, map f over that, and give the result the view's axes
+-- at offset 0, each with the stride that its footprint axis has in the new
+-- vector.  Otherwise build the view whole, as now.
 {-# INLINE mapT #-}
 mapT :: (Vector v, VecElem v a, VecElem v b) => ShapeL -> (a -> b) -> T v a -> T v b
-mapT sh f (T ss o v) | product sh >= vLength v = T ss o (vMap f v)
-mapT sh f t = fromVectorT sh $ vMap f $ toVectorT sh t
+mapT sh f t@(T ss o v) | Range lo n <- readRangeT sh t =
+  T ss (o - lo) (vMap f (vSlice lo n v))
+mapT sh _ _ | 0 `elem` sh = emptyT sh
+mapT sh f t = broadcastT bs $ fromVectorT rsh $ vMap f $ toVectorT rsh r
+  where (bs, rsh, r) = dropBroadcastT sh t
+
+-- The view broadcast, at stride 0, along the dimensions flagged True.  Each
+-- other dimension takes the next of the array's strides, in order.
+{-# INLINE broadcastT #-}
+broadcastT :: [Bool] -> T v a -> T v a
+broadcastT bc (T ats o v) = T (go bc ats) o v
+  where go (True : bs) ss = 0 : go bs ss
+        go (False : bs) (s : ss) = s : go bs ss
+        go [] _ = []
+        go (False : _) [] =
+          error $
+            "broadcastT: violated contract: fewer strides than dimensions "
+              ++ "not broadcast " ++ show (bc, ats)
 
 -- Zip two arrays with a function.
 {-# INLINE zipWithT #-}
