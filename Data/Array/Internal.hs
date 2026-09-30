@@ -617,15 +617,27 @@ traverseT
   => ShapeL -> (a -> f b) -> T v a -> f (T v b)
 traverseT sh f a = fmap (fromListT sh) (traverse f (toListT sh a))
 
--- Fast check if all elements are equal.
+-- Fast check if all elements are equal, agreeing with allSame.  If there are
+-- two or more elements, the first is compared with all of them, including
+-- itself.  That gives allSame's result as long as an element unequal to itself,
+-- such as NaN, is unequal to all others.
 {-# INLINABLE allSameT #-}
 allSameT :: (Vector v, VecElem v a, Eq a) => ShapeL -> T v a -> Bool
-allSameT sh t@(T _ _ v)
-  | vLength v <= 1 = True
+allSameT sh t@(T _ ao v)
+  | product sh <= 1 = True
+  -- A broadcast compares its element with itself, as allSame of its list does,
+  -- which is False for a NaN.
+  | vLength v == 1 = x == x
   | otherwise =
-    let !l = toVectorListT sh t
-        !x = vIndex (l !! 0) 0
-    in  all (vAll (x ==)) l
+    -- The order does not matter, so this tests the unordered list, which is one
+    -- slice for a dense view under any transposition.  The element at index
+    -- zero is at the offset, so no slice is held for it.  Only == evaluates it,
+    -- and comparing it with itself first evaluates it before the fold.  Without
+    -- that, it was unboxed again at every comparison, and allSameA of a dense
+    -- array of 60000 equal Doubles ran 2 to 4 times the instructions, at -O1 on
+    -- GHC HEAD 10.1.20261120 (2026-12-12).
+    x == x && all (vAll (x ==)) (toUnorderedVectorListT sh t)
+  where x = vIndex v ao
 
 newtype Rect = Rect { unRect :: [String] }  -- A rectangle of text
 
