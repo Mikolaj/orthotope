@@ -17,8 +17,9 @@
 {-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
-            , assertCalledFrom, genShape, View(..), mkView, genRawView
-            , valuesG, Owns(..), heldAfterGC) where
+            , assertCalledFrom
+            , Elem, upTo, genShape, View(..), mkView, genRawView, mkViewG
+            , mkViewUpTo, valuesG, Owns(..), heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -40,6 +41,7 @@ import qualified Data.Vector.Primitive as VP
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Unboxed.Base as VUB
+import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import GHC.Exts
   (isTrue#, sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
@@ -113,6 +115,18 @@ stackOf act = either stack (const "no error") <$> try act
 -- function that failed.
 nameIn :: String -> String
 nameIn = takeWhile (/= ':')
+
+-- The element types of the properties that take one: Int, and Word8,
+-- whose arithmetic wraps at 256.
+class (Integral a, Show a, Read a, NFData a, Arbitrary a) => Elem a
+instance Elem Int
+instance Elem Word8
+
+-- The numbers from 0 to n - 1, as elements, which must be distinct in the type.
+upTo :: Elem a => Int -> [a]
+upTo n | map toInteger xs == map toInteger [0 .. n - 1] = xs
+       | otherwise = error ("upTo: " ++ show n ++ " elements are not distinct")
+  where xs = map fromIntegral [0 .. n - 1]
 
 genShape :: Int -> Gen [Int]
 genShape r = do
@@ -249,6 +263,10 @@ applyOpG (Raw sh ss o k m) x =
 
 mkViewG :: (I.Vector v, I.VecElem v a) => View -> [a] -> DG.Array v a
 mkViewG (View sh ops) xs = foldl (flip applyOpG) (DG.fromList sh xs) ops
+
+-- The view over the numbers from 0, as elements.
+mkViewUpTo :: (I.Vector v, I.VecElem v a, Elem a) => View -> DG.Array v a
+mkViewUpTo v@(View sh _) = mkViewG v (upTo (product sh))
 
 -- The vector of an array, with its elements outside the view.
 valuesG :: DG.Array v a -> v a
