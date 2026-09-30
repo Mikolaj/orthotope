@@ -300,8 +300,12 @@ mkView :: View -> [a] -> Array a
 mkView v = DI.A . mkViewG v
 
 -- Whether a vector lies in the storage of another, as a slice of it does.
+-- A slice of a list has new cells, so the list instance's sameStorage is False.
 class Owns w where
   sameStorage :: w -> w -> Bool
+
+instance Owns [a] where
+  sameStorage _ _ = False
 
 instance Owns (V.Vector a) where
   sameStorage w w' = case (V.toArraySlice w, V.toArraySlice w') of
@@ -320,6 +324,10 @@ instance Storable a => Owns (VS.Vector a) where
 instance Owns (VU.Vector Int) where
   sameStorage (VUB.V_Int (VP.Vector _ _ b))
               (VUB.V_Int (VP.Vector _ _ b')) = sameBytes b b'
+
+instance Owns (VU.Vector Word8) where
+  sameStorage (VUB.V_Word8 (VP.Vector _ _ b))
+              (VUB.V_Word8 (VP.Vector _ _ b')) = sameBytes b b'
 
 -- Whether two byte arrays are one.
 sameBytes :: ByteArray -> ByteArray -> Bool
