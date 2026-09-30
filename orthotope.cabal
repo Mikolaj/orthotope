@@ -103,11 +103,14 @@ library bench-rows
 
 test-suite tests
   type: exitcode-stdio-1.0
+  -- -fno-ignore-asserts keeps the test modules' asserts in an optimised build,
+  -- the library's following its own stanza; -with-rtsopts=-A32m runs the tests
+  -- at the 32 MB allocation area a client of the library runs at.
   ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
                        -Widentities -Wmissing-export-lists -Wpartial-fields
                        -Wunused-packages -Wredundant-bang-patterns
                        -Wredundant-strictness-flags
-                       -rtsopts
+                       -rtsopts -fno-ignore-asserts "-with-rtsopts=-A32m"
   hs-source-dirs: tests
   main-is: Tests.hs
 
