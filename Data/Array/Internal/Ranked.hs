@@ -162,7 +162,8 @@ reshape :: forall n' n a . (HasCallStack, KnownNat n') =>
            ShapeL -> Array n a -> Array n' a
 reshape s = A . G.reshape s . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 stretch :: (HasCallStack) => ShapeL -> Array n a -> Array n a
@@ -184,7 +185,7 @@ unScalar :: Array 0 a -> a
 unScalar = G.unScalar . unA
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 constant :: forall n a . (HasCallStack, KnownNat n) => ShapeL -> a -> Array n a
 constant sh = A . G.constant sh
 
@@ -272,9 +273,14 @@ unravel = A . G.mapA A . G.unravel . unA
 -- E.g., if the shape of the array is @[10,12,8]@ and
 -- the window size is @[3,3]@ then the resulting array will have shape
 -- @[8,10,3,3,8]@.
+--
+-- E.g., @window [2] (fromList [4] [1,2,3,4]) == fromList [3,2] [1,2, 2,3, 3,4]@
 -- Fails if the window list is longer than the rank or a window is negative or
 -- larger than its dimension.
 -- O(1) time.
+--
+-- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
+-- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 window :: forall n' n a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n a -> Array n' a
 window ws = A . G.window ws . unA
@@ -312,7 +318,7 @@ rotate k = A . G.rotate @d @p k . unA
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 slice :: (HasCallStack) => [(Int, Int)] -> Array n a -> Array n a
 slice ss = A . G.slice ss . unA
@@ -358,13 +364,13 @@ rev rs = A . G.rev rs . unA
 reduce :: forall n a . (a -> a -> a) -> a -> Array n a -> Array 0 a
 reduce f z = A . G.reduce f z . unA
 
--- | Constrained version of 'foldr' for Arrays.
+-- | 'foldr' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
 foldrA :: forall n a b . (a -> b -> b) -> b -> Array n a -> b
 foldrA f z = G.foldrA f z . unA
 
--- | Constrained version of 'traverse' for Arrays.
+-- | 'traverse' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
 traverseA :: forall n a b f . Applicative f =>
@@ -388,23 +394,33 @@ productA :: forall r a . (Num a) => Array r a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: forall r a . (HasCallStack, Ord a) => Array r a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: forall r a . (HasCallStack, Ord a) => Array r a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: forall r a . (a -> Bool) -> Array r a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: forall r a . (a -> Bool) -> Array r a -> Bool
 allA p = G.allA p . unA

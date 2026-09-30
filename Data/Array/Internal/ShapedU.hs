@@ -99,7 +99,7 @@ shapeL :: (Shape sh) => Array sh a -> ShapeL
 shapeL = G.shapeL . unA
 
 -- | The rank of an array, i.e., the number of dimensions it has,
--- which is the @n@ in @Array n a@.
+-- which is the length of @sh@ in @Array sh a@.
 -- O(1) time.
 rank :: KnownNat (Rank sh) => Array sh a -> Int
 rank = G.rank . unA
@@ -162,8 +162,11 @@ reshape :: forall sh' sh a . (Unbox a, Shape sh, Shape sh', Size sh ~ Size sh') 
            Array sh a -> Array sh' a
 reshape = A . G.reshape . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed
--- to any size.  All other dimensions remain the same, which the types check.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
+-- All other dimensions remain the same, which the types check.  If one of these
+-- other dimensions is a type variable, the caller's context needs @ValidStretch
+-- sh sh'@, a class of "Data.Array.Shape".
 -- O(1) time.
 stretch :: forall sh' sh a . (Shape sh', ValidStretch sh sh') =>
            Array sh a -> Array sh' a
@@ -213,6 +216,9 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 -- O(n) time.
 -- With no padding, the result is the array itself and shares its vector;
 -- 'force' copies it out.
+-- A padding of -0.0 at Float or Double, or in a component of a Complex or a
+-- tuple, is written as +0.0 by setByteArray of primitive-0.9.1.0, until a
+-- primitive release has https://github.com/haskell/primitive/pull/433.
 pad :: forall ps sh' sh a .
        (HasCallStack, Unbox a, Padded ps sh sh', Shape sh) =>
        a -> Array sh a -> Array sh' a
@@ -260,7 +266,13 @@ unravel = S.A . G.mapA A . G.unravel . unA
 -- E.g., if the shape of the array is @[10,12,8]@ and
 -- the window size is @[3,3]@ then the resulting array will have shape
 -- @[8,10,3,3,8]@.
+--
+-- E.g., @window \@'[2] (fromList \@'[4] [1,2,3,4]) == fromList \@'[3,2] [1,2,
+-- 2,3, 3,4]@
 -- O(1) time.
+--
+-- If the window type parameter @ws = '[w1,...,wk]@ and @wa = window \@ws a@
+-- then @wa `index` i1 ... `index` ik == slice \@'[ '(i1,w1),...,'(ik,wk)] a@.
 window :: forall ws sh' sh a .
           (Window ws sh sh', KnownNat (Rank ws), Shape sh') =>
           Array sh a -> Array sh' a
@@ -276,10 +288,11 @@ stride :: forall ts sh' sh a .
 stride = A . G.stride @ts . unA
 
 -- | Extract a slice of an array.
--- The first argument is a list of (offset, length) pairs.
+-- The first type argument is a list of (offset, length) pairs.
 -- It is no longer than the rank of the array, and the extracted slice falls
 -- within the array dimensions, which the types check.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice \@'[ '(1,2)] (fromList \@'[4] [1,2,3,4]) == fromList \@'[2]
+-- [2,3]@.
 -- O(1) time.
 slice :: forall sl sh' sh a .
          (Slice sl sh sh') =>
@@ -344,8 +357,8 @@ allSameA :: (Shape sh, Unbox a, Eq a) => Array sh a -> Bool
 allSameA = G.allSameA . unA
 
 instance (Shape sh, Arbitrary a, Unbox a) => Arbitrary (Array sh a) where arbitrary = A <$> arbitrary
--- | Sum of all elements.
 
+-- | Sum of all elements.
 {-# INLINE sumA #-}
 sumA :: forall sh a . (Unbox a, Num a, Shape sh) => Array sh a -> a
 sumA = G.sumA . unA
@@ -356,23 +369,33 @@ productA :: forall sh a . (Unbox a, Num a, Shape sh) => Array sh a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 {-# INLINE maximumA #-}
 maximumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
             Array sh a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 {-# INLINE minimumA #-}
 minimumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
             Array sh a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: (Shape sh, Unbox a) => (a -> Bool) -> Array sh a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: (Shape sh, Unbox a) => (a -> Bool) -> Array sh a -> Bool
 allA p = G.allA p . unA

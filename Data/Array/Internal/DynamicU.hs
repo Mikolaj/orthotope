@@ -210,7 +210,8 @@ force = A . G.force . unA
 reshape :: (HasCallStack, Unbox a) => ShapeL -> Array a -> Array a
 reshape s = A . G.reshape s . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 stretch :: (HasCallStack) => ShapeL -> Array a -> Array a
@@ -233,7 +234,7 @@ unScalar :: (HasCallStack, Unbox a) => Array a -> a
 unScalar = G.unScalar . unA
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 {-# INLINE constant #-}
 constant :: (HasCallStack, Unbox a) => ShapeL -> a -> Array a
 constant sh = A . G.constant sh
@@ -281,6 +282,9 @@ zipWith5A f a b c d e = A $ G.zipWith5A f (unA a) (unA b) (unA c) (unA d) (unA e
 -- O(n) time.
 -- With no padding, the result is the array itself and shares its vector;
 -- 'force' copies it out.
+-- A padding of -0.0 at Float or Double, or in a component of a Complex or a
+-- tuple, is written as +0.0 by setByteArray of primitive-0.9.1.0, until a
+-- primitive release has https://github.com/haskell/primitive/pull/433.
 pad :: (HasCallStack, Unbox a) => [(Int, Int)] -> a -> Array a -> Array a
 pad ps v = A . G.pad ps v . unA
 
@@ -331,9 +335,14 @@ unravel = D.A . G.mapA A . G.unravel . unA
 -- E.g., if the shape of the array is @[10,12,8]@ and
 -- the window size is @[3,3]@ then the resulting array will have shape
 -- @[8,10,3,3,8]@.
+--
+-- E.g., @window [2] (fromList [4] [1,2,3,4]) == fromList [3,2] [1,2, 2,3, 3,4]@
 -- Fails if the window list is longer than the rank or a window is negative or
 -- larger than its dimension.
 -- O(1) time.
+--
+-- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
+-- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 window :: (HasCallStack) => [Int] -> Array a -> Array a
 window ws = A . G.window ws . unA
 
@@ -350,7 +359,7 @@ stride ws = A . G.stride ws . unA
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 slice :: (HasCallStack) => [(Int, Int)] -> Array a -> Array a
 slice ss = A . G.slice ss . unA
@@ -419,23 +428,33 @@ productA :: (Unbox a, Num a) => Array a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Unbox a, Ord a) => Array a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Unbox a, Ord a) => Array a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: Unbox a => (a -> Bool) -> Array a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: Unbox a => (a -> Bool) -> Array a -> Bool
 allA p = G.allA p . unA
@@ -451,7 +470,7 @@ broadcast :: (HasCallStack) =>
              [Int] -> ShapeL -> Array a -> Array a
 broadcast ds sh = A. G.broadcast ds sh . unA
 
--- | Update the array at the specified indicies to the associated value.
+-- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or does not have the array's rank.  With
 -- no updates, the result is the array itself and shares its vector; 'force'
 -- copies it out.

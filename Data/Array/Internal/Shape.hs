@@ -291,6 +291,9 @@ withShapeP sh0 f0 = go sh0 f0
               go ns (\ (_ :: Proxy ns) -> f (Proxy :: Proxy (n ': ns)))
             _ -> error $ "withShapeP: bad size: " ++ show n
 
+-- | As 'withShapeP', but the function takes the shape only as its type
+-- argument.  Since GHC 9.10 a lambda can bind it with @TypeAbstractions@, as in
+-- @withShape [2, 3] (\\ \@sh -> f \@sh)@.  For older GHCs use 'withShapeP'.
 withShape :: (HasCallStack) => [Int] -> (forall sh . (Shape sh) => r) -> r
 withShape sh f | n : _ <- filter (< 0) sh =
                    error $ "withShape: bad size: " ++ show n
@@ -312,7 +315,7 @@ instance (Broadcast' i '[] '[] sh') => Broadcast' i '[] '[] (s : sh') where
   broadcasting' = True : broadcasting' @i @'[] @'[] @sh'
 instance (TypeError ('Text "Too few dimension indices")) => Broadcast' i '[] (s ': sh) sh' where
   broadcasting' = undefined
-instance (TypeError ('Text "Too many dimensions indices")) => Broadcast' i (d ': ds) '[] sh' where
+instance (TypeError ('Text "Too many dimension indices")) => Broadcast' i (d ': ds) '[] sh' where
   broadcasting' = undefined
 instance (TypeError ('Text "Too few result dimensions")) => Broadcast' i (d ': ds) (s ': sh) '[] where
   broadcasting' = undefined

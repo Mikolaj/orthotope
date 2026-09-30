@@ -67,13 +67,14 @@ lengthMismatch n xs
   where !l = length (take n xs)
 {-# NOINLINE lengthMismatch #-}
 
--- The underlying storage of values must be an instance of Vector.
--- For some types, like unboxed vectors, we require an extra
--- constraint on the elements, which VecElem allows you to express.
--- For vector types that don't need the constraint it can be set
--- to some dummy class.
--- | The 'Vector' class is the interface to the underlying storage for the arrays.
--- The operations map straight to operations for 'Vector'.
+-- | The interface to the underlying storage of the arrays.  'VecElem' is the
+-- constraint that the vector type needs on its elements, such as 'Unbox' for
+-- unboxed vectors, or a class with an instance for every type if it needs none.
+-- 'vConcat' of the empty list must be the empty vector, because an operation
+-- on arrays without elements may concatenate no vectors.  'vIndex' should take
+-- constant time, because operations such as '==' read every element with it.
+-- 'vFold' must be a strict left fold from the first element, because reduce
+-- has to be one.
 class Vector v where
   type VecElem v :: Type -> Constraint
   vIndex    :: (VecElem v a) => v a -> Int -> a
@@ -195,6 +196,13 @@ prettyShowL l = render . pPrintPrec l 0
 -- | The type /T/ is the internal type of arrays.  In general,
 -- operations on /T/ do no sanity checking as that should be done
 -- at the point of call.
+--
+-- A @T@ is a view of its vector.  The offset and the strides say where its
+-- elements are, so a slice, a transposition or a broadcast of an array is
+-- another @T@ over the same vector, without a copy.  Its 'Show', 'Data' and
+-- 'Generic' instances show the strides, the offset and the whole vector,
+-- including the elements outside the view, so two equal arrays can differ
+-- there.
 --
 -- To avoid manipulating the data the indexing into the vector containing
 -- the data is somewhat complex.  To find where item /i/ of the outermost
@@ -934,10 +942,12 @@ minimumT sh t
   | otherwise = minimum $ map vMinimum $ toUnorderedVectorListT sh t
   where !l = product sh
 
+-- Note: assumes || is commutative, which is false if the predicate fails.
 {-# INLINE anyT #-}
 anyT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
 anyT sh p = or . map (vAny p) . toUnorderedVectorListT sh
 
+-- Note: assumes && is commutative, as 'anyT' assumes of ||.
 {-# INLINE allT #-}
 allT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
 allT sh p = and . map (vAll p) . toUnorderedVectorListT sh

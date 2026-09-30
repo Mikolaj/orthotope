@@ -80,6 +80,9 @@ instance (Vector v, Ord a, Ord (v a), VecElem v a) => Ord (Array v a) where
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
   pPrintPrec l p (A sh t) = ppT l p sh t
 
+-- | rnf evaluates the fields of the array, and the vector by the rnf of its
+-- type.  For Data.Vector that evaluates every element, also those outside the
+-- view, while rnf of the boxed modules evaluates only those of the view.
 instance (NFData (v a)) => NFData (Array v a)
 
 -- | The number of elements in the array.
@@ -191,7 +194,8 @@ reshape sh (A sh' t@(T ost oo v))
   where n : st = getStridesT sh
         n' = product sh'
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 {-# INLINE stretch #-}
@@ -230,7 +234,7 @@ unScalar (A [] t) = unScalarT t
 unScalar (A sh _) = error $ "unScalar: not a scalar " ++ show sh
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 {-# INLINE constant #-}
 constant :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> a -> Array v a
 constant sh | badShape sh = error $ "constant: bad shape " ++ show sh
@@ -491,7 +495,7 @@ rotate d k a@(A sh at)
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array v a -> Array v a
@@ -527,7 +531,8 @@ rerank n f (A sh t) | n < 0 || n > length sh =
   subArraysT osh t
   where (osh, ish) = splitAt n sh
 
--- The errors name the given operation, which calls this.
+-- If an outer dimension is empty, there is no array to take the inner shape
+-- from.  The errors name the given operation, which calls this.
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
@@ -624,6 +629,9 @@ productA :: (Vector v, VecElem v a, Num a) => Array v a -> a
 productA (A sh t) = productT sh t
 
 -- | Maximum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array v a -> a
@@ -631,6 +639,9 @@ maximumA a@(A sh t) | size a > 0 = maximumT sh t
                     | otherwise  = error $ "maximumA: empty array " ++ show sh
 
 -- | Minimum of all elements.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array v a -> a
@@ -638,11 +649,15 @@ minimumA a@(A sh t) | size a > 0 = minimumT sh t
                     | otherwise  = error $ "minimumA: empty array " ++ show sh
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: (Vector v, VecElem v a) => (a -> Bool) -> Array v a -> Bool
 anyA p (A sh t) = anyT sh p t
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: (Vector v, VecElem v a) => (a -> Bool) -> Array v a -> Bool
 allA p (A sh t) = allT sh p t
@@ -671,7 +686,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
                                                 | i <- [0 .. r - 1] ] t
   where r = length sh
 
--- | Update the array at the specified indicies to the associated value.
+-- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or does not have the array's rank.  With
 -- no updates, the result is the array itself and shares its vector; 'force'
 -- copies it out.
