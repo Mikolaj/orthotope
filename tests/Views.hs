@@ -22,7 +22,8 @@ module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
             , assertCalledFrom, assertOrdAsG
             , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
             , opSource, View(..), mkView, genRawView, genOps, applyOpG, mkViewG
-            , mkViewUpTo, forAllView, valuesG, Owns(..), heldAfterGC) where
+            , mkViewUpTo, forAllView, valuesG, obsD, nested
+            , Owns(..), heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -321,6 +322,14 @@ forAllView v@(View sh _) k =
 -- The vector of an array, with its elements outside the view.
 valuesG :: DG.Array v a -> v a
 valuesG (DG.A _ t) = I.values t
+
+-- The shape and the elements of an array.
+obsD :: (I.Vector v, I.VecElem v a) => DG.Array v a -> ([Int], [a])
+obsD x = (DG.shapeL x, DG.toList x)
+
+-- The shapes and the elements of a list of arrays, joined.
+nested :: [([Int], [a])] -> ([Int], [a])
+nested ps = (concatMap fst ps, concatMap snd ps)
 
 -- The view over the elements given, as a boxed Dynamic array.
 mkView :: View -> [a] -> Array a
