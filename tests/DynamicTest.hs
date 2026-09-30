@@ -32,11 +32,11 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Property, choose, elements, forAll, property, (.&&.), (===))
+  (Property, choose, classify, elements, forAll, property, (.&&.), (===))
 import Text.Read (readMaybe)
 import Views
-  ( Owns (..), View (..), assertThrowsIn, assertThrowsWith, failsWith
-  , genRawView, mkView, testPropertyN, valuesG )
+  ( Owns (..), View (..), assertOrdAsG, assertThrowsIn, assertThrowsWith
+  , failsWith, genRawView, mkView, testPropertyN, valuesG )
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -59,6 +59,11 @@ test = testGroup "Dynamic" $
                                == (fromList [3,2] (replicate 6 1) :: Array Int))
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a2)
+      -- compare orders by the shapes first: the elements order the other way.
+      ord_3 = assertEqual "3" LT
+                              (compare (fromList [2,3] (replicate 6 2))
+                                 (fromList [3,2] (replicate 6 1) :: Array Int))
+      ord_4 = assertOrdAsG DI.unA (fromList [2])
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -470,6 +475,8 @@ test = testGroup "Dynamic" $
         , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
+        , testCase "ord_3" ord_3
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
@@ -551,6 +558,7 @@ test = testGroup "Dynamic" $
         , testCase "rotate_9" rotate_9
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
+        , testPropertyN "prop_compareStops" prop_compareStops
         , testPropertyN "prop_mapA" prop_mapA
         , testPropertyN "prop_toListLazy" prop_toListLazy
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
@@ -638,6 +646,36 @@ prop_eq v =
       y = mapA (`div` 2) x
   in  (x == x) === True .&&. (x == y) === (toList x == toList y)
       .&&. (x == normalize x) === True
+
+-- compare evaluates no element after the first that differs, in the order of
+-- the view, between a view and the view with that element changed, and between
+-- the view and an array of the changed view's elements, laid out in order or in
+-- the reverse order of its dimensions; nor does == where the view reads no part
+-- of its vector whole ('readRangeT'), or where the array is laid out in order.
+-- Elsewhere == can follow the order of the vectors.  That a later element which
+-- repeats an earlier one is evaluated goes unseen.
+prop_compareStops :: View -> Property
+prop_compareStops v@(View sh _) =
+  let is = viewIndices v
+  in  if null is then property True else forAll (elements is) $ \ j ->
+      let pre = takeWhile (/= j) is
+          elemsWith e = [ if i == j then e else
+                          if i `elem` pre then i else error "after the first"
+                        | i <- [0 .. product sh - 1] ]
+          x = mkView v (elemsWith 0)
+          z = mkView v (elemsWith 1)
+          y = fromList (shapeL x) (toList z)
+          rv = reverse [0 .. length (shapeL x) - 1]
+          yt = transpose rv (fromList (reverse (shapeL x))
+                                      (toList (transpose rv z)))
+          skips = case x of
+            DI.A (DG.A sh' t) -> I.readRangeT sh' t == I.NoRange
+      in  classify skips "skipping elements" $
+          compare x z === LT .&&. compare z x === GT
+          .&&. compare x y === LT .&&. compare y x === GT
+          .&&. compare x yt === LT .&&. compare yt x === GT
+          .&&. (x == y) === False .&&. (y == x) === False
+          .&&. (skips && (x == z || z == x || x == yt || yt == x)) === False
 
 -- mapA agrees with map on the list, and mapA, zipWithA and zipWith3A apply
 -- their function to no element outside the view, which a strict vector would

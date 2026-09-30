@@ -16,6 +16,7 @@
 {-# LANGUAGE TypeApplications #-}
 module ShapedUTest(test) where
 
+import qualified Data.Array.Internal.ShapedU as SUI
 import qualified Data.Array.Shaped as S
 import Data.Array.ShapedU
 import Data.Word (Word8)
@@ -23,7 +24,7 @@ import qualified Data.Vector.Unboxed as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn)
+import Views (Owns (..), assertOrdAsG, assertThrowsIn)
 
 test :: Test
 test = testGroup "ShapedU" $
@@ -38,6 +39,7 @@ test = testGroup "ShapedU" $
       eq_2 = assertEqual "2" False (a1 == a1')
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a1')
+      ord_4 = assertOrdAsG SUI.unA (fromList :: [Double] -> Array '[2] Double)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -277,6 +279,7 @@ test = testGroup "ShapedU" $
         , testCase "eq_2" eq_2
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1

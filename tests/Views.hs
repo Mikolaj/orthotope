@@ -16,8 +16,9 @@
 {-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
-            , Elem, upTo, genShape, View(..), mkView, genRawView, mkViewG
-            , mkViewUpTo, valuesG, Owns(..)) where
+            , assertOrdAsG
+            , Elem, upTo, adjustAt, genShape, View(..), mkView, genRawView
+            , mkViewG, mkViewUpTo, valuesG, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -78,6 +79,19 @@ assertWhnfThrowsIn s f a = catch (evaluate a >> assertFailure s)
 assertThrowsIn :: (NFData a) => String -> String -> a -> Assertion
 assertThrowsIn s f a = assertWhnfThrowsIn s f (a `deepseq` a)
 
+-- The comparisons, max and min of the arrays mk makes agree with those of the
+-- generic arrays gen takes them to.  Where an element is NaN, they agree only
+-- if the two instances of Ord define them alike: compare gives GT both ways
+-- round, so that not (y <= x) is True where x < y by compare is False.
+assertOrdAsG :: (Ord b, Ord c, Show c) =>
+                (b -> c) -> ([Double] -> b) -> Assertion
+assertOrdAsG gen mk = sequence_
+  [ assertEqual (show (x, y)) (results id (gen a) (gen b)) (results gen a b)
+  | x <- xs, y <- xs, let a = mk [1, x], let b = mk [1, y] ]
+  where xs = [0 / 0, 1, 2]
+        results f a b = ( compare a b, [a < b, a <= b, a > b, a >= b]
+                        , map (show . f) [max a b, min a b] )
+
 -- The part of an error message before its first colon: the name of the
 -- function that failed.
 nameIn :: String -> String
@@ -94,6 +108,11 @@ upTo :: Elem a => Int -> [a]
 upTo n | map toInteger xs == map toInteger [0 .. n - 1] = xs
        | otherwise = error ("upTo: " ++ show n ++ " elements are not distinct")
   where xs = map fromIntegral [0 .. n - 1]
+
+-- The list with the function applied to its element at i, unchanged where i is
+-- past its end.
+adjustAt :: Int -> (a -> a) -> [a] -> [a]
+adjustAt i f xs = [ if k == i then f x else x | (k, x) <- zip [0 ..] xs ]
 
 genShape :: Int -> Gen [Int]
 genShape r = do
