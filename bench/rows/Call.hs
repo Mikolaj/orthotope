@@ -17,7 +17,7 @@
 -- test alike.
 {-# LANGUAGE ExistentialQuantification #-}
 module Call ( Call (..), call, callOnce, Opaque (..), Form (..), View (..)
-            , views, viewName, n, elemsFrom, whole
+            , views, viewName, n, elemsLarge, elemsFrom, whole
             , Size (..), sizeLarge, sizeSmall, sizeEmpty
             , allocatedSecond ) where
 
@@ -98,6 +98,10 @@ viewName v = case show v of
 -- | The element count of the large shape, [400, 500].
 n :: Int
 n = 200000
+
+-- | The elements of the large shape.
+elemsLarge :: [Double]
+elemsLarge = take n elemsFrom
 
 -- | Elements without end, spread over [0, 1).
 elemsFrom :: [Double]
