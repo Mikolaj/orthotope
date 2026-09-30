@@ -261,6 +261,7 @@ test = testGroup "Ranked" $
                                       9, 10, 11, 12, 7, 8,
                                       7, 8, 9, 10, 11, 12] :: Array 4 Int)
                            (rotate @1 4 (fromList [2, 3, 2] [1 .. 12] :: Array 3 Int))
+      -- A negative count.  The type checks that d is a dimension of the array.
       rotate_3 = assertThrowsIn "3" "rotate"
                                 (rotate @0 @1 (-2)
                                         (fromList [3] [1,2,3] :: Array 1 Int))
