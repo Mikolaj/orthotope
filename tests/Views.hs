@@ -15,12 +15,14 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MagicHash #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE UnboxedTuples #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
             , assertCalledFrom, assertOrdAsG
             , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
             , opSource, View(..), mkView, genRawView, genOps, applyOpG, mkViewG
-            , mkViewUpTo, valuesG, Owns(..), heldAfterGC) where
+            , mkViewUpTo, forAllView, valuesG, Owns(..), heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -36,16 +38,17 @@ import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (sort)
 import Data.Maybe (isJust)
 import qualified Data.Primitive.Array as P
-import Data.Primitive.ByteArray (ByteArray (..))
+import Data.Primitive.ByteArray (ByteArray (..), sizeofByteArray)
 import qualified Data.Vector as V
 import qualified Data.Vector.Primitive as VP
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Unboxed.Base as VUB
 import Data.Word (Word8)
-import Foreign.Storable (Storable)
+import Foreign.Storable (Storable, sizeOf)
 import GHC.Exts
-  (isTrue#, sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
+  ( Int (I#), getSizeofMutableByteArray#, isTrue#, runRW#, sameMutableArray#
+  , sameMutableByteArray#, unsafeCoerce# )
 import GHC.ForeignPtr (ForeignPtr (..), ForeignPtrContents (..))
 import System.Mem (performMajorGC)
 import System.Mem.Weak (Weak, deRefWeak)
@@ -53,8 +56,9 @@ import Test.Framework (Test, TestOptions' (..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
 import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, frequency
-  , ioProperty, oneof, shuffle, sublistOf, suchThat, vectorOf, (===) )
+  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, forAll
+  , frequency, ioProperty, oneof, shuffle, sublistOf, suchThat, vectorOf
+  , (===) )
 
 -- A property checked on a thousand cases rather than the default hundred.
 -- The count is fixed here, so --maximum-generated-tests does not raise it.
@@ -308,6 +312,12 @@ mkViewG (View sh ops) xs = foldl (flip applyOpG) (DG.fromList sh xs) ops
 mkViewUpTo :: (I.Vector v, I.VecElem v a, Elem a) => View -> DG.Array v a
 mkViewUpTo v@(View sh _) = mkViewG v (upTo (product sh))
 
+-- A property of the view over random elements from -9 to 9.
+forAllView :: (I.Vector v, I.VecElem v a, Elem a, Testable p)
+           => View -> (DG.Array v a -> p) -> Property
+forAllView v@(View sh _) k =
+  forAll (genElems (-9, 9) (product sh)) (k . mkViewG v)
+
 -- The vector of an array, with its elements outside the view.
 valuesG :: DG.Array v a -> v a
 valuesG (DG.A _ t) = I.values t
@@ -316,20 +326,34 @@ valuesG (DG.A _ t) = I.values t
 mkView :: View -> [a] -> Array a
 mkView v = DI.A . mkViewG v
 
--- Whether a vector lies in the storage of another, as a slice of it does.
--- A slice of a list has new cells, so the list instance's sameStorage is False.
+-- Whether the storage of a vector has only its elements, so that it keeps no
+-- larger vector alive, as is required of force's copy.  And whether a vector
+-- lies in the storage of another, as a slice of it does.  A slice of a list has
+-- new cells, so the list instance's sameStorage is False.
 class Owns w where
+  ownsStorage :: w -> Bool
   sameStorage :: w -> w -> Bool
 
 instance Owns [a] where
+  ownsStorage _ = True
   sameStorage _ _ = False
 
 instance Owns (V.Vector a) where
+  ownsStorage w = let (arr, _, n) = V.toArraySlice w
+                  in  P.sizeofArray arr == n
   sameStorage w w' = case (V.toArraySlice w, V.toArraySlice w') of
     ((P.Array a, _, _), (P.Array a', _, _)) ->
       isTrue# (sameMutableArray# (unsafeCoerce# a) (unsafeCoerce# a'))
 
 instance Storable a => Owns (VS.Vector a) where
+  ownsStorage w = case VS.unsafeToForeignPtr0 w of
+    (ForeignPtr _ (PlainPtr m), n) -> owns m n
+    (ForeignPtr _ (MallocPtr m _), n) -> owns m n
+    (_, n) -> n == 0
+    where owns m n =
+            I# (runRW# (\s -> case getSizeofMutableByteArray# m s of
+                                (# _, k #) -> k))
+              == n * sizeOf (undefined :: a)
   sameStorage w w' = case (VS.unsafeToForeignPtr0 w,
                            VS.unsafeToForeignPtr0 w') of
     ((ForeignPtr _ (PlainPtr m), _), (ForeignPtr _ (PlainPtr m'), _)) ->
@@ -339,10 +363,13 @@ instance Storable a => Owns (VS.Vector a) where
     _ -> False
 
 instance Owns (VU.Vector Int) where
+  ownsStorage (VUB.V_Int (VP.Vector _ n b)) =
+    sizeofByteArray b == n * sizeOf (0 :: Int)
   sameStorage (VUB.V_Int (VP.Vector _ _ b))
               (VUB.V_Int (VP.Vector _ _ b')) = sameBytes b b'
 
 instance Owns (VU.Vector Word8) where
+  ownsStorage (VUB.V_Word8 (VP.Vector _ n b)) = sizeofByteArray b == n
   sameStorage (VUB.V_Word8 (VP.Vector _ _ b))
               (VUB.V_Word8 (VP.Vector _ _ b')) = sameBytes b b'
 
