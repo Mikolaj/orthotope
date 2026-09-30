@@ -14,7 +14,7 @@
 
 {-# LANGUAGE CPP #-}
 -- Helpers of the test modules.
-module Views(assertThrowsIn, assertCalledFrom) where
+module Views(testPropertyN, assertThrowsIn, assertCalledFrom, genShape) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate)
@@ -24,7 +24,17 @@ import Control.Exception.Context (displayExceptionContext)
 #else
 import Control.Exception (try)
 #endif
+import Test.Framework (Test, TestOptions' (..), plusTestOptions)
+import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
+import Test.QuickCheck (Gen, Testable, choose, vectorOf)
+
+-- A property checked on a thousand cases rather than the default hundred.
+-- The count is fixed here, so --maximum-generated-tests does not raise it.
+testPropertyN :: Testable p => String -> p -> Test
+testPropertyN name =
+  plusTestOptions mempty { topt_maximum_generated_tests = Just 1000 }
+    . testProperty name
 
 -- Evaluating the value to WHNF fails with an error whose message has the name
 -- before its first colon.  s is the label of the assertion.  All of the message
@@ -65,3 +75,8 @@ stackOf act = either stack (const "no error") <$> try act
 -- function that failed.
 nameIn :: String -> String
 nameIn = takeWhile (/= ':')
+
+genShape :: Int -> Gen [Int]
+genShape r = do
+  r' <- choose (0, r)
+  vectorOf r' (choose (0, 4))
