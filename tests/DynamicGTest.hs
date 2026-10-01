@@ -40,7 +40,7 @@ import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
   ( Arbitrary (..), Gen, Property, choose, conjoin, counterexample, elements
-  , forAll, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
+  , forAll, listOf, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
   ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsWith
   , forAllSliced, forAllView, genElems, genOps, genShape, mkViewG, mkViewUpTo
@@ -93,6 +93,7 @@ backend nan vectorInstance n = testGroup n $
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_zipWith" (prop_zipWith @v @a)
   , testPropertyN "prop_inView" (prop_inView @v @a)
+  , testPropertyN "prop_update" (prop_update @v @a)
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   , testPropertyN "prop_show" (prop_show @v @a)
   , testPropertyN "prop_rerank" (prop_rerank @v @a)
@@ -100,6 +101,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_vZipWith" (prop_vZipWith @v @a)
+  , testPropertyN "prop_vUpdate" (prop_vUpdate @v @a)
   ]
 
 -- allSameA agrees with allSame on the list, NaN included, over random elements
@@ -452,6 +454,38 @@ prop_inView v =
       .&&. forced (zipWithA (\ _ e -> g e) y x) === l
       .&&. forced (zipWith3A (\ e _ _ -> g e) x y y) === l
 
+-- update agrees with replacing elements of the list, where the last update at
+-- an index stays, and leaves the array it updates as it was.  It fails and
+-- names each index outside the view: every component out of bounds, the first
+-- below 0, the last at its extent, or a component too many.
+prop_update :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+               View -> Property
+prop_update v =
+  let x = mkViewUpTo v :: Array v a
+      xsh = shapeL x
+      l = toList x
+      ixs = zip [0 :: Int ..] (indices xsh)
+      bad = if null xsh then [0] else xsh
+      zeros = map (const 0) xsh
+      bads = bad : (zeros ++ [0])
+             : [ (-1) : drop 1 zeros | not (null xsh) ]
+             ++ [ [ if k == length xsh - 1 then s else 0
+                  | (k, s) <- zip [0 ..] xsh ]
+                | not (null xsh) ]
+  in  forAll (if null l then return []
+              else listOf ((,) <$> elements ixs
+                               <*> (fromIntegral <$> choose (-9, -1 :: Int))))
+      $ \ us ->
+      let set ys ((k, _), e) = adjustAt k (const e) ys
+      in  l `deepseq` update x [ (is, e) | ((_, is), e) <- us ]
+            === fromList xsh (foldl set l us)
+          -- x read again, by index, once the update is evaluated
+          .&&. map (at x) (indices xsh) === l
+          -- each bad index after one inside the view, where there is one
+          .&&. failsWith ("update: index out of bounds: " ++ show bads)
+                         (update x [ (is, 0) | b <- bads
+                                   , is <- take 1 (indices xsh) ++ [b] ])
+
 -- fromVector makes an array of the elements of a vector, here a slice of a
 -- longer one, and fails on a vector of another length.  iterateN makes one of
 -- the first iterates of a function.
@@ -592,3 +626,14 @@ prop_vZipWith =
                                      (vec l5))
            === zipWith5 f5 l1 l2 l3 l4 l5
   where gen = choose (0, 4) >>= genElems (-9, 9) :: Gen [a]
+
+-- vUpdate makes the given changes in their order, in a copy: the vector it is
+-- given, read again after the result is evaluated, is unchanged.
+prop_vUpdate :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_vUpdate =
+  forAll (choose (1, 4) >>= genElems (-9, 9) :: Gen [a]) $ \ l ->
+  forAll (listOf ((,) <$> choose (0, length l - 1)
+                      <*> (fromIntegral <$> choose (-9, 9 :: Int)))) $ \ us ->
+  let v = I.vFromList l :: v a
+      set ys (i, x) = adjustAt i (const x) ys
+  in  I.vToList (I.vUpdate v us) === foldl set l us .&&. I.vToList v === l
