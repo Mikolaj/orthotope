@@ -441,10 +441,11 @@ allA p = G.allA p . unA
 -- and just replicate the data along all other dimensions.
 -- The list of dimension indices must have the same rank as the argument array
 -- and it must be strictly ascending.
--- Fails if an index is not a dimension of the result.
+-- Fails if an index is not a dimension of the result or if the dimensions of
+-- the argument differ from those of the result at these indices.
 {-# INLINABLE broadcast #-}
 broadcast :: forall r' r a .
-             (HasCallStack, Unbox a, KnownNat r, KnownNat r') =>
+             (HasCallStack, KnownNat r') =>
              [Int] -> ShapeL -> Array r a -> Array r' a
 broadcast ds sh = A . G.broadcast ds sh . unA
 
