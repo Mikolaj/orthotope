@@ -12,18 +12,30 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE DataKinds #-}
 module DynamicSTest(test) where
 
+import Control.Exception (evaluate)
+import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
 import Data.Array.DynamicS
+import qualified Data.Array.Ranked as R
+import qualified Data.Array.RankedS as RS
+import qualified Data.Array.Shaped as S
+import qualified Data.Array.ShapedS as SS
+import Data.IORef (IORef, mkWeakIORef)
 import qualified Data.Vector.Storable as V
 import Data.Word (Word8)
+import Foreign.ForeignPtr (mallocForeignPtrArray, withForeignPtr)
+import Foreign.Marshal.Array (pokeArray)
 import Foreign.Ptr (castPtr)
 import Foreign.Storable (Storable (..))
+import GHC.ForeignPtr (Finalizers, ForeignPtr (..), ForeignPtrContents (..))
+import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual)
-import Views (assertThrowsIn)
+import Test.HUnit (assertEqual, assertFailure)
+import Views (assertThrowsIn, heldAfterGC)
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.
@@ -79,6 +91,40 @@ test = testGroup "DynamicS" $
       normalize_1 = assertEqual "1" a1 (normalize a1)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "1" (fromList [1,2,3,1] [1,4,2,5,3,6]) (reshape [1,2,3,1] a2)
+      -- The result of convert of a slice or of every other element, to each
+      -- boxed module, holds the elements it reads and not the vector.  The
+      -- slice does hold the vector.
+      source_1 = do
+        converted <- concat <$> sequence
+          [ held (convert :: Array Int -> D.Array Int)
+          , held (convert . ranked :: Array Int -> R.Array 1 Int)
+          , held (convert . shaped :: Array Int -> S.Array '[4] Int) ]
+        sliced <- heldAfterGC (make part)
+        assertEqual "the source held, after converts and a slice"
+                    (replicate 6 False, True) (converted, sliced)
+        where
+          held :: (Array Int -> b) -> IO [Bool]
+          held op = mapM (heldAfterGC . make . (op .)) [part, stride [2]]
+          -- Views of the same vector.
+          ranked :: Array Int -> RS.Array 1 Int
+          ranked = convert
+          shaped :: Array Int -> SS.Array '[4] Int
+          shaped = convert
+          part = slice [(2,4)]
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make :: (Array Int -> b) -> IO (b, Weak (IORef Finalizers))
+          make op = do
+            p <- mallocForeignPtrArray 8
+            withForeignPtr p $ \ q -> pokeArray q [0 .. 7]
+            -- The IORef lies in the vector's pointer, beside its memory.
+            r <- case p of
+              ForeignPtr _ (MallocPtr _ r) -> return r
+              _ -> assertFailure "mallocForeignPtrArray's pointer"
+            w <- mkWeakIORef r (return ())
+            b <- evaluate (op (fromVector [8] (V.unsafeFromForeignPtr0 p 8)))
+            return (b, w)
       a3, a4 :: Array Int
       a3 = fromList [1] [5]
       a4 = fromList [] [5]
@@ -309,6 +355,7 @@ test = testGroup "DynamicS" $
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
+        , testCase "source_1" source_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
         , testCase "stretch_1" stretch_1

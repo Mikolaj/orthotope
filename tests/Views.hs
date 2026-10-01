@@ -14,16 +14,15 @@
 
 {-# LANGUAGE CPP #-}
 -- Random views and other helpers for the properties of the test modules.
-module Views(testPropertyN, assertThrowsIn, assertCalledFrom, genShape
-            , View(..), mkView, genRawView, heldAfterGC) where
+module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
+            , assertCalledFrom, genShape, View(..), mkView, genRawView
+            , valuesG, heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
-import Control.Exception (ErrorCall (..), catch, evaluate)
+import Control.Exception (ErrorCall (..), catch, evaluate, try)
 #if MIN_VERSION_base(4,21,0)
 import Control.Exception (ExceptionWithContext (..), tryWithContext)
 import Control.Exception.Context (displayExceptionContext)
-#else
-import Control.Exception (try)
 #endif
 import Control.Monad.Primitive (touch)
 import Data.Array.Dynamic
@@ -38,8 +37,8 @@ import Test.Framework (Test, TestOptions' (..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
 import Test.QuickCheck
-  ( Arbitrary (..), Gen, Testable, choose, frequency, oneof, shuffle, sublistOf
-  , suchThat, vectorOf )
+  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, frequency
+  , ioProperty, oneof, shuffle, sublistOf, suchThat, vectorOf, (===) )
 
 -- A property checked on a thousand cases rather than the default hundred.
 -- The count is fixed here, so --maximum-generated-tests does not raise it.
@@ -47,6 +46,20 @@ testPropertyN :: Testable p => String -> p -> Test
 testPropertyN name =
   plusTestOptions mempty { topt_maximum_generated_tests = Just 1000 }
     . testProperty name
+
+-- Evaluating the value to WHNF fails with the message.
+failsWith :: String -> a -> Property
+failsWith msg a = ioProperty $ do
+  r <- try (evaluate a)
+  return $ case r of
+    Left (ErrorCall e) -> e === msg
+    Right _ -> counterexample ("no error, where " ++ msg ++ " was due") False
+
+-- Forcing the value to normal form fails with the message.  s is the label of
+-- the assertion.
+assertThrowsWith :: (NFData a) => String -> String -> a -> Assertion
+assertThrowsWith s msg a = catch (deepseq a $ assertFailure s)
+                                 (\ (ErrorCall e) -> assertEqual s msg e)
 
 -- Evaluating the value to WHNF fails with an error whose message has the name
 -- before its first colon.  s is the label of the assertion.  All of the message
@@ -223,6 +236,10 @@ applyOpG (Raw sh ss o k m) x =
 
 mkViewG :: (I.Vector v, I.VecElem v a) => View -> [a] -> DG.Array v a
 mkViewG (View sh ops) xs = foldl (flip applyOpG) (DG.fromList sh xs) ops
+
+-- The vector of an array, with its elements outside the view.
+valuesG :: DG.Array v a -> v a
+valuesG (DG.A _ t) = I.values t
 
 -- The view over the elements given, as a boxed Dynamic array.
 mkView :: View -> [a] -> Array a
