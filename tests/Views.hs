@@ -15,7 +15,7 @@
 {-# LANGUAGE CPP #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, assertThrowsIn, assertCalledFrom, genShape
-            , View(..), mkView, genRawView) where
+            , View(..), mkView, genRawView, heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate)
@@ -25,11 +25,15 @@ import Control.Exception.Context (displayExceptionContext)
 #else
 import Control.Exception (try)
 #endif
+import Control.Monad.Primitive (touch)
 import Data.Array.Dynamic
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (sort)
+import Data.Maybe (isJust)
+import System.Mem (performMajorGC)
+import System.Mem.Weak (Weak, deRefWeak)
 import Test.Framework (Test, TestOptions' (..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
@@ -223,3 +227,13 @@ mkViewG (View sh ops) xs = foldl (flip applyOpG) (DG.fromList sh xs) ops
 -- The view over the elements given, as a boxed Dynamic array.
 mkView :: View -> [a] -> Array a
 mkView v = DI.A . mkViewG v
+
+-- Whether the weak pointer that the action returns still finds its key after a
+-- major collection, past which the array that the action returns is kept.
+heldAfterGC :: IO (a, Weak k) -> IO Bool
+heldAfterGC make = do
+  (b, w) <- make
+  performMajorGC
+  held <- isJust <$> deRefWeak w
+  touch b
+  return held

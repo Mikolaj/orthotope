@@ -112,6 +112,8 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  {-# INLINE vUnsafeWithElem #-}
+  vUnsafeWithElem v i k = let x = v V.! i in x `seq` k x
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }

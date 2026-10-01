@@ -48,6 +48,7 @@ module Data.Array.Internal.DynamicU(
 import Control.DeepSeq
 import Data.Coerce(coerce)
 import Data.Data(Data)
+import Data.Vector.Fusion.Util(Box(..))
 import qualified Data.Vector.Unboxed as V
 import GHC.Stack(HasCallStack)
 import Test.QuickCheck hiding (generate)
@@ -110,6 +111,8 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  {-# INLINE vUnsafeWithElem #-}
+  vUnsafeWithElem v i k = case V.indexM v i of Box x -> k x
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }

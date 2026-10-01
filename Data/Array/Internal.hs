@@ -83,6 +83,16 @@ class Vector v where
 
   vFromListN n = vFromList . take n
 
+  -- | Apply a continuation to the element at an index that is in bounds, which
+  -- the instance need not check.  The instance chooses how the element is read.
+  -- The default passes 'vIndex' unevaluated, a thunk that keeps the vector
+  -- alive wherever it is stored.  The boxed and Unboxed vector instances pass
+  -- the element that the vector stores, which stays unforced for a boxed vector
+  -- and for vector's DoNotUnboxLazy.  The Storable instance forces the element.
+  vUnsafeWithElem :: (VecElem v a) => v a -> Int -> (a -> r) -> r
+  {-# INLINE vUnsafeWithElem #-}
+  vUnsafeWithElem v i k = k (vIndex v i)
+
   -- | The empty vector.  The default is 'emptyVector', and the boxed, Storable
   -- and Unboxed vector instances all use it.
   vEmpty :: (VecElem v a) => v a
@@ -477,16 +487,20 @@ zipWithT :: (Vector v, VecElem v a, VecElem v b, VecElem v c) =>
             ShapeL -> (a -> b -> c) -> T v a -> T v b -> T v c
 zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
   case (vLength v, vLength v') of
-    (1, 1) ->
-      -- If both vectors have length 1, then it's a degenerate case and it's better
-      -- to operate on the single element directly.
-      T ss 0 $ vSingleton $ f (vIndex v 0) (vIndex v' 0)
-    (1, _) ->
+    (1, 1) | 0 `notElem` sh ->
+      -- If both vectors have length 1, then it's a degenerate case and it's
+      -- better to operate on the single element directly, unless the view is
+      -- empty and the element lies outside it.  The two cases below leave such
+      -- a view to the last one too.  'vUnsafeWithElem' reads the elements, so
+      -- that the result keeps neither vector alive.
+      vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
+        T ss 0 $ vSingleton $ f x y
+    (1, _) | 0 `notElem` sh ->
       -- First vector has length 1, so use a map instead.
-      mapT sh (vIndex v 0 `f` ) t'
-    (_, 1) ->
+      vUnsafeWithElem v 0 $ \ x -> mapT sh (x `f`) t'
+    (_, 1) | 0 `notElem` sh ->
       -- Second vector has length 1, so use a map instead.
-      mapT sh (`f` vIndex v' 0) t
+      vUnsafeWithElem v' 0 $ \ y -> mapT sh (`f` y) t
     (_, _) ->
       let cv  = toVectorT sh t
           cv' = toVectorT sh t'
@@ -496,11 +510,14 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
 {-# INLINE zipWith3T #-}
 zipWith3T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d) =>
              ShapeL -> (a -> b -> c -> d) -> T v a -> T v b -> T v c -> T v d
-zipWith3T _ f (T ss _ v) (T _ _ v') (T _ _ v'') |
+zipWith3T sh f (T ss _ v) (T _ _ v') (T _ _ v'') |
   -- If all vectors have length 1, then it's a degenerate case and it's better
-  -- to operate on the single element directly.
-  vLength v == 1, vLength v' == 1, vLength v'' == 1 =
-    T ss 0 $ vSingleton $ f (vIndex v 0) (vIndex v' 0) (vIndex v'' 0)
+  -- to operate on the single element directly, unless the view is empty and
+  -- the element lies outside it.
+  vLength v == 1, vLength v' == 1, vLength v'' == 1, 0 `notElem` sh =
+    vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
+      vUnsafeWithElem v'' 0 $ \ z ->
+        T ss 0 $ vSingleton $ f x y z
 zipWith3T sh f t t' t'' = fromVectorT sh $ vZipWith3 f v v' v''
   where v   = toVectorT sh t
         v'  = toVectorT sh t'

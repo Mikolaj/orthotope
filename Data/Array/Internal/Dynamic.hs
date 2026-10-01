@@ -49,6 +49,7 @@ import Data.Coerce(coerce)
 import Data.Data(Data)
 import GHC.Generics(Generic)
 import qualified Data.Vector as V
+import Data.Vector.Fusion.Util(Box(..))
 import GHC.Stack(HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
@@ -106,6 +107,8 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  {-# INLINE vUnsafeWithElem #-}
+  vUnsafeWithElem v i k = case V.indexM v i of Box x -> k x
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }

@@ -18,10 +18,29 @@ import qualified Data.Array.Dynamic as D
 import Data.Array.DynamicS
 import qualified Data.Vector.Storable as V
 import Data.Word (Word8)
+import Foreign.Ptr (castPtr)
+import Foreign.Storable (Storable (..))
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Views (assertThrowsIn)
+
+-- A Storable of one byte whose peek fails, naming E, on a byte it does not
+-- decode.
+data E = E0 | E1 deriving (Eq, Show, Enum)
+
+instance Storable E where
+  sizeOf _ = 1
+  alignment _ = 1
+  peek p = do
+    w <- peek (castPtr p) :: IO Word8
+    if w <= 1 then return (toEnum (fromIntegral w))
+    else error $ "E: bad byte " ++ show w
+  poke p e = poke (castPtr p) (fromIntegral (fromEnum e) :: Word8)
+
+-- An array of E of the shape, of the bytes as they are.
+bytesE :: [Int] -> [Word8] -> Array E
+bytesE sh bs = fromVector sh (V.unsafeCast (V.fromList bs))
 
 test :: Test
 test = testGroup "DynamicS" $
@@ -86,7 +105,24 @@ test = testGroup "DynamicS" $
       mapA_2 = assertEqual "1" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
+      -- One E of the byte 5, which E does not decode.
+      eOne = bytesE [1] [5]
+      -- An empty view of a broadcast element that does not decode leaves
+      -- it unread, at either argument.
+      zipWithA_3 = assertEqual "3" ([], [])
+                     ( toList (zipWithA (\ _ _ -> E0) (stretch [0] eOne) none)
+                     , toList (zipWithA (\ _ _ -> E0) none (stretch [0] eOne)) )
+        where none = fromList [0] [] :: Array E
+      -- The zips of empty views over vectors of one element, here 1 and 0, do
+      -- not use the elements, which are outside the views.
+      zipWithA_4 = assertEqual "4" [] (toList (zipWithA quot one zero))
+        where one = constant [0] 1
+              zero = constant [0] (0 :: Int)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_3 = assertEqual "3" [] (toList (zipWith3A f3 one zero zero))
+        where f3 x y z = x `quot` (y + z)
+              one = constant [0] 1
+              zero = constant [0] (0 :: Int)
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -291,7 +327,10 @@ test = testGroup "DynamicS" $
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
+        , testCase "zipWithA_3" zipWithA_3
+        , testCase "zipWithA_4" zipWithA_4
         , testCase "zipWith3A_1" zipWith3A_1
+        , testCase "zipWith3A_3" zipWith3A_3
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
         , testCase "transpose_1" transpose_1

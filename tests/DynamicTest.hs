@@ -15,25 +15,28 @@
 module DynamicTest(test) where
 
 import Control.DeepSeq (rnf)
+import Control.Exception (evaluate)
 import Data.Array.Dynamic
 import Data.Array.DynamicS ()
 import Data.Array.DynamicU ()
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
+import Data.IORef (IORef, mkWeakIORef, newIORef)
 import Data.List (nub, sort)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
+import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
   (Arbitrary (..), Property, choose, forAll, shrinkList, (.&&.), (===))
 import Views
-  ( View (..), assertCalledFrom, assertThrowsIn, genRawView, genShape, mkView
-  , testPropertyN )
+  ( View (..), assertCalledFrom, assertThrowsIn, genRawView, genShape
+  , heldAfterGC, mkView, testPropertyN )
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -116,6 +119,31 @@ test = testGroup "Dynamic" $
         where m = fromList [10,100] [1..1000] :: Array Int
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
+      -- An unforced element of a zip holds the elements it is made from, but
+      -- not the one-element vector of an argument.  Here that vector is a part
+      -- of a longer one, whose first element nothing else holds.
+      zipWithA_5 = do
+        held <- mapM (heldAfterGC . make)
+                  [ \ a _ -> zipWithA const a a
+                  , \ a b -> zipWithA const (stretch [2] a) b
+                  , \ a b -> zipWithA (\ _ y -> y) b (stretch [2] a)
+                  , \ a _ -> zipWith3A (\ x _ _ -> x) a a a, const ]
+        assertEqual
+          "the first source element held, after four zips and by the row"
+          [False, False, False, False, True] held
+        where
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make :: (Array (IORef Int) -> Array (IORef Int) -> Array (IORef Int))
+               -> IO (Array (IORef Int), Weak (IORef Int))
+          make op = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r0 (return ())
+            let a = normalize (index (fromList [2, 1] [r0, r1]) 1)
+            b <- evaluate (op a (fromList [2] [r1, r1]))
+            return (b, w)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
@@ -421,6 +449,7 @@ test = testGroup "Dynamic" $
         , testCase "mapA_3" mapA_3
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
+        , testCase "zipWithA_5" zipWithA_5
         , testCase "zipWith3A_1" zipWith3A_1
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
