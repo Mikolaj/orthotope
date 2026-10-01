@@ -239,8 +239,11 @@ rankOf v = length (viewShape v)
 -- types fix the ranks they take, give what Dynamic's do on the random views
 -- of rank 3, or fail as they do.  rotate is along any dimension with a number
 -- of rotations from -2 up, and ravel also of the view beside its elements in
--- another shape.  stretch and stretchOuter are to an outer extent from 0 up, at
--- which constant, generate, iota and iterateN give what Dynamic's do too.
+-- another shape.  stretch and stretchOuter are to an outer extent from 0 up,
+-- at which constant, generate, iota and iterateN give what Dynamic's do too.
+-- Over an empty outer dimension, rerank and rerank2 of a function that returns
+-- scalars give the empty array.  Dynamic's fail there, because they cannot know
+-- the shape of the function's results.
 prop_rank3 :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_rank3 =
   forAll (arbitrary `suchThat` ((== 3) . rankOf)) $ \ v ->
@@ -259,16 +262,23 @@ prop_rank3 =
              :: DG.Array V.Vector (DG.Array v a)
       rot :: Int -> RG.Array 4 v a -> Property
       rot d a = same ("rotate " ++ show d) a (DG.rotate d k x)
+      -- Over the first n dimensions, of a function that returns scalars.
+      scalars n rd dd = let osh = take n (DG.shapeL x)
+                        in  if product osh == 0 then rd === (osh, [])
+                            else sameAs rd dd
   in  rot 0 (RG.rotate @0 @3 k r) .&&. rot 1 (RG.rotate @1 @2 k r)
       .&&. rot 2 (RG.rotate @2 @1 k r)
       .&&. same "rerank 1" (RG.rerank @1 (\ y -> RG.transpose [1,0] y) r)
                 (DG.rerank 1 (\ y -> DG.transpose [1,0] y) x)
-      .&&. same "rerank 2" (RG.rerank @2 (\ y -> RG.reduce (+) 0 y) r)
-                (DG.rerank 2 (\ y -> DG.reduce (+) 0 y) x)
+      .&&. counterexample "rerank 2"
+             (scalars 2 (obs (RG.rerank @2 (\ y -> RG.reduce (+) 0 y) r))
+                        (obsD (DG.rerank 2 (\ y -> DG.reduce (+) 0 y) x)))
       .&&. same "rerank2 2" (RG.rerank2 @2 (\ y z -> RG.zipWithA (+) y z) r r)
                 (DG.rerank2 2 (\ y z -> DG.zipWithA (+) y z) x x)
-      .&&. same "rerank2 3" (RG.rerank2 @3 (\ y z -> RG.zipWithA (+) y z) r r)
-                (DG.rerank2 3 (\ y z -> DG.zipWithA (+) y z) x x)
+      .&&. counterexample "rerank2 3"
+             (scalars 3 (obs (RG.rerank2 @3 (\ y z -> RG.zipWithA (+) y z) r r))
+                        (obsD (DG.rerank2 3 (\ y z -> DG.zipWithA (+) y z)
+                                          x x)))
       .&&. counterexample "unravel"
              (sameAs (nested (map obs (RG.toList ur)))
                      (nested (map obsD (DG.toList ud))))
