@@ -21,7 +21,7 @@ extra-source-files:
 extra-doc-files:
       CHANGELOG.md
 
-tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7 || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.1
+tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7 || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.2
 
 source-repository head
     type:     git
@@ -76,7 +76,9 @@ library
 -- The benchmark's rows, which the tests check as well: compiled once for
 -- both, at the benchmark's flags.  They have a directory of their own: GHC
 -- compiles a module it finds in the benchmark's hs-source-dirs rather than
--- take the library's.
+-- take the library's.  GHCs before 9.6 do not build them: CI builds
+-- the tests and the benchmark from 9.6 on, and on the earlier GHCs every
+-- library of the package (cabal.haskell-ci).
 library bench-rows
   hs-source-dirs:      bench/rows
   exposed-modules:     Call
@@ -92,6 +94,8 @@ library bench-rows
                        -Wredundant-strictness-flags
   build-depends:       base, deepseq, orthotope, vector
   default-language:    Haskell2010
+  if impl(ghc < 9.6)
+    buildable:         False
 
 test-suite tests
   type: exitcode-stdio-1.0
