@@ -111,7 +111,8 @@ instance Padded '[] sh sh where
   padded _ _ = []
 instance (KnownNat l, KnownNat h, (l+s+h) ~ s', Padded ps sh sh') =>
          Padded ('(l,h) ': ps) (s ': sh) (s' ': sh') where
-  padded _ _ = (valueOf @l, valueOf @h) : padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
+  padded _ _ =
+    (natT @l, natT @h) : padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
 
 -----------------
 
@@ -167,27 +168,107 @@ class Slice (ls :: [(Nat,Nat)]) (ss :: [Nat]) (rs :: [Nat]) | ls ss -> rs where
 instance Slice '[] ss ss where
   sliceOffsets _ _ = []
 instance (Slice ls ss rs, (o+n) <= s, KnownNat o) => Slice ('(o,n) ': ls) (s ': ss) (n ': rs) where
-  sliceOffsets _ _ = valueOf @o : sliceOffsets (Proxy :: Proxy ls) (Proxy :: Proxy ss)
+  sliceOffsets _ _ =
+    natT @o : sliceOffsets (Proxy :: Proxy ls) (Proxy :: Proxy ss)
 
 
 -----------------
 -- Shape extraction
 
+-- | The extents and the size of a shape, as 'Int's, and the numbers of a
+-- type-level list that is not a shape.  A shape fails where it is first read if
+-- any inner part of it, the dimensions from some one inward, has an extent or
+-- a size past 'maxBound'.  It does so even if an outer extent of 0 leaves the
+-- shape no elements: @'[0, 4611686018427387904, 4]@ fails for its rows of shape
+-- @'[4611686018427387904, 4]@, but @'[4611686018427387904, 4, 0]@ does not.
+-- The Dynamic and Ranked operations reject only a shape with a negative extent
+-- or a size past 'maxBound', so they accept the first of these.  'validShape'
+-- tests whether a shape passes, and 'validP' whether the type's does.
 class (Typeable s) => Shape (s :: [Nat]) where
   shapeP :: Proxy s -> [Int]
   sizeP  :: Proxy s -> Int
+  -- | The numbers of the list as they are, without a check.
+  natsP  :: Proxy s -> [Integer]
+  -- | Whether the shape passes the check of 'shapeP'.  It does not fail.
+  validP :: Proxy s -> Bool
 
 instance Shape '[] where
   {-# INLINE shapeP #-}
   shapeP _ = []
   {-# INLINE sizeP #-}
   sizeP  _ = 1
+  natsP  _ = []
+  validP _ = True
 
+-- The methods are bound outside the lambda over the proxy, so that a dictionary
+-- computes its checked shape, size and validity once.
 instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
   {-# INLINE shapeP #-}
-  shapeP _ = valueOf @n : shapeP (Proxy :: Proxy s)
+  shapeP = const sh
+    where sh = sizeP (Proxy :: Proxy (n ': s))
+            `seq` valueOf @n : shapeP (Proxy :: Proxy s)
   {-# INLINE sizeP #-}
-  sizeP  _ = valueOf @n * sizeP  (Proxy :: Proxy s)
+  sizeP = const sz
+    where sz | n > toInteger (maxBound :: Int)
+               || n * toInteger m > toInteger (maxBound :: Int) =
+                 sizeError n (Proxy :: Proxy s)
+             | otherwise = i * m
+          n = natVal (Proxy :: Proxy n)
+          i = fromInteger n :: Int
+          m = sizeP (Proxy :: Proxy s)
+  natsP = const ns
+    where ns = natVal (Proxy :: Proxy n) : natsP (Proxy :: Proxy s)
+  -- sizeP's check, made only if the inner shape passes, so that the inner sizeP
+  -- does not fail.
+  validP = const ok
+    where ok = validP (Proxy :: Proxy s) && n <= toInteger (maxBound :: Int)
+               && not (mulOverflows (fromInteger n) m)
+          n = natVal (Proxy :: Proxy n)
+          m = sizeP (Proxy :: Proxy s)
+
+-- The failure of sizeP.
+sizeError :: Shape s => Integer -> Proxy s -> Int
+sizeError n p = error $ "Shape: a shape ending in "
+                        ++ show (n : natsP p)
+                        ++ " has an extent or a size past maxBound"
+
+-- | Whether a shape passes the check of 'shapeP': the size of every inner part
+-- of it, the dimensions from some one inward, fits in an 'Int'.
+validShape :: [Int] -> Bool
+validShape = (>= 0) . foldr step 1
+  where step _ (-1) = -1
+        step n m | n < 0 || mulOverflows n m = -1
+                 | otherwise = n * m
+
+-- Whether an extent n times a size m, both not negative, is past 'maxBound'.
+mulOverflows :: Int -> Int -> Bool
+mulOverflows n m = m /= 0 && n > maxBound `quot` m
+
+-- | The numbers of a type-level list that is not a shape, such as a
+-- permutation, strides or dimension indices, as 'Int's.  Each fails past
+-- 'maxBound'.  Unlike a shape's, their products are not checked, because they
+-- mean nothing here.
+listP :: (HasCallStack, Shape s) => Proxy s -> [Int]
+listP p = map toInt (natsP p)
+  where toInt n | n > toInteger (maxBound :: Int) =
+                    error $ "Shape: a number past maxBound in "
+                            ++ show (natsP p)
+                | otherwise = fromInteger n
+
+-- natT, shapeP, sizeP and listP read only types, so a check made with them does
+-- not need the arrays of its function.  But if the function is strict in an
+-- array, GHC may force the array before the check and show the array's error
+-- instead.  A guard or a seq does not prevent that, because it orders nothing.
+-- So an array that GHC may force before a check must fail with an error as
+-- friendly, as every array the API makes does.  Work that could fail otherwise
+-- or be expensive, such as building a result, goes in the branch after the
+-- checks and not in a binding above them.
+-- | A type-level number as an 'Int'.  It fails past 'maxBound'.
+natT :: forall n . (HasCallStack, KnownNat n) => Int
+natT | n > toInteger (maxBound :: Int) =
+         error $ "Shape: a number past maxBound: " ++ show n
+     | otherwise = fromInteger n
+  where n = natVal (Proxy :: Proxy n)
 
 {-# INLINE shapeT #-}
 shapeT :: forall sh . (Shape sh) => [Int]
@@ -198,7 +279,7 @@ sizeT :: forall sh . (Shape sh) => Int
 sizeT = sizeP (Proxy :: Proxy sh)
 
 -- | Turn a dynamic shape back into a type level shape.
--- @withShape sh shapeP == sh@
+-- For a shape @sh@ that 'validShape' accepts, @withShapeP sh shapeP == sh@.
 withShapeP :: (HasCallStack) =>
               [Int] -> (forall sh . (Shape sh) => Proxy sh -> r) -> r
 withShapeP sh0 f0 = go sh0 f0

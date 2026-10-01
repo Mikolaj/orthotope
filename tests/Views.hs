@@ -18,8 +18,9 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE UnboxedTuples #-}
 -- Random views and other helpers for the properties of the test modules.
-module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
-            , assertCalledFrom, assertOrdAsG
+module Views(testPropertyN, failsWith, failsIn, assertThrowsWith
+            , assertWhnfThrowsIn, assertThrowsIn, assertCalledFrom
+            , assertOrdAsG
             , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
             , opSource, genBadOp, opName, View(..), viewShape, mkView
             , genRawView, genOps, applyOpG, mkViewG, mkViewUpTo, forAllView
