@@ -19,7 +19,10 @@ module ShapedTest(test) where
 import Control.DeepSeq (rnf)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
+import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.Internal.Shaped as SI
+import qualified Data.Array.Ranked as R
+import qualified Data.Array.RankedS as RS
 import Data.Array.Shape (withShape, withShapeP)
 import Data.Array.Shaped
 import qualified Data.Array.Internal as I
@@ -56,7 +59,8 @@ test = testGroup "Shaped" $
       index_1 = assertEqual "1" (fromList [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_4 = assertThrowsWith "<0" "index: out of bounds (-1,2)"
+                                 (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
       -- ShapedG's show does not require a Show instance of the vector.
       constraints_3 = assertEqual "3" (show a1)
@@ -316,7 +320,7 @@ test = testGroup "Shaped" $
       withShapeP_1 = assertThrowsIn "1" "withShapeP"
                                     (withShapeP [-1] (\ _ -> ()))
       withShape_1 = assertThrowsIn "1" "withShape" (withShape [-1] ())
-      convertE_1 = assertEqual "1" (Left "convert: shape mismatch")
+      convertE_1 = assertEqual "1" (Left "convert: shape mismatch ([2],[3])")
                                    (convertE (D.fromList [2] [1,2 :: Int])
                                       :: Either String (Array '[3] Int))
       -- rnf forces no element outside the view.
@@ -337,6 +341,33 @@ test = testGroup "Shaped" $
                      SS.toList (convert x :: SS.Array '[2] Int))
         where x = index (fromList [1,2,undefined,undefined]
                            :: Array '[2,2] Int) 0
+      -- The conversions that no other test runs, there and back if there is a
+      -- way back, and convertE's Left if the shape differs.
+      convert_2 = do
+        let s = fromList [1 .. 6] :: Array '[2, 3] Int
+            ss = convert s :: SS.Array '[2, 3] Int
+            d = D.fromList [2, 3] [1 .. 6 :: Int]
+            r = R.fromList [2, 3] [1 .. 6 :: Int]
+            rs = RS.fromList [2, 3] [1 .. 6 :: Int]
+            ds = DS.fromList [2, 3] [1 .. 6 :: Int]
+        assertEqual "SU" s (convert (convert s :: SU.Array '[2, 3] Int))
+        assertEqual "SS" s (convert ss)
+        assertEqual "D" d (convert s)
+        assertEqual "R" r (convert s)
+        assertEqual "DS" ds (convert ss)
+        assertEqual "convertE D" (Right s) (convertE d)
+        assertEqual "convertE R" (Right s) (convertE r)
+        assertEqual "convertE RS" (Right ss) (convertE rs)
+        assertEqual "convertE DS" (Right ss) (convertE ds)
+        assertEqual "convertE R shape"
+          (Left "convert: shape mismatch ([2,3],[3,2])")
+          (convertE r :: Either String (Array '[3, 2] Int))
+        assertEqual "convertE RS shape"
+          (Left "convert: shape mismatch ([2,3],[3,2])")
+          (convertE rs :: Either String (SS.Array '[3, 2] Int))
+        assertEqual "convertE DS shape"
+          (Left "convert: shape mismatch ([2,3],[3,2])")
+          (convertE ds :: Either String (SS.Array '[3, 2] Int))
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList @'[2] [6,120]) (rerank @1 (reduce (*) 1) a1)
       reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18]) (rerank @1 (reduce (*) 1) a2)
@@ -430,6 +461,7 @@ test = testGroup "Shaped" $
         , testCase "rnf_1" rnf_1
         , testCase "rnf_2" rnf_2
         , testCase "convert_1" convert_1
+        , testCase "convert_2" convert_2
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
