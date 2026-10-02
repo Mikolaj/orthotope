@@ -56,7 +56,9 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import qualified Data.Array.DynamicG as G
-import Data.Array.Internal (ShapeL, Vector(..), genericUnsafeFillStrided)
+import Data.Array.Internal (ShapeL, Vector(..), genericMap,
+                            genericUnsafeFillStrided, genericZipWith,
+                            genericZipWith3, genericZipWith4, genericZipWith5)
 import qualified Data.Array.Internal.Dynamic as D
 
 type Unbox = V.Unbox
@@ -77,16 +79,27 @@ instance Vector V.Vector where
   vSingleton = V.singleton
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
+  -- The map and the zips write their result by a loop over the indices,
+  -- as in DynamicS, instead of vector's stream-fused loops.  On GHC HEAD
+  -- 10.1.20261120 (2026-12-20), zipWithA of Doubles at [400, 500] allocated 72
+  -- bytes an element with those, for want of the SpecConstr that -O1 leaves
+  -- off, and 8 with this loop.  zipWith5A, whose stream SpecConstr leaves
+  -- boxed (https://github.com/haskell/vector/issues/579), allocated 496, also
+  -- with -fspec-constr.  A bang on the read, as in DynamicS, would force an
+  -- undefined element of vector's DoNotUnboxLazy (the test lazyElems_1).  An
+  -- element is read before the result is written, which DoNotUnboxLazy stores
+  -- unevaluated.  Written as a function of the index, the result would hold the
+  -- vectors until it is forced (lazyElems_2).
   {-# INLINE vMap #-}
-  vMap = V.map
+  vMap = genericMap
   {-# INLINE vZipWith #-}
-  vZipWith = V.zipWith
+  vZipWith = genericZipWith
   {-# INLINE vZipWith3 #-}
-  vZipWith3 = V.zipWith3
+  vZipWith3 = genericZipWith3
   {-# INLINE vZipWith4 #-}
-  vZipWith4 = V.zipWith4
+  vZipWith4 = genericZipWith4
   {-# INLINE vZipWith5 #-}
-  vZipWith5 = V.zipWith5
+  vZipWith5 = genericZipWith5
   {-# INLINE vAppend #-}
   vAppend = (V.++)
   {-# INLINE vConcat #-}

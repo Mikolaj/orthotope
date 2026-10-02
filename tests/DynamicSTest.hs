@@ -56,7 +56,7 @@ import GHC.ForeignPtr (Finalizers, ForeignPtr(..), ForeignPtrContents(..))
 import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual, assertFailure)
+import Test.HUnit (Assertion, assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
 import Views (Elem, Owns(..), View, assertOrdAsG, assertThrowsIn,
               assertThrowsWith, failsWith, forAllView, heldAfterGC,
@@ -444,6 +444,26 @@ test = testGroup "DynamicS" $
       -- A strided view of elements of size 0.
       unit_1 = let u = fromList [2,3] (replicate 6 ()) :: Array ()
                in  assertEqual "1" 6 (V.length (toVector (transpose [1,0] u)))
+      -- mapA and the zips decode each element before their function is applied
+      -- to it.  So a byte that E does not decode, 5 here, fails in any of their
+      -- arrays, although the function uses no element.
+      decode_1 = do
+        assertThrowsIn "mapA" "E" (mapA (const E0) bad)
+        fails "zipWithA" 2 $ \ a ->
+          zipWithA (\ _ _ -> E0) (a 0) (a 1)
+        fails "zipWith3A" 3 $ \ a ->
+          zipWith3A (\ _ _ _ -> E0) (a 0) (a 1) (a 2)
+        fails "zipWith4A" 4 $ \ a ->
+          zipWith4A (\ _ _ _ _ -> E0) (a 0) (a 1) (a 2) (a 3)
+        fails "zipWith5A" 5 $ \ a ->
+          zipWith5A (\ _ _ _ _ _ -> E0) (a 0) (a 1) (a 2) (a 3) (a 4)
+        where
+          bad = bytesE [2] [0, 5]
+          fails :: String -> Int -> ((Int -> Array E) -> Array E) -> Assertion
+          fails name n zipOf = sequence_
+            [ assertThrowsIn (name ++ ", array " ++ show k) "E"
+                (zipOf (\ j -> if j == k then bad else bytesE [2] [0, 1]))
+            | k <- [0 .. n - 1] ]
       -- checkedT returns a T that meets the contract of the type, also one up
       -- to either end of its vector, or empty and past it, and fails on one
       -- that breaks a part of the contract.
@@ -664,6 +684,7 @@ test = testGroup "DynamicS" $
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
         , testCase "unit_1" unit_1
+        , testCase "decode_1" decode_1
         , testCase "checkedT_1" checkedT_1
         , testCase "wholeRuns_1" wholeRuns_1
         , testCase "bitcast_1" bitcast_1

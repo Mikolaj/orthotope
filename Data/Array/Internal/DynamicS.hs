@@ -51,6 +51,7 @@ import Control.DeepSeq hiding (force)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Vector.Storable as V
+import qualified Data.Vector.Storable.Mutable as MV
 import Foreign.Storable (sizeOf)
 import GHC.Exts (build)
 import GHC.Generics (Generic)
@@ -87,16 +88,52 @@ instance Vector V.Vector where
   vSingleton = V.singleton
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
+  -- The map and the zips write their result by a loop over the indices.  It
+  -- stands in for the SpecConstr that -O1 leaves off and works around the lazy
+  -- element read of https://github.com/haskell/vector/issues/570.  vector's
+  -- stream-fused zips allocate for every element: on GHC HEAD 10.1.20261120
+  -- (2026-12-20), zipWithA of Doubles at [400, 500] allocated 112 bytes an
+  -- element with them, 64 with -fspec-constr, and 8 with this loop.  They
+  -- fuse with a vector they read, but the array operations store each result
+  -- and never fused.  Each read is forced before the function is applied to
+  -- it.  With vector's thunk of the read, mapA of a function that GHC does not
+  -- know allocated 80 bytes an element instead of 40.  The loop is 'indexLoop'
+  -- instead of V.generate, with which mapA ran 14 more instructions a call at
+  -- [3, 3], 3 more than with vector's map, and 1 more an element at [400, 500].
   {-# INLINE vMap #-}
-  vMap = V.map
+  vMap f v = indexLoop (V.length v) (\ i -> let !x = V.unsafeIndex v i in f x)
   {-# INLINE vZipWith #-}
-  vZipWith = V.zipWith
+  vZipWith f a b =
+    indexLoop (V.length a `min` V.length b) $ \ i ->
+      let !x = V.unsafeIndex a i
+          !y = V.unsafeIndex b i
+      in  f x y
   {-# INLINE vZipWith3 #-}
-  vZipWith3 = V.zipWith3
+  vZipWith3 f a b c =
+    indexLoop (V.length a `min` V.length b `min` V.length c) $ \ i ->
+      let !x = V.unsafeIndex a i
+          !y = V.unsafeIndex b i
+          !z = V.unsafeIndex c i
+      in  f x y z
   {-# INLINE vZipWith4 #-}
-  vZipWith4 = V.zipWith4
+  vZipWith4 f a b c d =
+    indexLoop (V.length a `min` V.length b `min` V.length c
+               `min` V.length d) $ \ i ->
+      let !x = V.unsafeIndex a i
+          !y = V.unsafeIndex b i
+          !z = V.unsafeIndex c i
+          !u = V.unsafeIndex d i
+      in  f x y z u
   {-# INLINE vZipWith5 #-}
-  vZipWith5 = V.zipWith5
+  vZipWith5 f a b c d e =
+    indexLoop (V.length a `min` V.length b `min` V.length c
+               `min` V.length d `min` V.length e) $ \ i ->
+      let !x = V.unsafeIndex a i
+          !y = V.unsafeIndex b i
+          !z = V.unsafeIndex c i
+          !u = V.unsafeIndex d i
+          !w = V.unsafeIndex e i
+      in  f x y z u w
   {-# INLINE vAppend #-}
   vAppend = (V.++)
   {-# INLINE vConcat #-}
@@ -129,6 +166,15 @@ instance Vector V.Vector where
   vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = let x = V.unsafeIndex v i in x `seq` k x
+
+-- A vector of n elements, where element i is g i, written over the indices.
+{-# INLINE indexLoop #-}
+indexLoop :: Unbox a => Int -> (Int -> a) -> V.Vector a
+indexLoop !n g = V.create $ do
+  mv <- MV.unsafeNew n
+  let go !i | i >= n = return mv
+            | otherwise = MV.unsafeWrite mv i (g i) >> go (i + 1)
+  go 0
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
