@@ -229,10 +229,7 @@ unspecialisedRows =
       [ "/=", "/=.g", "==", "==.g", "==.rank3", "==.rank3.rev", "==.rank5"
       , "allA.opaque", "anyA.opaque", "compare", "compare.g", "compare.narrow"
       , "compare.rank5", "convert", "convert.rank5", "convertE", "fromList"
-      , "fromList.map", "indexIndex", "reduce", "reduce.opaque", "zipWith3A"
-      , "zipWith3A.opaque", "zipWith3A.rank5", "zipWith3A.singleR", "zipWith4A"
-      , "zipWith4A.opaque", "zipWith4A.rank5", "zipWith5A", "zipWith5A.opaque"
-      , "zipWith5A.rank5", "zipWithA.opaque" ] ]
+      , "fromList.map", "indexIndex", "reduce", "reduce.opaque" ] ]
 
 -- The control, pad at Unboxed called from Unspecialised, allocates more than
 -- 32 bytes an element over the boxed call: the bound tells an unspecialised

@@ -36,6 +36,7 @@
 - Other changes of behaviour:
   - iota converts each index to the element type, where it counted in that type; so a Word8 iota past 255 has as many elements as its shape, the values wrapped, and a Float iota past 2^24 has the nearest value to each index; it also stores each element evaluated
   - mapA applies its function only to the elements of the array, where it mapped the whole vector whenever the vector was no longer than the array; so it is faster in some cases and slower in others
+  - mapA and the zips of Storable arrays hand on each element read and forced to weak head normal form rather than a thunk holding the vector, so on a type whose peek can fail they can fail where they did not
   - rnf of an array of the boxed modules Dynamic, Ranked and Shaped forces only the elements of the view
   - convert converts only the elements of the view
   - permute, of Data.Array.Internal, is strict in the spine of its result and in every element it selects, where it was map (xs !!)

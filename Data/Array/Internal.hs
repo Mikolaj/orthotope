@@ -22,6 +22,7 @@
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE QuantifiedConstraints #-}
+{-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -717,6 +718,61 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
 -- that the loop over it mentions what 'run' takes apart
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
 data Nest = Fused !Axis | Level !Axis !Int !Nest
+
+-- A vector of n elements, the ith what the action at i returns, written as the
+-- action returns it: unevaluated where the vector stores an element so, as
+-- vector's DoNotUnboxLazy does.
+{-# INLINE genericZipLoop #-}
+genericZipLoop :: VG.Vector w a => Int -> (forall s. Int -> ST s a) -> w a
+genericZipLoop !n g = VG.create $ do
+  mv <- VGM.unsafeNew n
+  let go !i | i >= n = return mv
+            | otherwise = do
+                x <- g i
+                VGM.unsafeWrite mv i x
+                go (i + 1)
+  go 0
+
+-- The map and the zips of the Unboxed instance: each element read as stored,
+-- by unsafeIndexM, and each result written unevaluated, by 'genericZipLoop';
+-- the instance says why.
+{-# INLINE genericMap #-}
+genericMap :: (VG.Vector w a, VG.Vector w b) => (a -> b) -> w a -> w b
+genericMap f v = genericZipLoop (VG.length v) $ \ i -> f <$> VG.unsafeIndexM v i
+
+{-# INLINE genericZipWith #-}
+genericZipWith :: (VG.Vector w a, VG.Vector w b, VG.Vector w c)
+               => (a -> b -> c) -> w a -> w b -> w c
+genericZipWith f a b = genericZipLoop (VG.length a `min` VG.length b) $ \ i ->
+  f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i
+
+{-# INLINE genericZipWith3 #-}
+genericZipWith3 :: (VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d)
+                => (a -> b -> c -> d) -> w a -> w b -> w c -> w d
+genericZipWith3 f a b c =
+  genericZipLoop (VG.length a `min` VG.length b `min` VG.length c) $ \ i ->
+    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
+
+{-# INLINE genericZipWith4 #-}
+genericZipWith4 :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d
+                   , VG.Vector w e )
+                => (a -> b -> c -> d -> e) -> w a -> w b -> w c -> w d -> w e
+genericZipWith4 f a b c d =
+  genericZipLoop (VG.length a `min` VG.length b `min` VG.length c
+                  `min` VG.length d) $ \ i ->
+    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
+      <*> VG.unsafeIndexM d i
+
+{-# INLINE genericZipWith5 #-}
+genericZipWith5 :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d
+                   , VG.Vector w e, VG.Vector w f )
+                => (a -> b -> c -> d -> e -> f)
+                -> w a -> w b -> w c -> w d -> w e -> w f
+genericZipWith5 f a b c d e =
+  genericZipLoop (VG.length a `min` VG.length b `min` VG.length c
+                  `min` VG.length d `min` VG.length e) $ \ i ->
+    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
+      <*> VG.unsafeIndexM d i <*> VG.unsafeIndexM e i
 
 -- | The route a non-empty view takes once canonicalized: what its consumer does
 -- with it, which is what 'toVectorListT', 'toVectorT' and 'toListT' and, on the
