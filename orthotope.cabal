@@ -73,8 +73,10 @@ library
 
   default-language:    Haskell2010
 
--- The calls that a benchmark is to time and the tests run, in a library
--- that both are to depend on, so that they compile them once.
+-- The benchmark's rows, which the tests check as well: compiled once for
+-- both, at the benchmark's flags.  They have a directory of their own: GHC
+-- compiles a module it finds in the benchmark's hs-source-dirs rather than
+-- take the library's.
 library bench-rows
   hs-source-dirs:      bench/rows
   exposed-modules:     Call
@@ -130,3 +132,18 @@ test-suite tests
     test-framework             >= 0.8.2 && < 0.9,
     test-framework-hunit       >= 0.3.0 && < 0.4,
     test-framework-quickcheck2 >= 0.3.0 && < 0.4
+
+benchmark specialisation
+  type:                exitcode-stdio-1.0
+  hs-source-dirs:      bench
+  main-is:             Specialisation.hs
+  other-modules:       Harness
+  -- -with-rtsopts=-A32m times the library at a client's allocation area;
+  -- -rtsopts lets a run take further RTS options, such as -s.
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+                       -rtsopts "-with-rtsopts=-A32m"
+  build-depends:       base, bench-rows, deepseq
+  default-language:    Haskell2010
