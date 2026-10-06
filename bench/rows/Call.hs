@@ -12,17 +12,23 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- An operation applied to its input, and the views that the calls share, for
--- the specialisation benchmark and its tests.
+-- An operation applied to its input, the views that the calls share, and the
+-- count of the bytes that a call allocates, for the specialisation benchmark
+-- and its tests.
 {-# LANGUAGE ExistentialQuantification #-}
 module Call ( Call (..), call, callOnce, Opaque (..), Form (..), View (..)
             , views, viewName, n, elemsFrom, whole
-            , Size (..), sizeLarge, sizeSmall, sizeEmpty ) where
+            , Size (..), sizeLarge, sizeSmall, sizeEmpty
+            , allocatedSecond ) where
 
 import Control.DeepSeq (NFData (..))
+import Control.Exception (evaluate)
 import Data.Typeable (Typeable)
 import Data.Char (toLower)
+import Data.Int (Int64)
+import GHC.Conc (getAllocationCounter, setAllocationCounter)
 import GHC.Exts (inline)
+import System.Mem (performMajorGC)
 
 import Summed (Summed (..))
 
@@ -127,3 +133,23 @@ sizeSmall = Size { cols = 3, irow = 1, ielem = [1, 1], sliceRows = 1
                  , perPair = 2, runW = 2, runB = 2, runZ = 2
                  , twn = 172, tw4 = 5, tw5 = 33, tw6 = 34 }
 sizeEmpty = sizeSmall
+
+-- The bytes the thread allocates evaluating @f x@ to WHNF.
+{-# NOINLINE allocated #-}
+allocated :: (a -> b) -> a -> IO Int64
+allocated f x = do
+  setAllocationCounter maxBound
+  _ <- evaluate (f x)
+  c <- getAllocationCounter
+  return (maxBound - c)
+
+-- | The bytes that the second of two calls allocates, which is the figure of
+-- the specialisation benchmark.  The first call evaluates the part of the input
+-- that the calls use.  A major collection follows it, so that the second call
+-- follows none of the indirections that evaluating the input left.
+{-# NOINLINE allocatedSecond #-}
+allocatedSecond :: (a -> b) -> a -> IO Int64
+allocatedSecond f x = do
+  _ <- allocated f x
+  performMajorGC
+  allocated f x
