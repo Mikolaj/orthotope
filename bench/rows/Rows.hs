@@ -23,6 +23,7 @@ import Data.Maybe (isJust)
 import Call (Call (..), Form (..), View (..), n, viewName, views)
 import qualified OpsDynamic as D
 import qualified OpsRanked as R
+import qualified OpsShaped as S
 
 -- | The name of each row: the family, the operation, the size and the view.
 -- The count that its figures are per: the elements of the view at the large
@@ -56,7 +57,10 @@ rows =
                   , ("empty", 1, [D.opsBEmpty, D.opsSEmpty, D.opsUEmpty]) ])
     , ("Ranked", [ ("large", n, [R.opsBLarge, R.opsSLarge, R.opsULarge])
                  , ("small", 1, [R.opsBSmall, R.opsSSmall, R.opsUSmall])
-                 , ("empty", 1, [R.opsBEmpty, R.opsSEmpty, R.opsUEmpty]) ]) ]
+                 , ("empty", 1, [R.opsBEmpty, R.opsSEmpty, R.opsUEmpty]) ])
+    , ("Shaped", [ ("large", n, [S.opsBLarge, S.opsSLarge, S.opsULarge])
+                 , ("small", 1, [S.opsBSmall, S.opsSSmall, S.opsUSmall])
+                 , ("empty", 1, [S.opsBEmpty, S.opsSEmpty, S.opsUEmpty]) ]) ]
 
 -- | The vector kinds, in the order of a row's cells.
 kinds :: [String]
