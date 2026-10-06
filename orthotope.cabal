@@ -11,12 +11,15 @@ description:         Multidimensional arrays inspired by APL.
                      The library contains a wide variety of structural
                      operations on arrays, but not actual algorithms.
 build-type:          Simple
-cabal-version:       >=1.10
+cabal-version:       2.0
 
 extra-source-files:
-      CHANGELOG.md
       LICENSE
       README.md
+      bench/rows/*.inc
+
+extra-doc-files:
+      CHANGELOG.md
 
 tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7 || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.1
 
@@ -70,6 +73,22 @@ library
 
   default-language:    Haskell2010
 
+-- The calls that a benchmark is to time and the tests run, in a library
+-- that both are to depend on, so that they compile them once.
+library bench-rows
+  hs-source-dirs:      bench/rows
+  exposed-modules:     Call
+                     , OpsDynamic
+                     , Rows
+                     , Summed
+  include-dirs:        bench/rows
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+  build-depends:       base, deepseq, orthotope, vector
+  default-language:    Haskell2010
+
 test-suite tests
   type: exitcode-stdio-1.0
   ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial -Widentities -Wmissing-export-lists -Wpartial-fields -Wunused-packages -Wredundant-bang-patterns -Wredundant-strictness-flags
@@ -78,7 +97,8 @@ test-suite tests
 
   default-language:    Haskell2010
 
-  other-modules:       DynamicGTest
+  other-modules:       BenchRowsTest
+                     , DynamicGTest
                      , DynamicTest
                      , DynamicUTest
                      , DynamicSTest
@@ -98,6 +118,7 @@ test-suite tests
 
   build-depends:
     base,
+    bench-rows,
     deepseq,
     orthotope,
     primitive,
