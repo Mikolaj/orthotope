@@ -79,6 +79,7 @@ library bench-rows
   hs-source-dirs:      bench/rows
   exposed-modules:     Call
                      , OpsDynamic
+                     , OpsRanked
                      , Rows
                      , Summed
   include-dirs:        bench/rows
