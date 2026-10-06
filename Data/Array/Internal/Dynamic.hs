@@ -14,6 +14,7 @@
 
 {-# OPTIONS_GHC -Wno-orphans #-}
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE ExplicitForAll #-}
@@ -24,6 +25,20 @@
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE UndecidableInstances #-}
+-- The structural operations here have no constraint on the element that a
+-- client could specialise them on.  The copies that this module makes of the
+-- INLINABLE functions it calls, for the vector type only, are therefore their
+-- specialisations.  Only -fpolymorphic-specialisation makes them, and it is off
+-- by default before GHC 10.0.
+--
+-- GHC turned polymorphic specialisation off by default, and
+-- added the flag, after wrong results at run time, such as
+-- https://gitlab.haskell.org/ghc/ghc/-/work_items/23469.  The change made to
+-- end those is in GHC since 9.14.1, so on older GHCs the speed comes at the
+-- risk of such a result.
+#if MIN_VERSION_GLASGOW_HASKELL(9,6,3,0)
+{-# OPTIONS_GHC -fpolymorphic-specialisation #-}
+#endif
 module Data.Array.Internal.Dynamic(
   Array(..), Vector, ShapeL,
   size, shapeL, rank,
