@@ -80,6 +80,7 @@ library bench-rows
   exposed-modules:     Call
                      , OpsDynamic
                      , OpsRanked
+                     , OpsShaped
                      , Rows
                      , Summed
   include-dirs:        bench/rows
