@@ -127,6 +127,12 @@ prettyShowL l = render . pPrintPrec l 0
 -- dimension starts you calculate vector index @offset + i*strides[0]@.
 -- To find where item /i,j/ of the two outermost dimensions is you
 -- calculate vector index @offset + i*strides[0] + j*strides[1]@, etc.
+--
+-- The functions here have contracts, as the Errors section of the README says.
+-- A caller that keeps every contract can still pass an argument for which there
+-- is no result.  The operation that takes such an argument checks it before any
+-- contract check and before any call that relies on it, and the error names
+-- that operation.
 type role T representational nominal
 data T v a = T
     { strides :: ![Int]   -- length is tensor rank

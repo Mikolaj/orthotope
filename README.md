@@ -65,6 +65,25 @@ treat the elements in a uniform way.  For more algorithmic operations,
 e.g., matrix multiplication, we suggest using a different library,
 like `hmatrix`.
 
+### Errors
+
+An operation of the array modules either returns its result or fails with an
+error. The error names an operation whose documented check failed: the operation
+itself, as in `reshape: size mismatch ([2,3],[5])`, even if a helper makes the
+check, or an operation it called, but never a helper that is not exported. Such
+a failure breaks no contract: the error is the operation's result, and its
+documentation says when it occurs, with "Fails if" or with "must".
+
+Some failures can occur throughout and are not documented at each operation: in
+the `Ranked` modules, a rank other than the one the types give.
+
+The `Shaped` modules check most arguments in their types instead.
+
+The functions of `Data.Array.Internal` have contracts, which the operations
+establish before calling them. A call that breaks one is a bug, in orthotope or
+in code that calls that module directly. If it is caught, the error names the
+function whose contract it is and says `violated contract`.
+
 ### Examples using `Dynamic`
 
 Some preliminaries:
