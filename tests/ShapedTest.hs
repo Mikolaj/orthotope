@@ -14,6 +14,13 @@
 
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
+-- DynamicTest has the edge cases of the code that the families share.
+-- DynamicGTest's properties check, at every backend, the invalid operations
+-- that genBadOp draws and update's out-of-bounds index.  Shaped lacks the
+-- other families' tests of bad shapes and arguments that its types reject, and
+-- maximumA_empty, because maximumA and minimumA need a size of at least 1.  Its
+-- types accept a stride of 0 but refuse every read of the result, so it has no
+-- stride_3.
 module ShapedTest(test) where
 
 import Control.DeepSeq (rnf)
@@ -303,6 +310,52 @@ test = testGroup "Shaped" $
       append_2 = assertWhnfThrowsIn "2" "Shape"
                    (append (constant 0 :: Array '[9223372036854775807] Int)
                            (constant 0 :: Array '[9223372036854775807] Int))
+      concatOuter_1 = assertEqual "1" (fromList [1,2,3,4,5,6,1,2,3,4,5,6,
+                                                 1,2,3,4,5,6])
+                                      (concatOuter [a1, a1, a1]
+                                         :: Array [6,3] Int)
+      concatOuter_6 = assertEqual "6" (fromList [])
+                                      (concatOuter ([] :: [Array [2,3] Int])
+                                         :: Array [0,3] Int)
+      concatOuter_7 = assertThrowsIn "7" "concatOuter"
+                                     (concatOuter [a1, a1] :: Array [5,3] Int)
+      -- The count of arrays the extents need: too many, too few,
+      -- and an infinite list, counted no further than one past the count;
+      -- an extent the arrays' does not divide, counted no further than one past
+      -- what fits; of arrays of extent 0, any number.
+      concatOuter_8 = assertThrowsWith "8"
+                        "concatOuter: outer extent mismatch ([2,2,2],4)"
+                        (concatOuter [a1, a1, a1] :: Array [4,3] Int)
+      concatOuter_9 = assertThrowsWith "9"
+                        "concatOuter: outer extent mismatch ([2],4)"
+                        (concatOuter [a1] :: Array [4,3] Int)
+      concatOuter_10 = assertThrowsWith "10"
+                        "concatOuter: outer extent mismatch ([2,2,2,...],4)"
+                        (concatOuter (repeat a1) :: Array [4,3] Int)
+      concatOuter_11 = assertThrowsWith "11"
+                        "concatOuter: outer extent mismatch ([2,2,2,...],5)"
+                        (concatOuter (repeat a1) :: Array [5,3] Int)
+      concatOuter_12 = assertEqual "12" []
+                        (toList (concatOuter
+                                   (repeat (constant 0 :: Array [0,3] Int))
+                                   :: Array [0,3] Int))
+      -- Arrays of extent 0, here none, make only the outer extent 0.
+      concatOuter_13 = assertThrowsWith "13"
+                        "concatOuter: outer extent mismatch ([],2)"
+                        (concatOuter ([] :: [Array [0,3] Int])
+                           :: Array [2,3] Int)
+      -- Too few arrays for maxBound of them, all shown.
+      concatOuter_14 = assertThrowsWith "14"
+                        ("concatOuter: outer extent mismatch "
+                         ++ "([1,1],9223372036854775807)")
+                        (concatOuter [one, one]
+                           :: Array '[9223372036854775807] Int)
+        where one = fromList [1] :: Array '[1] Int
+      -- As ravel_4.
+      concatOuter_15 = assertWhnfThrowsIn "15" "Shape"
+                         (concatOuter [a, a]
+                            :: Array [2, 4611686018427387904] Int)
+        where a = constant 0 :: Array [1, 4611686018427387904] Int
       ravel_1 = assertEqual "1" (fromList @[3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                 (ravel $ fromList @'[3] [a1,a1,a1])
       -- As append_2, of a size past maxBound with its extents within it.
@@ -343,21 +396,27 @@ test = testGroup "Shaped" $
       window_6 = assertWhnfThrowsIn "6" "Shape"
                    (window @'[0]
                       (constant 0 :: Array '[9223372036854775807] Int))
-      -- Those cases of DynamicTest's sharing_1 whose operations Shaped has,
-      -- except the shapes, which are in the types here.
+      -- The cases of DynamicTest's sharing_1 except the shapes, which are in
+      -- the types here.
       sharing_1 = do
-        assertEqual "shares" (replicate 7 True)
+        assertEqual "shares" (replicate 11 True)
           [ shares (pad @'[ '(0,0), '(0,0) ] 0 a1)
           , shares (append a1 a03), shares (append a03 a1)
+          , shares (concatOuter [a1] :: Array [2,3] Int)
+          , shares (update a1 [])
           , shares (ravel (fromList @'[1] [a1]))
           , shares (rerank @1 id a123), shares (rerank2 @1 const a123 a123)
+          , shares (rotate @0 @1 a1)
+          , shares (index (index (rotate @0 @2 a323) 0) 0)
           , not (shares (force a1)) ]
-        assertEqual "elements" (replicate 4 (toList a1))
+        assertEqual "elements" (replicate 6 (toList a1))
           [ toList (ravel (fromList @'[1] [a1])), toList (rerank @1 id a123)
+          , toList (rotate @0 @1 a1), toList (rotate @1 @1 a1)
           , toList (pad @'[ '(0,0) ] 0 a1), toList (force a1) ]
         where shares b = sameStorage (toVector b) (toVector a1)
               a03 = fromList [] :: Array [0,3] Int
               a123 = reshape a1 :: Array [1,2,3] Int
+              a323 = stretchOuter @3 a123
       stride_1 = assertEqual "1" (fromList @[2,2,2] [1,3,
                                                     9,11,
 
@@ -368,10 +427,35 @@ test = testGroup "Shaped" $
       stride_7 = assertWhnfThrowsIn "7" "Shape"
                                     (stride @'[18446744073709551616]
                                        (fromList [1,2,3] :: Array '[3] Int))
+      rotate_1 = assertEqual "1" (fromList @[2,4,3,2]
+                                           [1, 2, 3, 4, 5, 6,
+                                            5, 6, 1, 2, 3, 4,
+                                            3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            7, 8, 9, 10, 11, 12,
+                                            11, 12, 7, 8, 9, 10,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12])
+                                 (rotate @1 @4
+                                    (fromList [1 .. 12] :: Array [2,3,2] Int))
+      -- A result shape within maxBound, while the copies of the row pass it.
+      rotate_2 = assertThrowsIn "2" "rotate"
+                                (rotate @0 @4611686018427387905
+                                        (fromList [7] :: Array '[1] Int))
+      -- A result shape whose inner part has more elements than an Int counts,
+      -- and a count past maxBound.
+      rotate_10 = assertWhnfThrowsIn "10" "Shape"
+                                    (rotate @1 @4611686018427387904
+                                            (constant 0 :: Array '[0,2] Int))
+      rotate_11 = assertWhnfThrowsIn "11" "Shape"
+                                    (rotate @0 @18446744073709551617
+                                            (fromList [7] :: Array '[1] Int))
       -- As DynamicTest's callStack_1.
       callStack_1 = mapM_ (uncurry (assertCalledFrom "ShapedTest"))
         [ ("fromList", rnf (fromList [1] :: Array '[2] Int))
-        , ("index", rnf (index a1 2)) ]
+        , ("concatOuter", rnf (concatOuter [a1] :: Array [3,3] Int))
+        , ("index", rnf (index a1 2))
+        , ("update", rnf (update a1 [([2,0], 1)])) ]
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       box x = scalar (Just x)
@@ -531,6 +615,7 @@ test = testGroup "Shaped" $
                      , allSameA (slice @'[ '(0,1)]
                                    (fromList [nan, 1] :: Array '[2] Double)) ]
         where nan = 0 / 0 :: Double
+      update_1 = assertThrowsIn "1" "update" (update a1 [([2, 0], 0)])
 
       tests =
         [ testCase "show_1" show_1
@@ -602,6 +687,17 @@ test = testGroup "Shaped" $
         , testCase "transpose_10" transpose_10
         , testCase "append_1" append_1
         , testCase "append_2" append_2
+        , testCase "concatOuter_1" concatOuter_1
+        , testCase "concatOuter_6" concatOuter_6
+        , testCase "concatOuter_7" concatOuter_7
+        , testCase "concatOuter_8" concatOuter_8
+        , testCase "concatOuter_9" concatOuter_9
+        , testCase "concatOuter_10" concatOuter_10
+        , testCase "concatOuter_11" concatOuter_11
+        , testCase "concatOuter_12" concatOuter_12
+        , testCase "concatOuter_13" concatOuter_13
+        , testCase "concatOuter_14" concatOuter_14
+        , testCase "concatOuter_15" concatOuter_15
         , testCase "ravel_1" ravel_1
         , testCase "ravel_4" ravel_4
         , testCase "unravel_1" unravel_1
@@ -610,6 +706,10 @@ test = testGroup "Shaped" $
         , testCase "sharing_1" sharing_1
         , testCase "stride_1" stride_1
         , testCase "stride_7" stride_7
+        , testCase "rotate_1" rotate_1
+        , testCase "rotate_2" rotate_2
+        , testCase "rotate_10" rotate_10
+        , testCase "rotate_11" rotate_11
         , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "rerank_1" rerank_1
@@ -644,5 +744,6 @@ test = testGroup "Shaped" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
+        , testCase "update_1" update_1
         ]
   in  tests

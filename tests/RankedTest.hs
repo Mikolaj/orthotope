@@ -416,13 +416,13 @@ test = testGroup "Ranked" $
           (window [0, 1] (constant [maxBound] 0 :: Array 1 Int) :: Array 3 Int)
         msg "window: bad shape [9223372036854775808,0]"
           (window [0] (constant [maxBound] 0 :: Array 1 Int) :: Array 2 Int)
-      -- The cases of DynamicTest's sharing_1 except those of update, which
-      -- Ranked does not have.
+      -- The cases of DynamicTest's sharing_1.
       sharing_1 = do
-        assertEqual "shares" (replicate 10 True)
+        assertEqual "shares" (replicate 11 True)
           [ shares (pad [(0,0),(0,0)] 0 a1)
           , shares (append a1 (fromList [0,3] []))
           , shares (append (fromList [0,3] []) a1), shares (concatOuter [a1])
+          , shares (update a1 [])
           , shares (ravel (fromList [1] [a1]))
           , shares (rerank @1 id a123), shares (rerank2 @1 const a123 a123)
           , shares (rotate @0 @2 1 a1)
