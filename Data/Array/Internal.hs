@@ -130,7 +130,19 @@ instance Vector [] where
   -- not keep the original list alive.
   vForce = id
   vEmpty = []
-  vSlice o n = take n . drop o
+  -- Fails on a slice out of range, as the vector instances do.  If the list
+  -- ends inside the slice, this fails only when the end of the result is
+  -- forced.
+  vSlice o n xs
+    | o < 0 || n < 0 = bad
+    | otherwise = let ys = dropN o xs in ys `seq` takeN n ys
+    where bad = error $ "vSlice: violated contract: invalid slice " ++ show (o, n, length xs)
+          dropN 0 ys = ys
+          dropN k (_ : ys) = dropN (k - 1) ys
+          dropN _ [] = bad
+          takeN 0 _ = []
+          takeN k (y : ys) = y : takeN (k - 1) ys
+          takeN _ [] = bad
   vSum = sum
   vProduct = product
   vMaximum = maximum
