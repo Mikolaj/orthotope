@@ -18,12 +18,13 @@ module RankedTest(test) where
 
 import Data.Array.Convert (convertE)
 import qualified Data.Array.Dynamic as D
+import Control.DeepSeq (rnf)
 import Data.Array.Ranked
 import qualified Data.Vector as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (assertThrowsIn)
+import Views (assertCalledFrom, assertThrowsIn)
 
 test :: Test
 test = testGroup "Ranked" $
@@ -239,6 +240,13 @@ test = testGroup "Ranked" $
       rotate_3 = assertThrowsIn "3" "rotate"
                                 (rotate @0 @1 (-2)
                                         (fromList [3] [1,2,3] :: Array 1 Int))
+      -- As DynamicTest's callStack_1.
+      callStack_1 = mapM_ (uncurry (assertCalledFrom "RankedTest"))
+        [ ("fromList", rnf (fromList [2] [1] :: Array 1 Int))
+        , ("reshape", rnf (reshape [4] a1 :: Array 1 Int))
+        , ("index", rnf (index a1 2))
+        , ("rerank", rnf (rerank @1 (id :: Array 1 Int -> Array 1 Int)
+                                    (fromList [0,2] []))) ]
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -350,6 +358,7 @@ test = testGroup "Ranked" $
         , testCase "stride_2" stride_2
         , testCase "rotate_1" rotate_1
         , testCase "rotate_3" rotate_3
+        , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3

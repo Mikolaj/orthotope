@@ -19,12 +19,13 @@ module ShapedTest(test) where
 import Data.Array.Convert (convertE)
 import qualified Data.Array.Dynamic as D
 import Data.Array.Shape (withShape, withShapeP)
+import Control.DeepSeq (rnf)
 import Data.Array.Shaped
 import qualified Data.Vector as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (assertThrowsIn)
+import Views (assertCalledFrom, assertThrowsIn)
 
 test :: Test
 test = testGroup "Shaped" $
@@ -205,6 +206,10 @@ test = testGroup "Shaped" $
                                                     13,15,
                                                     21,23])
                                  (stride @[1,2,2] a5)
+      -- As DynamicTest's callStack_1.
+      callStack_1 = mapM_ (uncurry (assertCalledFrom "ShapedTest"))
+        [ ("fromList", rnf (fromList [1] :: Array '[2] Int))
+        , ("index", rnf (index a1 2)) ]
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       box = scalar . Just
@@ -289,6 +294,7 @@ test = testGroup "Shaped" $
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
         , testCase "stride_1" stride_1
+        , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "rerank_1" rerank_1
         , testCase "rerank_2" rerank_2

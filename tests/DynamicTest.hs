@@ -14,12 +14,13 @@
 
 module DynamicTest(test) where
 
+import Control.DeepSeq (rnf)
 import Data.Array.Dynamic
 import qualified Data.Vector as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (assertThrowsIn)
+import Views (assertCalledFrom, assertThrowsIn)
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -234,6 +235,14 @@ test = testGroup "Dynamic" $
                                 (rotate 0 (-2) $ fromList [3] [1,2,3::Int])
       rotate_9 = assertThrowsIn "9" "rotate"
                                 (rotate (-1) 2 $ fromList [3] [1,2,3::Int])
+      -- The call stack of an error ends at the call of the operation here,
+      -- whether a check of the generic module fails or a function that it
+      -- calls.
+      callStack_1 = mapM_ (uncurry (assertCalledFrom "DynamicTest"))
+        [ ("fromList", rnf (fromList [2] [1 :: Int]))
+        , ("reshape", rnf (reshape [4] a1))
+        , ("index", rnf (index a1 2))
+        , ("rerank", rnf (rerank 1 id (fromList [0,2] [] :: Array Int))) ]
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -361,6 +370,7 @@ test = testGroup "Dynamic" $
         , testCase "rotate_1" rotate_1
         , testCase "rotate_3" rotate_3
         , testCase "rotate_9" rotate_9
+        , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
