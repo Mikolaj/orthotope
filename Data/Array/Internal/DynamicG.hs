@@ -13,6 +13,7 @@
 -- limitations under the License.
 
 {-# OPTIONS_GHC -Wno-incomplete-uni-patterns #-}
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE FlexibleInstances #-}
@@ -371,13 +372,12 @@ rotate d k a = error $ "rotate: dimension out of range or negative count "
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array v a -> Array v a
-slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
-  where (o, rsh) = slc asl ash ats
-        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || k > s || k+n > s = error $ "slice: out of bounds: slice=" ++ show (k, n) ++ " size=" ++ show s
-                                     | otherwise = (i + k*t, n:ns) where (i, ns) = slc sl sh ts
-        slc (_:_) [] _ = error "slice: slice list too long"
-        slc [] sh _ = (ao, sh)
-        slc _ _ _ = error "impossible"
+slice asl (A ash (T ats ao v)) = A (slc asl ash) (T ats (ao + i) v)
+  where i = sum $ zipWith (\ (k, _) t -> k * t) asl ats
+        slc ((k,n):sl) (s:sh) | k < 0 || k > s || k+n > s = error $ "slice: out of bounds: slice=" ++ show (k, n) ++ " size=" ++ show s
+                              | otherwise = let !ns = slc sl sh in n : ns
+        slc (_:_) [] = error "slice: slice list too long"
+        slc [] sh = sh
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
