@@ -279,6 +279,8 @@ zipWith5A f a b c d e = A $ G.zipWith5A f (unA a) (unA b) (unA c) (unA d) (unA e
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
+-- With no padding, the result is the array itself and shares its vector;
+-- 'force' copies it out.
 pad :: (HasCallStack, Unbox a) => [(Int, Int)] -> a -> Array a -> Array a
 pad ps v = A . G.pad ps v . unA
 
@@ -294,6 +296,8 @@ transpose is = A . G.transpose is . unA
 -- All dimensions, except the outermost, must be the same.
 -- Fails if either array has rank 0.
 -- O(n) time.
+-- If the outer extent of one array is 0, the result is the other one and shares
+-- its vector; 'force' copies it out.
 append :: (HasCallStack, Unbox a) => Array a -> Array a -> Array a
 append x y = A $ G.append (unA x) (unA y)
 
@@ -301,6 +305,8 @@ append x y = A $ G.append (unA x) (unA y)
 -- Fails if the list is empty, an array has rank 0 or any but the outer
 -- dimensions differ.
 -- O(n) time.
+-- With one array, the result is that array and shares its vector; 'force'
+-- copies it out.
 concatOuter :: (HasCallStack, Unbox a) => [Array a] -> Array a
 concatOuter = A . G.concatOuter . coerce
 
@@ -309,6 +315,8 @@ concatOuter = A . G.concatOuter . coerce
 -- and there must be at least one.
 -- Fails if the outer array does not have rank 1.
 -- O(n) time.
+-- With one array, the result is a view of it and shares its vector; 'force'
+-- copies it out.
 ravel :: (HasCallStack, Unbox a) => D.Array (Array a) -> Array a
 ravel = A . G.ravel . G.mapA unA . D.unA
 
@@ -352,6 +360,8 @@ slice ss = A . G.slice ss . unA
 -- The /n/ must be from 0 to the rank of the array, none of those /n/ dimensions
 -- may be empty, and the function's results must have the same shape.
 -- O(n) time.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 rerank :: forall a b . (HasCallStack, Unbox b)
        => Int -> (Array a -> Array b) -> Array a -> Array b
 rerank n f = A . G.rerank n (unA . f . A) . unA
@@ -362,6 +372,8 @@ rerank n f = A . G.rerank n (unA . f . A) . unA
 -- dimensions may be empty, and the function's results must have the same shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 rerank2 :: forall a b c . (HasCallStack, Unbox c) =>
            Int -> (Array a -> Array b -> Array c) -> Array a -> Array b -> Array c
 rerank2 n f ta tb = A $ G.rerank2 n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
@@ -437,7 +449,9 @@ broadcast :: (HasCallStack, Unbox a) =>
 broadcast ds sh = A. G.broadcast ds sh . unA
 
 -- | Update the array at the specified indicies to the associated value.
--- Fails if an index is out of bounds or does not have the array's rank.
+-- Fails if an index is out of bounds or does not have the array's rank.  With
+-- no updates, the result is the array itself and shares its vector; 'force'
+-- copies it out.
 {-# INLINE update #-}
 update :: (HasCallStack, Unbox a) =>
           Array a -> [([Int], a)] -> Array a

@@ -158,6 +158,8 @@ test = testGroup "Ranked" $
       pad_4 = assertThrowsIn "4" "pad"
                              (pad [(0,0),(1,1)] 0
                                   (fromList [0] [] :: Array 1 Int))
+      -- A padding of zeros longer than the rank fails like any other.
+      pad_9 = assertThrowsIn "9" "pad" (pad [(0,0),(0,0),(0,0)] 0 a1)
       a5 :: Array 3 Int
       a5 = fromList [2,3,4] [1..24]
       transpose_1 = assertEqual "1" (fromList [2,3,4] [1,2,3,4,
@@ -284,6 +286,28 @@ test = testGroup "Ranked" $
                                  (window [3,3] a6 :: Array 4 Int)
       window_2 = assertThrowsIn "2" "window" (window [3,6] a6 :: Array 4 Int)
       window_3 = assertThrowsIn "3" "window" (window [3,3,3] a6 :: Array 5 Int)
+      -- The cases of DynamicTest's sharing_1 except those of update, which
+      -- Ranked does not have.
+      sharing_1 = do
+        assertEqual "shares" (replicate 10 True)
+          [ shares (pad [(0,0),(0,0)] 0 a1)
+          , shares (append a1 (fromList [0,3] []))
+          , shares (append (fromList [0,3] []) a1), shares (concatOuter [a1])
+          , shares (ravel (fromList [1] [a1]))
+          , shares (rerank @1 id a123), shares (rerank2 @1 const a123 a123)
+          , shares (rotate @0 @2 1 a1)
+          , shares (index (index (rotate @0 @3 2 a323) 0) 0)
+          , not (shares (force a1)) ]
+        assertEqual "elements" (replicate 6 (toList a1))
+          [ toList (ravel (fromList [1] [a1])), toList (rerank @1 id a123)
+          , toList (rotate @0 @2 1 a1), toList (rotate @1 @1 1 a1)
+          , toList (pad [(0,0)] 0 a1), toList (force a1) ]
+        assertEqual "shapes" [[1,2,3], [1,2,3], [2,1,3]]
+          [ shapeL (ravel (fromList [1] [a1])), shapeL (rotate @0 @2 1 a1)
+          , shapeL (rotate @1 @1 1 a1) ]
+        where shares b = sameStorage (toVector b) (toVector a1)
+              a123 = reshape [1,2,3] a1 :: Array 3 Int
+              a323 = stretchOuter 3 a123
       stride_1 = assertEqual "1" (fromList [2,2,2] [1,3,
                                                     9,11,
 
@@ -484,6 +508,7 @@ test = testGroup "Ranked" $
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
         , testCase "pad_4" pad_4
+        , testCase "pad_9" pad_9
         , testCase "transpose_1" transpose_1
         , testCase "transpose_2" transpose_2
         , testCase "transpose_3" transpose_3
@@ -503,6 +528,7 @@ test = testGroup "Ranked" $
         , testCase "window_1" window_1
         , testCase "window_2" window_2
         , testCase "window_3" window_3
+        , testCase "sharing_1" sharing_1
         , testCase "stride_1" stride_1
         , testCase "stride_2" stride_2
         , testCase "stride_3" stride_3

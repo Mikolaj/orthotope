@@ -245,6 +245,21 @@ test = testGroup "Shaped" $
                                                       13,14,15,
                                                       18,19,20])
                                  (window @[3,3] a6)
+      -- Those cases of DynamicTest's sharing_1 whose operations Shaped has,
+      -- except the shapes, which are in the types here.
+      sharing_1 = do
+        assertEqual "shares" (replicate 7 True)
+          [ shares (pad @'[ '(0,0), '(0,0) ] 0 a1)
+          , shares (append a1 a03), shares (append a03 a1)
+          , shares (ravel (fromList @'[1] [a1]))
+          , shares (rerank @1 id a123), shares (rerank2 @1 const a123 a123)
+          , not (shares (force a1)) ]
+        assertEqual "elements" (replicate 4 (toList a1))
+          [ toList (ravel (fromList @'[1] [a1])), toList (rerank @1 id a123)
+          , toList (pad @'[ '(0,0) ] 0 a1), toList (force a1) ]
+        where shares b = sameStorage (toVector b) (toVector a1)
+              a03 = fromList [] :: Array [0,3] Int
+              a123 = reshape a1 :: Array [1,2,3] Int
       stride_1 = assertEqual "1" (fromList @[2,2,2] [1,3,
                                                     9,11,
 
@@ -383,6 +398,7 @@ test = testGroup "Shaped" $
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
+        , testCase "sharing_1" sharing_1
         , testCase "stride_1" stride_1
         , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1

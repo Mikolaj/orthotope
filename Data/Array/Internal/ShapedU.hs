@@ -211,6 +211,8 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 
 -- | Pad each dimension on the low and high side with the given value.
 -- O(n) time.
+-- With no padding, the result is the array itself and shares its vector;
+-- 'force' copies it out.
 pad :: forall ps sh' sh a . (Unbox a, Padded ps sh sh', Shape sh) =>
        a -> Array sh a -> Array sh' a
 pad v = A . G.pad @ps v . unA
@@ -228,6 +230,8 @@ transpose = A . G.transpose @is . unA
 -- | Append two arrays along the outermost dimension.
 -- All dimensions but the outermost are the same, which the types check.
 -- O(n) time.
+-- If the outer extent of one array is 0, the result is the other one and shares
+-- its vector; 'force' copies it out.
 append :: forall sh m n a .
           (Unbox a, Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
           Array (m ': sh) a -> Array (n ': sh) a -> Array (m+n ': sh) a
@@ -237,6 +241,8 @@ append x y = A $ G.append (unA x) (unA y)
 -- dimension of the result array.  All the arrays have the same shape, which
 -- the types check.
 -- O(n) time.
+-- With one array, the result is a view of it and shares its vector; 'force'
+-- copies it out.
 ravel :: forall sh s a . (Unbox a, Shape sh, KnownNat s) =>
          S.Array '[s] (Array sh a) -> Array (s:sh) a
 ravel = A . G.ravel . G.mapA unA . S.unA
@@ -282,6 +288,8 @@ slice = A . G.slice @sl . unA
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ is at most the rank of the array, which the types check.
 -- O(n) time.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 rerank :: forall n i o sh a b .
           (Unbox b,
            Drop n sh ~ i, Shape sh, KnownNat n, Shape o, Shape (Take n sh ++ o)) =>
@@ -292,6 +300,8 @@ rerank f = A . G.rerank @n (unA . f . A) . unA
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ is at most the rank of each array, which the types check.
 -- O(n) time.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 rerank2 :: forall n i1 i2 o sh1 sh2 r a b c .
            (Unbox c,
             Drop n sh1 ~ i1, Drop n sh2 ~ i2, Shape sh1,

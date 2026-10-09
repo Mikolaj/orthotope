@@ -449,6 +449,13 @@ normalizeT sh t = fromVectorT sh $ case sliceOfT sh t of
   Just v -> v
   Nothing -> toVectorT sh t
 
+-- The view with k dimensions of stride 0 inserted before its dimension d,
+-- sharing the vector.  If their extent is 1, they add no element, and if it is
+-- greater, they repeat the view.
+{-# INLINE insertUnitsT #-}
+insertUnitsT :: Int -> Int -> T v a -> T v a
+insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
+
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
 -- vector in that order, 'vForce' copies the part, and otherwise 'toVectorT'
@@ -786,9 +793,14 @@ zipWithLong2 :: (a -> b -> b) -> [a] -> [b] -> [b]
 zipWithLong2 f (a:as) (b:bs) = f a b : zipWithLong2 f as bs
 zipWithLong2 _     _     bs  = bs
 
+-- The padded array without its shape, which each caller computes or takes from
+-- its type.
 {-# INLINABLE padT #-}
-padT :: forall v a . (Vector v, VecElem v a) => a -> [(Int, Int)] -> ShapeL -> T v a -> ([Int], T v a)
-padT v aps ash at = (ss, fromVectorT ss $ vConcat $ pad' aps ash st at)
+padT :: forall v a . (Vector v, VecElem v a)
+     => a -> [(Int, Int)] -> ShapeL -> T v a -> T v a
+padT v aps ash at
+  | all (== (0, 0)) aps = at  -- no padding: the array itself
+  | otherwise = fromVectorT ss $ vConcat $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
         pad' [] sh _ t = toVectorListT sh t
         pad' ((l,h):ps) (s:sh) (n:ns) t =
