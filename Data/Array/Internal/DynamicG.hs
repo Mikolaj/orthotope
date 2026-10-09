@@ -257,7 +257,7 @@ zipWith5A f (A s t) (A s' t') (A s'' t'') (A s''' t''') (A s'''' t'''') | s == s
 -- Fails if the padding list is longer than the rank.
 -- O(n) time.
 {-# INLINE pad #-}
-pad :: forall a v . (HasCallStack, Vector v, VecElem v a) =>
+pad :: forall v a . (HasCallStack, Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array v a -> Array v a
 pad aps v (A ash at) | length aps > length ash =
                          error $ "pad: rank mismatch "
