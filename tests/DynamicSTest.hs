@@ -397,6 +397,10 @@ test = testGroup "DynamicS" $
                       (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))
         where w8 = fromList [10, 1000]
                      [ fromIntegral k | k <- [0 .. 9999 :: Int] ] :: Array Word8
+      -- bitcast between types of size 0 fails, as between types of two sizes.
+      bitcast_4 = assertThrowsIn "4" "bitcast"
+                                 (bitcast (fromList [2] [(), ()])
+                                    :: Array ())
 
       tests =
         [ testCase "show_1" show_1
@@ -492,6 +496,7 @@ test = testGroup "DynamicS" $
         , testCase "allSameA_2" allSameA_2
         , testCase "unit_1" unit_1
         , testCase "wholeRuns_1" wholeRuns_1
+        , testCase "bitcast_4" bitcast_4
         ]
   -- prop_bitcast has no counterpart in DynamicUTest, because the Unboxed
   -- modules export no bitcast.
@@ -525,4 +530,5 @@ prop_bitcast v =
       .&&. failsWith (msg (sizeOf (0 :: a), sizeOf (0 :: Word16)))
                      (bitcast x :: Array Word16)
       .&&. failsWith (msg (sizeOf (0 :: a), sizeOf ())) (bitcast x :: Array ())
-  where msg szs = "bitcast: the types must have the same size. " ++ show szs
+  where msg szs = "bitcast: the types must have the same, nonzero size. "
+                  ++ show szs
