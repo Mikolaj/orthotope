@@ -14,21 +14,24 @@
 
 module DynamicUTest(test) where
 
+import Control.Exception
 import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicU
 import qualified Data.Array.Internal.DynamicU as DU
+import Data.IORef (IORef, mkWeakIORef, newIORef)
 import qualified Data.Vector.Unboxed as V
 import qualified Data.Vector as VB
 import Data.Word (Word8)
+import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual)
+import Test.HUnit (assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
 import Views
   (Owns (..), View, assertOrdAsG, assertThrowsIn, assertThrowsWith, forAllView,
-   testPropertyN, valuesG)
+   heldAfterGC, testPropertyN, valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $
@@ -296,6 +299,80 @@ test = testGroup "DynamicU" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
+      -- vector's DoNotUnboxLazy stores its elements unevaluated, and an
+      -- operation that does not use one leaves it so, on a dense and on a
+      -- transposed view.
+      lazyElems_1 = do
+        assertEqual "generate" 2 (length (toList (generate [2] (const bad))))
+        assertEqual "mapA" [0, 0] (toList (mapA (\ _ -> 0 :: Int) lz))
+        assertEqual "zipWithA" [5, 6] (toList (zipWithA (\ _ b -> b) lz five))
+        assertEqual "zipWith3A" [5, 6]
+                                (toList (zipWith3A (\ _ _ c -> c) lz lz five))
+        assertEqual "toList" 4 (length (toList lzT))
+        assertEqual "foldrA" 4 (foldrA (\ _ n -> n + 1 :: Int) 0 lzT)
+        assertEqual "anyA" True (anyA (const True) lzT)
+        assertEqual "reduce" [7]
+                    [ x | V.DoNotUnboxLazy x
+                            <- toList (reduce const (V.DoNotUnboxLazy 7) lz) ]
+        where bad = V.DoNotUnboxLazy (undefined :: Int)
+              lz = fromList [2] (map V.DoNotUnboxLazy [undefined, 1 :: Int])
+              lzT = transpose [1, 0]
+                      (fromList [2, 2]
+                         (map V.DoNotUnboxLazy [undefined, 1, 2, 3 :: Int]))
+              five = fromList [2] [5, 6 :: Int]
+      -- An unforced element of a DoNotUnboxLazy result holds the elements
+      -- its function reads, and not the vectors they are read from, as with
+      -- vector's own map and zipWith.  With the second element of the result
+      -- forced, nothing holds the second element of the source.
+      lazyElems_2 = do
+        m <- retains (\ a -> mapA (\ (V.DoNotUnboxLazy r) ->
+                                     V.DoNotUnboxLazy (r `seq` 0)) a)
+        z <- retains (\ a -> zipWithA (\ (V.DoNotUnboxLazy r) _ ->
+                                         V.DoNotUnboxLazy (r `seq` 0)) a a)
+        -- Reversed views, whose zip reads them element by element.
+        r <- retains (\ a -> rev [0] (zipWithA (\ (V.DoNotUnboxLazy s) _ ->
+                                                  V.DoNotUnboxLazy (s `seq` 0))
+                                               (rev [0] a) (rev [0] a)))
+        assertEqual "the second source element held, after mapA and two zips"
+                    (False, False, False) (m, z, r)
+        where
+          retains :: (Array (V.DoNotUnboxLazy (IORef Int))
+                      -> Array (V.DoNotUnboxLazy Int))
+                  -> IO Bool
+          retains op = heldAfterGC (make op)
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make op = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r1 (return ())
+            b <- evaluate (op (fromList [2] [V.DoNotUnboxLazy r0,
+                                             V.DoNotUnboxLazy r1]))
+            case toList b of
+              [_, V.DoNotUnboxLazy y] -> () <$ evaluate y
+              _ -> assertFailure "two elements"
+            return (b, w)
+      -- So does one of a zip with a view whose vector has one element, here a
+      -- row of a longer vector: with the result unforced, nothing holds the
+      -- source's first element, which is outside the row.
+      lazyElems_3 = do
+        held <- heldAfterGC make
+        assertEqual "the first source element held, after zipWithA" False held
+        where
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make :: IO (Array (V.DoNotUnboxLazy (IORef Int)), Weak (IORef Int))
+          make = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r0 (return ())
+            let a = normalize (index (fromList [2, 1] [V.DoNotUnboxLazy r0,
+                                                       V.DoNotUnboxLazy r1]) 1)
+                two = fromList [2] [V.DoNotUnboxLazy r1, V.DoNotUnboxLazy r1]
+            b <- evaluate (zipWithA const (stretch [2] a) two)
+            return (b, w)
 
       tests =
         [ testCase "show_1" show_1
@@ -384,6 +461,9 @@ test = testGroup "DynamicU" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
+        , testCase "lazyElems_1" lazyElems_1
+        , testCase "lazyElems_2" lazyElems_2
+        , testCase "lazyElems_3" lazyElems_3
         ]
   in  tests ++ [testPropertyN "prop_convert" prop_convert]
 
