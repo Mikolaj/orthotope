@@ -43,8 +43,10 @@ import qualified Data.Array.Internal.ShapedU as SU
 import Data.Array.Internal.Shape(Shape(..))
 
 -- Copy a Storable vector into one of another boxing, reading each element
--- before it is stored.  vector's convert stores the read as a thunk that holds
--- the Storable vector (https://github.com/haskell/vector/issues/570).
+-- before it is stored.  vector's convert stores the read as a thunk that
+-- holds the Storable vector (https://github.com/haskell/vector/issues/570),
+-- in an Unboxed vector only if the element type's instance stores it so, as
+-- DoNotUnboxLazy's does.
 {-# INLINE fromStorable #-}
 fromStorable :: (VS.Storable a, VG.Vector w a) => VS.Vector a -> w a
 fromStorable v =
@@ -143,6 +145,18 @@ instance (a ~ b, DS.Unbox a) => Convert (DS.Array a) (D.Array b) where
 
 -----
 
+instance (a ~ b, DS.Unbox a, DU.Unbox a)
+         => Convert (DS.Array a) (DU.Array b) where
+  {-# INLINE convert #-}
+  convert (DS.A (DG.A sh t)) = DU.A (DG.A sh (fromStorableT sh t))
+
+instance (a ~ b, DS.Unbox a, DU.Unbox a)
+         => Convert (DU.Array a) (DS.Array b) where
+  {-# INLINE convert #-}
+  convert (DU.A (DG.A sh t)) = DS.A (DG.A sh (boxingT sh t))
+
+-----
+
 -- As above with the element types, we arrange to select the Convert instance
 -- before the ranks are known to be equal, then constrain them to be equal.
 
@@ -163,6 +177,18 @@ instance (a ~ b, n ~ m, RS.Unbox a) => Convert (R.Array n a) (RS.Array m b) wher
 instance (a ~ b, n ~ m, RS.Unbox a) => Convert (RS.Array n a) (R.Array m b) where
   {-# INLINE convert #-}
   convert (RS.A (RG.A sh t)) = R.A (RG.A sh (fromStorableT sh t))
+
+-----
+
+instance (a ~ b, n ~ m, RS.Unbox a, RU.Unbox a)
+         => Convert (RS.Array n a) (RU.Array m b) where
+  {-# INLINE convert #-}
+  convert (RS.A (RG.A sh t)) = RU.A (RG.A sh (fromStorableT sh t))
+
+instance (a ~ b, n ~ m, RS.Unbox a, RU.Unbox a)
+         => Convert (RU.Array n a) (RS.Array m b) where
+  {-# INLINE convert #-}
+  convert (RU.A (RG.A sh t)) = RS.A (RG.A sh (boxingT sh t))
 
 -----
 
@@ -190,6 +216,18 @@ instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
 
 -----
 
+instance (a ~ b, n ~ m, SS.Unbox a, SU.Unbox a, S.Shape n)
+         => Convert (SS.Array n a) (SU.Array m b) where
+  {-# INLINE convert #-}
+  convert (SS.A g@(SG.A t)) = SU.A (SG.A (fromStorableT (SG.shapeL g) t))
+
+instance (a ~ b, n ~ m, SS.Unbox a, SU.Unbox a, S.Shape n)
+         => Convert (SU.Array n a) (SS.Array m b) where
+  {-# INLINE convert #-}
+  convert (SU.A g@(SG.A t)) = SS.A (SG.A (boxingT (SG.shapeL g) t))
+
+-----
+
 instance (a ~ b) => Convert (R.Array n a) (D.Array b) where
   convert (R.A (RG.A sh t)) = D.A (DG.A sh t)
 
@@ -210,17 +248,45 @@ instance (a ~ b, S.Rank sh ~ n, S.Shape sh) => Convert (R.Array n a) (S.Array sh
 
 ------
 
+instance (a ~ b) => Convert (RS.Array n a) (DS.Array b) where
+  convert (RS.A (RG.A sh t)) = DS.A (DG.A sh t)
+
 instance (a ~ b, KnownNat n) => Convert (DS.Array a) (RS.Array n b) where
   convertE (DS.A (DG.A sh t)) = rankedE (Proxy :: Proxy n) sh $ RS.A (RG.A sh t)
 
-instance (a ~ b, SS.Rank sh ~ n, SS.Shape sh) => Convert (RS.Array n a) (SS.Array sh b) where
-  convertE (RS.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SS.A (SG.A t)
+instance (a ~ b, SS.Shape sh) => Convert (SS.Array sh a) (DS.Array b) where
+  convert (SS.A a@(SG.A t)) = DS.A (DG.A (SG.shapeL a) t)
+
+instance (a ~ b, SS.Rank sh ~ n, SS.Shape sh) => Convert (SS.Array sh a) (RS.Array n b) where
+  convert (SS.A a@(SG.A t)) = RS.A (RG.A (SG.shapeL a) t)
 
 instance (a ~ b, SS.Shape sh) => Convert (DS.Array a) (SS.Array sh b) where
   convertE (DS.A (DG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SS.A (SG.A t)
 
-instance (a ~ b, SS.Shape sh) => Convert (SS.Array sh a) (DS.Array b) where
-  convert (SS.A a@(SG.A t)) = DS.A (DG.A (SG.shapeL a) t)
+instance (a ~ b, SS.Rank sh ~ n, SS.Shape sh) => Convert (RS.Array n a) (SS.Array sh b) where
+  convertE (RS.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SS.A (SG.A t)
+
+------
+
+instance (a ~ b) => Convert (RU.Array n a) (DU.Array b) where
+  convert (RU.A (RG.A sh t)) = DU.A (DG.A sh t)
+
+instance (a ~ b, KnownNat n) => Convert (DU.Array a) (RU.Array n b) where
+  convertE (DU.A (DG.A sh t)) = rankedE (Proxy :: Proxy n) sh $ RU.A (RG.A sh t)
+
+instance (a ~ b, SU.Shape sh) => Convert (SU.Array sh a) (DU.Array b) where
+  convert (SU.A a@(SG.A t)) = DU.A (DG.A (SG.shapeL a) t)
+
+instance (a ~ b, SU.Rank sh ~ n, SU.Shape sh)
+         => Convert (SU.Array sh a) (RU.Array n b) where
+  convert (SU.A a@(SG.A t)) = RU.A (RG.A (SG.shapeL a) t)
+
+instance (a ~ b, SU.Shape sh) => Convert (DU.Array a) (SU.Array sh b) where
+  convertE (DU.A (DG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SU.A (SG.A t)
+
+instance (a ~ b, SU.Rank sh ~ n, SU.Shape sh)
+         => Convert (RU.Array n a) (SU.Array sh b) where
+  convertE (RU.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SU.A (SG.A t)
 
 ------
 

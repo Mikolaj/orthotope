@@ -17,6 +17,8 @@
 -- See DynamicSTest's header for what these modules test.
 module RankedUTest(test) where
 
+import Data.Array.Convert (convert, convertE)
+import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal.RankedU as RUI
 import qualified Data.Array.Ranked as R
 import Data.Array.RankedU
@@ -223,6 +225,13 @@ test = testGroup "RankedU" $
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (R.toList $ unravel $ ravel
                                     $ R.fromList [3] [a1,a1,a1])
+      -- The conversion to the Unboxed Dynamic module, by convert and by
+      -- convertE, like the one between the boxed modules.
+      convert_3 = do
+        assertEqual "convert" (DU.fromList [3,2] [1,4,2,5,3,6])
+                              (convert a2 :: DU.Array Int)
+        assertEqual "convertE" (Right (DU.fromList [2,3] [1..6]))
+                               (convertE a1 :: Either String (DU.Array Int))
       a6 :: Array 2 Int
       a6 = fromList [4,5] [1..20]
       window_1 = assertEqual "1" (fromList [2,3,3,3] [1,2,3,
@@ -463,6 +472,7 @@ test = testGroup "RankedU" $
         , testCase "concatOuter_2" concatOuter_2
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
+        , testCase "convert_3" convert_3
         , testCase "window_1" window_1
         , testCase "window_2" window_2
         , testCase "window_3" window_3
