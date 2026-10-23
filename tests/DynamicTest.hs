@@ -105,6 +105,14 @@ test = testGroup "Dynamic" $
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
       fromList_1 = assertThrowsIn "sh" "fromList" (fromList [] [1,2::Int])
       fromList_2 = assertThrowsIn "sh" "fromList" (fromList [4,5] [1,2::Int])
+      -- A list longer than the shape fails, counted no further than one past
+      -- it.
+      fromList_3 = assertThrowsWith "3"
+                                    "fromList: size mismatch ([3],more than 3)"
+                                    (fromList [3] [1 :: Int ..])
+      -- A list one element too short fails, and the error has its length.
+      fromList_7 = assertThrowsWith "7" "fromList: size mismatch ([3],2)"
+                                    (fromList [3] [1, 2 :: Int])
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
@@ -116,6 +124,18 @@ test = testGroup "Dynamic" $
              assertEqual "Storable" (VS.fromList ys) (I.vFromListN n xs)
              assertEqual "Unboxed" (VU.fromList ys) (I.vFromListN n xs)
         | n <- [-1 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
+      -- vFromListExactN takes only a list of n elements, and returns the length
+      -- of a shorter one.
+      vFromListExactN_1 = sequence_
+        [ do let r = case compare (length xs) n of
+                       LT -> Left $ I.TooShort (length xs)
+                       EQ -> Right xs
+                       GT -> Left I.TooLong
+             assertEqual "list" r (I.vFromListExactN n xs)
+             assertEqual "boxed" (V.fromList <$> r) (I.vFromListExactN n xs)
+             assertEqual "Storable" (VS.fromList <$> r) (I.vFromListExactN n xs)
+             assertEqual "Unboxed" (VU.fromList <$> r) (I.vFromListExactN n xs)
+        | n <- [0 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
       vSlice_1 = assertEqual "1" ([2,3], [])
                                  (I.vSlice 1 2 [1,2,3::Int],
                                   I.vSlice 3 0 [1,2,3::Int])
@@ -696,9 +716,12 @@ test = testGroup "Dynamic" $
         , testCase "toVector_2" toVector_2
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
+        , testCase "fromList_3" fromList_3
+        , testCase "fromList_7" fromList_7
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "vFromListN_1" vFromListN_1
+        , testCase "vFromListExactN_1" vFromListExactN_1
         , testCase "vSlice_1" vSlice_1
         , testCase "vSlice_2" vSlice_2
         , testCase "normalize_1" normalize_1

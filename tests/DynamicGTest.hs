@@ -40,7 +40,7 @@ import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
   ( Arbitrary (..), Gen, Property, choose, conjoin, counterexample, elements
-  , forAll, listOf, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
+  , forAll, listOf, once, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
   ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn
   , failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps, genShape
@@ -93,7 +93,8 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_reduceRows" (prop_reduceRows @v @a)
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
-  [ testPropertyN "prop_zipWith" (prop_zipWith @v @a)
+  [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
+  , testPropertyN "prop_zipWith" (prop_zipWith @v @a)
   , testPropertyN "prop_inView" (prop_inView @v @a)
   , testPropertyN "prop_update" (prop_update @v @a)
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
@@ -429,6 +430,15 @@ prop_share v =
              (shared || not (sameStorage (toVector x) w))
       .&&. counterexample "force shares its vector"
              (not (sameStorage (valuesG (force x)) w))
+
+-- fromList of a list of three elements at a shape of maxBound elements fails
+-- and names the length of the list, before a vector of that size is allocated.
+prop_fromListMax :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                    Property
+prop_fromListMax =
+  once $ failsWith ("fromList: size mismatch ([" ++ m ++ "],3)")
+                   (fromList [maxBound] [0, 0, 0] :: Array v a)
+  where m = show (maxBound :: Int)
 
 -- zipWith3A, zipWith4A and zipWith5A over the view and normal arrays of
 -- its shape, the view first or last, agree with the lists.

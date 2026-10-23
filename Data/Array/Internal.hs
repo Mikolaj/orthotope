@@ -47,6 +47,25 @@ import Text.PrettyPrint.HughesPJClass
 
 {- HLINT ignore "Reduce duplication" -}
 
+-- | How the length of a list differs from the number of elements given to
+-- 'vFromListExactN'.
+data LengthMismatch = TooShort Int  -- ^ The list is shorter and has this
+                                    -- length.
+                    | TooLong  -- ^ The list is longer.
+  deriving (Eq, Show)
+
+-- | How the length of the list differs from the number, if it does.  Not
+-- inlined, so that a client does not compile the counting at every call of
+-- fromList.
+lengthMismatch :: Int -> [a] -> Maybe LengthMismatch
+lengthMismatch n xs
+  | l < n = Just (TooShort l)
+  -- By drop, because counting to n + 1 would wrap at maxBound.
+  | null (drop n xs) = Nothing
+  | otherwise = Just TooLong
+  where !l = length (take n xs)
+{-# NOINLINE lengthMismatch #-}
+
 -- The underlying storage of values must be an instance of Vector.
 -- For some types, like unboxed vectors, we require an extra
 -- constraint on the elements, which VecElem allows you to express.
@@ -82,6 +101,14 @@ class Vector v where
   vAny      :: (VecElem v a) => (a -> Bool) -> v a -> Bool
 
   vFromListN n = vFromList . take n
+
+  -- | A vector of the elements of the list, if the list has exactly the
+  -- given number of them, and otherwise how its length differs.  The list is
+  -- traversed no further than one element past that number.
+  vFromListExactN :: (VecElem v a) => Int -> [a] -> Either LengthMismatch (v a)
+  {-# INLINABLE vFromListExactN #-}
+  vFromListExactN n xs =
+    maybe (Right (vFromListN n xs)) Left (lengthMismatch n xs)
 
   -- | The elements of the vector in separate storage.  A slice keeps alive the
   -- vector it was taken from, and the result does not.  A vector that is not a
@@ -599,6 +626,13 @@ broadcastT bc (T ats o v) = T (go bc ats) o v
           error $
             "broadcastT: violated contract: fewer strides than dimensions "
             ++ "not broadcast " ++ show (bc, ats)
+
+-- | A shape and how the length of a list differs from its size n, as
+-- 'vFromListExactN' returns it, for an error of fromList.  For a longer list it
+-- says "more than n".
+showShapeLength :: ShapeL -> Int -> LengthMismatch -> String
+showShapeLength sh n TooLong = "(" ++ show sh ++ ",more than " ++ show n ++ ")"
+showShapeLength sh _ (TooShort l) = show (sh, l)
 
 -- | Whether no element occurs twice in the list.
 allDistinct :: [Int] -> Bool
