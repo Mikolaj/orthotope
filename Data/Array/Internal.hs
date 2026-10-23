@@ -600,6 +600,11 @@ broadcastT bc (T ats o v) = T (go bc ats) o v
             "broadcastT: violated contract: fewer strides than dimensions "
             ++ "not broadcast " ++ show (bc, ats)
 
+-- | Whether no element occurs twice in the list.
+allDistinct :: [Int] -> Bool
+allDistinct (i : is) = i `notElem` is && allDistinct is
+allDistinct [] = True
+
 -- | Whether each element of the list is less than the next.
 strictlyAscending :: [Int] -> Bool
 strictlyAscending (x : xs@(y : _)) = x < y && strictlyAscending xs

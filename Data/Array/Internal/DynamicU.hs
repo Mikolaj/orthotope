@@ -379,7 +379,7 @@ rerank2 :: forall a b c . (HasCallStack, Unbox c) =>
 rerank2 n f ta tb = A $ G.rerank2 n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
--- Fails if one is not a dimension of the array.
+-- Fails if one is not a dimension of the array or is given twice.
 -- O(1) time.
 rev :: (HasCallStack) => [Int] -> Array a -> Array a
 rev rs = A . G.rev rs . unA
