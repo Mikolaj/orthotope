@@ -23,10 +23,11 @@
 -- instances of Vector.  The elements are Ints, and at Storable and Unboxed also
 -- Word8s.  The random views of the dynamic test modules become Ranked arrays of
 -- their ranks, and Ranked does every operation of those views and invalid ones.
--- The operations whose types fix their ranks run on the random views of rank
--- 3, and rotate also on those of ranks 1 and 2.  The arrays built from nothing
--- and fromVector's own checks are tested too.  ravel of outer arrays of other
--- layouts than unravel's is checked against Ranked's slice, rev and stride.
+-- The operations whose types fix their ranks run on the random views of rank 3,
+-- and rotate also on those of ranks 1 and 2.  The arrays built from nothing,
+-- the Arbitrary instance's arrays and fromVector's own checks are tested too.
+-- ravel of outer arrays of other layouts than unravel's is checked against
+-- Ranked's slice, rev and stride.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -45,8 +46,9 @@ import Foreign.Storable (Storable)
 import GHC.TypeLits (KnownNat, SomeNat (..), someNatVal, type (+))
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Property, choose, conjoin, counterexample, forAll
-  , ioProperty, property, suchThat, (.&&.), (===) )
+  ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
+  , counterexample, cover, forAll, ioProperty, property, suchThat, (.&&.)
+  , (===) )
 import Views
   ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith
   , forAllSliced, forAllView, genBadOp, genElems, mkViewUpTo, nested, obsD
@@ -82,6 +84,7 @@ backend n = testGroup n
   , testPropertyN "prop_rank3" (prop_rank3 @v @a)
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
+  , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   ]
 
@@ -339,6 +342,16 @@ prop_rotate =
   in  if DG.rank x == 1 then rot 0 (RG.rotate @0 @1 k (toR x :: RG.Array 1 v a))
       else rot 0 (RG.rotate @0 @2 k (toR x :: RG.Array 2 v a))
            .&&. rot 1 (RG.rotate @1 @1 k (toR x :: RG.Array 2 v a))
+
+-- The arrays of the Arbitrary instance have as many elements as their shapes
+-- say, and some of them, but not many, are empty.  At this rank, extents drawn
+-- separately would nearly always have a 0 among them or a product that wraps.
+prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_arbitrary = checkCoverage $
+  forAll (arbitrary :: Gen (RG.Array 12 v a)) $ \ x ->
+  cover 2 (null (RG.toList x)) "empty" $
+  cover 85 (not (null (RG.toList x))) "not empty" $
+    length (RG.toList x) === product (RG.shapeL x)
 
 -- fromVector makes an array of the elements of a vector, here a slice of
 -- a longer one, which force copies out.  By its own checks it fails on a

@@ -42,6 +42,7 @@ import qualified Data.Vector.Generic as VG
 import GHC.Exts(Constraint, build)
 import GHC.Generics(Generic)
 import GHC.TypeLits(KnownNat, natVal)
+import Test.QuickCheck (Gen, choose, shuffle, sized)
 import Text.PrettyPrint
 import Text.PrettyPrint.HughesPJClass
 
@@ -976,6 +977,27 @@ permute is xs = go is
         ix (y : _) 0 = y
         ix (_ : ys) k = ix ys (k - 1)
         ix [] _ = error "permute: violated contract: index out of range"
+
+-- | A random shape of the given rank.  At a rank above 0 about one in ten has
+-- an extent of 0, and the others have at most 9999 elements, fewer at small
+-- sizes.
+--
+-- Each extent is drawn within what the ones before it leave of that bound.  The
+-- later ones therefore tend to be smaller, so the extents are shuffled.  If the
+-- extents were drawn independently and the shapes past the bound dropped, most
+-- shapes of a high rank would have an extent of 0 and the products of others
+-- would wrap.
+arbitraryShape :: Int -> Gen ShapeL
+arbitraryShape r = sized $ \ n -> do
+  let draw :: Int -> Int -> Gen ShapeL
+      draw 0 _ = return []
+      draw k left = do
+        m <- choose (1, max 1 (min n left))
+        s <- choose (1, m)
+        (s :) <$> draw (k - 1) (left `quot` s)
+  sh <- shuffle =<< draw r (min 9999 (min 100 n * min 100 n))
+  i <- choose (0, 10 * r)
+  return [ if j == i then 0 else s | (j, s) <- zip [0 ..] sh ]
 
 {-# INLINABLE allSame #-}
 allSame :: (Eq a) => [a] -> Bool

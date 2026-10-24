@@ -21,7 +21,8 @@
 -- Word8s.  The random views of the dynamic test modules become Shaped arrays of
 -- their shapes.  Shaped operations, with their arguments fixed in the types,
 -- run on arrays of one shape in several layouts.  fromVector's own check is
--- tested too.
+-- tested too.  No property checks the Arbitrary instance, whose arrays have by
+-- construction the size that their type gives.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I

@@ -45,7 +45,6 @@ module Data.Array.Internal.DynamicG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Control.Monad(replicateM)
 import Data.Data(Data)
 import Data.List(sort)
 import GHC.Generics(Generic)
@@ -609,8 +608,7 @@ allSameA (A sh t) = allSameT sh t
 instance (Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array v a) where
   arbitrary = do
     r <- choose (0, 5)  -- Don't generate huge ranks
-    -- Don't generate huge number of elements
-    ss <- replicateM r (getSmall . getPositive <$> arbitrary) `suchThat` ((< 10000) . product)
+    ss <- arbitraryShape r
     fromList ss <$> vector (product ss)
 
 -- | Sum of all elements.

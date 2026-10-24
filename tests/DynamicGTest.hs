@@ -39,8 +39,9 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, choose, conjoin, counterexample, elements
-  , forAll, listOf, once, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
+  ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
+  , counterexample, cover, elements, forAll, listOf, once, property
+  , shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
   ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn
   , failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps, genShape
@@ -105,6 +106,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_vZipWith" (prop_vZipWith @v @a)
   , testPropertyN "prop_vUpdate" (prop_vUpdate @v @a)
+  , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
   ]
 
 -- allSameA agrees with allSame on the list, NaN included, over random elements
@@ -663,3 +665,12 @@ prop_vUpdate =
   let v = I.vFromList l :: v a
       set ys (i, x) = adjustAt i (const x) ys
   in  I.vToList (I.vUpdate v us) === foldl set l us .&&. I.vToList v === l
+
+-- The arrays of the Arbitrary instance have as many elements as their shapes
+-- say, and some of them, but not many, are empty.
+prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_arbitrary = checkCoverage $
+  forAll (arbitrary :: Gen (Array v a)) $ \ x ->
+  cover 2 (null (toList x)) "empty" $
+  cover 85 (not (null (toList x))) "not empty" $
+    length (toList x) === product (shapeL x)

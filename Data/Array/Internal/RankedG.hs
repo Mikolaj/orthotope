@@ -52,7 +52,6 @@ module Data.Array.Internal.RankedG(
   broadcast,
   generate, iterateN, iota,
   ) where
-import Control.Monad(replicateM)
 import Control.DeepSeq hiding (force)
 import Data.Data(Data)
 import Data.List(sort)
@@ -646,8 +645,7 @@ allSameA (A sh t) = allSameT sh t
 
 instance (KnownNat r, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array r v a) where
   arbitrary = do
-    -- Don't generate huge number of elements
-    ss <- replicateM (natT @r) (getSmall . getPositive <$> arbitrary) `suchThat` ((< 10000) . product)
+    ss <- arbitraryShape (natT @r)
     fromList ss <$> vector (product ss)
 
 -- | Sum of all elements.
