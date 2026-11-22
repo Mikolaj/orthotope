@@ -137,7 +137,10 @@ benchmark specialisation
   type:                exitcode-stdio-1.0
   hs-source-dirs:      bench
   main-is:             Specialisation.hs
-  other-modules:       Harness
+  other-modules:       Cells
+                     , Compare
+                     , Counter
+                     , Harness
   -- -with-rtsopts=-A32m times the library at a client's allocation area;
   -- -rtsopts lets a run take further RTS options, such as -s.
   ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
@@ -145,5 +148,5 @@ benchmark specialisation
                        -Wunused-packages -Wredundant-bang-patterns
                        -Wredundant-strictness-flags
                        -rtsopts "-with-rtsopts=-A32m"
-  build-depends:       base, bench-rows, deepseq
+  build-depends:       base, bench-rows, containers, deepseq, directory, vector
   default-language:    Haskell2010
