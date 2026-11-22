@@ -49,14 +49,100 @@
 -- makes instead one batch of N calls of the one cell whose name matches
 -- PATTERN, and prints its nanoseconds and bytes a call.  The name of a cell is
 -- that of its row and that of its vector kind, joined by a slash.  This mode is
--- for counting the instructions of one cell with a counter outside the process.
--- The counts of two runs, at N calls and at 2N, differ by that of N calls,
--- because the setup of the process cancels.  N is fixed, because the number of
--- calls in a batch of 5 ms varies between builds.
+-- for counting the instructions of one cell with a counter outside the process,
+-- while --count below counts many cells inside it.  The counts of two runs,
+-- at N calls and at 2N, differ by that of N calls, because the setup of the
+-- process cancels.  N is fixed, because the number of calls in a batch of 5 ms
+-- varies between builds.
 --
--- Through cabal the options go in --benchmark-options, as in the line below:
+-- Through cabal the options go in --benchmark-options, as in the first line
+-- below.  cabal bench prints other lines among the benchmark's, so where a
+-- later run reads the output, run the binary, as in the second:
 --
 --   cabal bench specialisation --benchmark-options='--summed /small/'
+--   $(cabal list-bin bench:specialisation) > forced
+--
+-- Given --cells full or file:PATH, the benchmark takes the cells one at a time
+-- instead.  This is for comparing two builds cell by cell, in runs that can be
+-- split over cores, stopped and resumed, and whose files --compare reads.  Here
+-- a summed cell has summed: before its name.
+--
+-- The selection full is every cell to which the tables give a time: those of
+-- the forced table, then those of the summed one, in the order of the tables.
+-- The selection file:PATH is the cells that the file PATH names, one a line,
+-- in its order.  If PATH cannot be read or gives a name twice, the exit is 2
+-- before any cell is taken.  --forced or --summed keeps only the forced or the
+-- summed cells, and other arguments keep those whose names contain one of them.
+-- --shard I/K keeps those whose index among the cells kept is I modulo K.  A
+-- listed name that the benchmark does not have goes to the standard error, and
+-- the exit is 2.
+--
+-- With --list it prints the names, given --tables each followed by a tab and
+-- its N, and measures nothing.  This is for checking a selection, a shard or
+-- the N before a run.
+--
+-- Otherwise it prints a tab-separated line as each cell ends.  Without --count,
+-- that is the name of the cell, its nanoseconds and its bytes, as in its table
+-- entry.
+--
+-- With --count, which is for comparing two builds, it is the name, the
+-- instructions a call that the calling thread executes in user space, by
+-- Linux's perf_event_open, a status, and the bytes a call, by the allocation
+-- counter of the thread.  The status is 0 for a cell that was counted, 1 for
+-- one whose repetitions' differences spread over 1% of its figure, and 2 for
+-- one that was not counted or whose figure is below 0.  The bytes include
+-- those of the loop, 40 a call forced and 32 summed on GHC HEAD 10.1.20261120
+-- (2026-12-23).  So the ratio of a small figure in --compare is nearer 1 than
+-- that of the call, and no figure goes up from 0.
+--
+-- Each count is the lowest at 2N calls minus the lowest at N, divided by N, of
+-- the repetitions that --reps R gives, 1 by default.  N is that of --iters N if
+-- given.  Given --tables FORCED SUMMED, two tables that the benchmark printed
+-- without and with --summed, N is sized from the time of the cell in the table
+-- of its mode.  A cell kept that has no time there goes to the standard error,
+-- and the exit is 2.  With neither option, N is sized from the time of the
+-- cell, which is then measured first.  A sized N makes about 20 ms of calls,
+-- with a call taken as at least 100 ns, so it is from 10 to 200000.
+--
+-- The counter covers only the calls of a batch, after the major collection that
+-- the count of the bytes makes.  All batches run in one process, whose heap
+-- earlier batches have used.  The figure of a large cell can move with N and
+-- with the cells counted before it.  So two counts of such a cell compare only
+-- at one N, as --iters or --tables fixes it, and with the same cells before it.
+-- Off Linux, or if the kernel refuses the counter, the benchmark says so and
+-- gives only the bytes, and the exit is 2.
+--
+-- Given --out FILE, it appends the lines to FILE and passes over the cells
+-- that FILE has, so that a stopped run resumes.  It removes the lines of
+-- status 2 from FILE and counts those cells again.  Given --cpu C, it pins the
+-- process to CPU C.  --shard and --cpu are for spreading one selection over
+-- K processes, each on one core and with a separate --out file.  The K files
+-- together have each cell once.
+--
+-- Given --compare A B [N], it compares two such files, the figures of B against
+-- those of A, as Compare describes.  It lists the N worst cells and the N
+-- highest of those up from 0, 20 by default.  This is for judging a change: A
+-- is of the build before it and B of the one after, both counted by the recipes
+-- at the end of this comment.
+--
+-- Given --compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B, the tables of
+-- two builds A and B, it prints the names of the cells whose bytes differ
+-- between the tables, one a line, in the order of A's tables.  It leaves out
+-- the cells to which the tables of A give no bytes.  The output is for --cells
+-- file:PATH, so that --count counts only the cells whose bytes a change moved.
+-- The exit is 2 if a table cannot be read or if the tables of the two builds
+-- list different rows.
+--
+-- A cell is not counted, and has status 2, if the kernel gave the hardware's
+-- counters to other events, such as those of a perf run, during a part of one
+-- of its batches.  The exit is 2 if a cell is not counted, if the arguments
+-- of the table select no row, or if those of a run of --cells keep none of
+-- the cells listed, before --shard and --out leave any out.  An empty PATH,
+-- which --compare-bytes writes if no bytes moved, lists no cell: the run then
+-- does nothing and exits 0.  A file of --out has lines of one kind, times or
+-- counts.  The exit is 2 if --out names a file with lines of the other kind, or
+-- if --compare is given files of both kinds or one that has complete lines but
+-- none of a cell.
 --
 -- The two tables, forced and summed, are compared and never combined.  If they
 -- lead to different conclusions about a change, the divergence is investigated,
@@ -102,6 +188,35 @@
 -- a call of [400, 500].  To compare two builds' times, build each on GHC HEAD
 -- in a fresh build directory and run the two binaries interleaved, one row a
 -- process, pinned to one core.
+--
+-- To compare two builds' instruction counts, count the cells of both at the N
+-- that one build's tables give, each over the same shards, and compare the two
+-- files.  Here $A and $B are the binaries of the two builds, and the runs use
+-- four cores:
+--
+--   $A > forced; $A --summed > summed
+--   for i in 0 1 2 3; do
+--     $A --cells full --count --tables forced summed --shard $i/4 --cpu $i \
+--       --out counts.a.$i &
+--   done; wait
+--   for i in 0 1 2 3; do
+--     $B --cells full --count --tables forced summed --shard $i/4 --cpu $i \
+--       --out counts.b.$i &
+--   done; wait
+--   cat counts.a.? > counts.a; cat counts.b.? > counts.b
+--   $A --compare counts.a counts.b
+--
+-- A stopped loop resumes when it is run again, because each process passes
+-- over the cells that its --out file has.  To count only the cells whose bytes
+-- a change moved, compare the tables of the two builds and count the cells
+-- listed:
+--
+--   $A > forced.a; $A --summed > summed.a
+--   $B > forced.b; $B --summed > summed.b
+--   $A --compare-bytes forced.a summed.a forced.b summed.b > moved
+--   $A --cells file:moved --count --tables forced.a summed.a --out moved.a
+--   $B --cells file:moved --count --tables forced.a summed.a --out moved.b
+--   $A --compare moved.a moved.b
 module Main (main) where
 
 import Control.Monad (forM_, when)
@@ -112,6 +227,8 @@ import System.IO (hPutStr, hPutStrLn, stderr)
 import Text.Printf (printf)
 
 import Call (Form (..))
+import Cells (cellFlags, cellsMain, compareBytes)
+import Compare (compareFiles)
 import Harness (Mode (..), measure)
 import qualified Rows
 
@@ -120,13 +237,23 @@ main = do
   allArgs <- getArgs
   let summing = "--summed" `elem` allArgs
       mode = if summing then Summing else Forced
-  case options (filter (/= "--summed") allArgs) of
+  case allArgs of
     _ | any (`elem` ["--help", "-h"]) allArgs -> putStr usage
-    (Just k, Just pattern, _) -> counted mode k pattern
-    (Nothing, Nothing, args)
-      | a : _ <- filter ("--" `isPrefixOf`) args -> unknown a
-      | otherwise -> table mode args
-    _ -> error "--iters and -m glob go together"
+    ["--compare", a, b] -> compareFiles a b 20 >>= exitWith
+    ["--compare", a, b, k] | [(k', "")] <- reads k ->
+      compareFiles a b k' >>= exitWith
+    ["--compare-bytes", fa, sa, fb, sb] ->
+      compareBytes (fa, sa) (fb, sb) >>= exitWith
+    _ | "--compare" `elem` allArgs -> error "--compare A B [N]"
+      | "--compare-bytes" `elem` allArgs ->
+        error "--compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B"
+      | any (`elem` cellFlags) allArgs -> cellsMain allArgs >>= exitWith
+    _ -> case options (filter (/= "--summed") allArgs) of
+      (Just k, Just pattern, _) -> counted mode k pattern
+      (Nothing, Nothing, args)
+        | a : _ <- filter ("--" `isPrefixOf`) args -> unknown a
+        | otherwise -> table mode args
+      _ -> error "--iters and -m glob go together"
 
 -- What --help prints: what each mode takes and is for.
 usage :: String
@@ -138,9 +265,22 @@ usage = unlines
   , "  the table of each call's costs; two builds' bytes compare, times do not"
   , "--iters N -m glob PATTERN [--summed]"
   , "  one batch of N calls of one cell, for an instruction counter run outside"
+  , "--cells full|file:PATH [SELECT...] --list [--tables FORCED SUMMED]"
+  , "  the names of the cells selected, given tables each with its N, to check"
+  , "--cells full|file:PATH [SELECT...] [--out FILE] [--cpu C]"
+  , "  each cell timed alone, a line a cell, as its table entry is timed"
+  , "--cells full|file:PATH [SELECT...] --count [--reps R] [--out FILE]"
+  , "    [--cpu C] [--iters N | --tables FORCED SUMMED]"
+  , "  each cell's counts, to compare builds"
+  , "--compare A B [N]"
+  , "  two runs' lines of cells compared, B's against A's, to judge a change"
+  , "--compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B"
+  , "  the cells whose bytes differ between two builds' tables, to count"
   , ""
-  , "FILTER selects the rows whose names contain it.  The header comment of"
-  , "bench/Specialisation.hs describes every option."
+  , "FILTER selects the rows or cells whose names contain it, and SELECT is a"
+  , "FILTER, --forced, --summed or --shard I/K.  The header comment of"
+  , "bench/Specialisation.hs describes every option and gives recipes for"
+  , "comparing two builds."
   ]
 
 -- Fail with the usage, on an argument that starts with -- and that the table
