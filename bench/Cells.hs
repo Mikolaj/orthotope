@@ -13,15 +13,17 @@
 -- limitations under the License.
 
 -- The specialisation benchmark's cells one at a time, a line a cell, each timed
--- as its table entry is or counted in instructions and bytes a call, in one
--- of two selections: every cell or the cells a file names.  Specialisation's
--- header gives the options.
+-- as its table entry is or counted in instructions and bytes a call, in one of
+-- two selections: every cell or the cells a file names; and the cells whose
+-- bytes a call differ between two builds' tables, named as that file names
+-- them.  Specialisation's header gives the options.
 {-# LANGUAGE BangPatterns #-}
 {-# OPTIONS_GHC -fno-full-laziness #-}
-module Cells (cellFlags, cellsMain) where
+module Cells (cellFlags, cellsMain, compareBytes) where
 
 import Control.Exception (IOException, evaluate, try)
 import Control.Monad (foldM, forM, forM_, unless, void, when)
+import Data.Bifunctor (bimap)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import qualified Data.Map.Strict as M
@@ -318,22 +320,29 @@ sized :: Int -> Double -> Int
 sized per t =
   callsFor (read (printf "%.2f" (t / fromIntegral per)) * fromIntegral per)
 
--- A table the benchmark printed, each row's six figures by the row's name: a
--- line of seven fields whose first holds a slash.
+-- A table the benchmark printed, each row's six figures by the row's name.
 type Table = M.Map String [String]
 
 -- The two tables of --tables, the forced one's and the summed one's.
 readTables :: (FilePath, FilePath) -> IO (Either String (Table, Table))
-readTables (f, g) = do
+readTables fg = fmap (bimap M.fromList M.fromList) <$> tableRows fg
+
+-- The rows of a forced table and a summed one the benchmark printed, each row's
+-- name and six figures in its table's order: a line of seven fields whose first
+-- holds a slash.
+tableRows :: (FilePath, FilePath)
+          -> IO (Either String ([(String, [String])], [(String, [String])]))
+tableRows (f, g) = do
   got <- try ((,) <$> readFile' f <*> readFile' g)
   return $ case got of
     Left e -> Left $ show (e :: IOException)
     Right (tf, tg) -> (,) <$> table f tf <*> table g tg
  where
   table path text =
-    let t = M.fromList [ (row, fs) | l <- lines text, row : fs <- [words l]
-                                   , length fs == 6, '/' `elem` row ]
-    in if M.null t then Left (path ++ " has no table row") else Right t
+    case [ (row, fs) | l <- lines text, row : fs <- [words l]
+                     , length fs == 6, '/' `elem` row ] of
+      [] -> Left (path ++ " has no table row")
+      rows -> Right rows
 
 -- The N of a cell by its time in the table of its mode, none where the table
 -- has no number there.
@@ -407,3 +416,30 @@ countCells o out cells = do
           ++ figure bytes
     unless (status == "0") $ hPutStrLn stderr $ nm ++ ": status " ++ status
     return $! ok && status /= "2") True (unpacked cells)
+
+-- | The names of the cells whose bytes a call differ between two builds'
+-- tables, each build's forced and summed ones, and the exit, 2 where a table
+-- cannot be read or the two builds' tables list different rows.
+compareBytes :: (FilePath, FilePath) -> (FilePath, FilePath) -> IO ExitCode
+compareBytes a b = do
+  got <- (,) <$> tableRows a <*> tableRows b
+  case got of
+    (Left e, _) -> failed e
+    (_, Left e) -> failed e
+    (Right (fa, sa), Right (fb, sb))
+      | names fa /= names fb || names sa /= names sb ->
+          failed "the two builds' tables list different rows"
+      | otherwise -> do
+          putStr $ unlines $ moved "" fa fb ++ moved "summed:" sa sb
+          return ExitSuccess
+ where
+  failed e = do
+    hPutStrLn stderr $ "--compare-bytes: " ++ e
+    return $ ExitFailure 2
+  names = S.fromList . map fst
+  moved prefix xs ys =
+    let bytesB = M.fromList [ (row, drop 3 fs) | (row, fs) <- ys ]
+    in [ prefix ++ row ++ "/" ++ kind
+       | (row, fs) <- xs
+       , (kind, x, y) <- zip3 Rows.kinds (drop 3 fs) (bytesB M.! row)
+       , x /= "-", y /= x ]

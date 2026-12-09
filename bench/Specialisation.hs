@@ -85,7 +85,12 @@
 -- 2, whose lines it removes and which it counts again, so that a run stopped
 -- resumes, and given --cpu C it pins the process to CPU C.  Given --compare A
 -- B [N], it compares two such files, B's figures against A's, as Compare says,
--- listing the N worst cells, 20 by default.
+-- listing the N worst cells, 20 by default.  Given --compare-bytes FORCED_A
+-- SUMMED_A FORCED_B SUMMED_B, the tables of two builds A and B, it prints the
+-- cells whose bytes a call differ between them, one a line in A's tables' order
+-- and named as file:PATH takes them, passing over a cell to which A's tables
+-- give no bytes, and the exit is 2 where a table cannot be read or the two
+-- builds' tables list different rows.
 --
 -- The two tables, forced and summed, are compared and never combined: where
 -- they lead to different conclusions about a change, the divergence is
@@ -145,7 +150,7 @@ import System.Exit (exitWith)
 import Text.Printf (printf)
 
 import Call (Form (..), allocatedSecond)
-import Cells (cellFlags, cellsMain)
+import Cells (cellFlags, cellsMain, compareBytes)
 import Compare (compareFiles)
 import Harness (Mode (..), measure)
 import Materialize (Probe (..), probes)
@@ -160,7 +165,11 @@ main = do
     ["--compare", a, b] -> compareFiles a b 20 >>= exitWith
     ["--compare", a, b, k] | [(k', "")] <- reads k ->
       compareFiles a b k' >>= exitWith
+    ["--compare-bytes", fa, sa, fb, sb] ->
+      compareBytes (fa, sa) (fb, sb) >>= exitWith
     _ | "--compare" `elem` allArgs -> error "--compare A B [N]"
+      | "--compare-bytes" `elem` allArgs ->
+        error "--compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B"
       | any (`elem` cellFlags) allArgs -> cellsMain allArgs >>= exitWith
     _ -> case options (filter (/= "--summed") allArgs) of
       (Just k, Just pattern, _) -> counted mode k pattern
