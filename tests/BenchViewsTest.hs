@@ -258,7 +258,12 @@ specialised row b s mu = do
 -- The operations that compute their elements, rerank2 among them with the
 -- zip it applies, and unravel: boxed, they exceed the bound with their
 -- specialisation too, at each of their arms.  So does the row fromList.map,
--- its elements stored as the map's thunks; plain fromList stays bounded.
+-- its elements stored as the map's thunks; plain fromList stays bounded.  On
+-- these rows the bound on Storable and Unboxed, 32 bytes an element over boxed,
+-- is looser by what boxed allocates past them, up to 72 bytes an element
+-- at the large strided view on GHC HEAD 10.1.20261019 (2026-10-25): a lost
+-- specialisation of 48 bytes an element, the least the header records, passes
+-- on most of them.
 boxedExempt :: [String]
 boxedExempt = [ "/mapA", "/traverseA", "/zipWithA", "/zipWith3A", "/zipWith4A"
               , "/zipWith5A", "/generate", "/iota", "/iterateN", "/rerank2"

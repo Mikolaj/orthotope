@@ -17,9 +17,10 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector: over random views, but for
--- prop_fromVector, prop_rotate and prop_vZipWith, which zips the instances'
--- vectors, and with Int elements, and Word8 ones at Storable and Unboxed, but
+-- Unboxed and list instances of Vector, prop_share at the first three alone:
+-- over random views, but for prop_fromVector, prop_rotate, prop_vZipWith,
+-- which zips the instances' vectors, and prop_longRuns, over fixed views of
+-- long rows; with Int elements, and Word8 ones at Storable and Unboxed, but
 -- for prop_allSameA, whose elements are Doubles.  The list instance runs the
 -- generic code with the lists' own methods.
 module DynamicGTest(test) where
@@ -42,7 +43,7 @@ import Test.QuickCheck
   , counterexample, cover, elements, forAll, listOf
   , property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, Owns (..), View (..), adjustAt, applyOpG, failsIn, failsWith
+  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn, failsWith
   , forAllView
   , genBadOp, genElems, genOps, genShape, mkViewG, mkViewUpTo, opName, opShape
   , opSource, testPropertyN, upTo, valuesG )
@@ -52,12 +53,17 @@ test = testGroup "DynamicG" $
   backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
 -- The properties at each instance of Vector, with elements of an Elem type,
--- and allSameA's, whose elements are Doubles, where asked.
+-- allSameA's, whose elements are Doubles, where asked, and prop_share where a
+-- slice of the instance's vector shares its storage.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
-  [backend @V.Vector @a nan "boxed"] ++ unboxedBackends @a nan
-  ++ [backend @[] @a nan "list"]
+  [backend @V.Vector @a nan True "boxed"] ++ unboxedBackends @a nan
+  -- No prop_share at the list: a list's slice is cells of its own, so the
+  -- property would compare False with False.  The clauses on storage of
+  -- prop_pad and prop_copy, as constant there, stay, being parts of properties
+  -- that check more.
+  ++ [backend @[] @a nan False "list"]
 
 -- The properties at the Storable and Unboxed instances, whose code depends
 -- on the element type: the boxed and list instances access the elements only
@@ -66,14 +72,14 @@ unboxedBackends :: forall a . ( Elem a, Storable a, VU.Unbox a
                               , Owns (VU.Vector a) ) =>
                    Bool -> [Test]
 unboxedBackends nan =
-  [ backend @VS.Vector @a nan "Storable"
-  , backend @VU.Vector @a nan "Unboxed"
+  [ backend @VS.Vector @a nan True "Storable"
+  , backend @VU.Vector @a nan True "Unboxed"
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double, Elem a
                         , Owns (v a) ) =>
-           Bool -> String -> Test
-backend nan n = testGroup n $
+           Bool -> Bool -> String -> Test
+backend nan shares n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
   , testPropertyN "prop_compare" (prop_compare @v @a)
@@ -83,8 +89,10 @@ backend nan n = testGroup n $
   , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
   , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_copy" (prop_copy @v @a)
-  , testPropertyN "prop_share" (prop_share @v @a)
-  , testPropertyN "prop_zipWith" (prop_zipWith @v @a)
+  , testPropertyN "prop_longRuns" (prop_longRuns @v @a)
+  ] ++
+  [ testPropertyN "prop_share" (prop_share @v @a) | shares ] ++
+  [ testPropertyN "prop_zipWith" (prop_zipWith @v @a)
   , testPropertyN "prop_inView" (prop_inView @v @a)
   , testPropertyN "prop_update" (prop_update @v @a)
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
@@ -297,6 +305,22 @@ prop_copy v =
                      .&&. concatOuter [x] === x)
           .&&. traverseA (\ e -> ([e], e - 1)) x
                === (l, fromList xsh (map (subtract 1) l))
+
+-- prop_pad and prop_copy at views of two rows, each lying in order in the
+-- vector and apart from the other, of 5, 6, 64 or 65 elements: pad, normalize,
+-- force and the concatenations fill them at and past the run length from which
+-- the fill copies a run whole, 5 at boxed and 64 at Unboxed and at Storable
+-- Int, which the random views, of extents up to 4, rarely reach at 64.  The
+-- large rows that BenchRowsTest leaves out took that arm.  Storable copies a
+-- run of Word8 whole only from 512 elements, past the 256 distinct elements
+-- upTo gives; and Ranked's and Shaped's operations reach the fill through the
+-- same instances, so Dynamic's backends alone run this.
+prop_longRuns :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
+                 Property
+prop_longRuns =
+  forAll (elements [ View [2, r + 2] [Slice [(0, 2), (1, r)]]
+                   | r <- [5, 6, 64, 65] ]) $ \ v ->
+  prop_pad @v @a v .&&. prop_copy @v @a v
 
 -- toVector and normalize of a non-empty view share its vector exactly where its
 -- elements lie one after another in order in it, whatever the strides of its

@@ -12,9 +12,9 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The rows of the specialisation benchmark, which it times and
--- BenchRowsTest checks, each a call of an operation at the vector kinds
--- having it.
+-- The rows of the specialisation benchmark, which it times and BenchRowsTest
+-- checks at the small and the empty size, each a call of an operation at the
+-- vector kinds having it.
 module Rows (rows, kinds) where
 
 import Data.List (find)
