@@ -205,6 +205,12 @@ ops =
     , \ a -> obs (SG.update a us)
     , \ x -> obsD (DG.update x us) )
   , ("append", \ a -> obs (SG.append a a), \ x -> obsD (DG.append x x))
+  , ( "append of [1,3,4], itself and [0,3,4]"
+    , \ a -> obs (SG.append (SG.append s1 a) s0)
+    , \ x -> obsD (DG.append (DG.append d1 x) d0) )
+  , ( "append of [0,3,4], itself and [1,3,4]"
+    , \ a -> obs (SG.append (SG.append s0 a) s1)
+    , \ x -> obsD (DG.append (DG.append d0 x) d1) )
   , ( "concatOuter of itself, rev [1] and itself"
     , \ a -> obs (SG.concatOuter @6 [a, SG.rev @'[1] a, a])
     , \ x -> obsD (DG.concatOuter [x, DG.rev [1] x, x]) )
@@ -254,3 +260,9 @@ ops =
         f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
         f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
         us = [([1,2,3], 7), ([0,1,0], 5), ([1,2,3], 6)]
+        -- Arrays of other outer extents for append, at its arms for an empty
+        -- array on either side and its concatenation.
+        s1 = SG.fromList (upTo 12) :: SG.Array '[1,3,4] v a
+        s0 = SG.fromList [] :: SG.Array '[0,3,4] v a
+        d1 = DG.fromList [1,3,4] (upTo 12) :: DG.Array v a
+        d0 = DG.fromList [0,3,4] [] :: DG.Array v a

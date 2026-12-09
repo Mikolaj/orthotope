@@ -48,7 +48,7 @@ import Test.QuickCheck
   , property, suchThat, (.&&.), (===) )
 import Views
   ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, forAllView, genBadOp
-  , mkViewUpTo, nested, obsD, opName, testPropertyN, upTo, viewShape )
+  , genElems, mkViewUpTo, nested, obsD, opName, testPropertyN, upTo, viewShape )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -110,15 +110,16 @@ sameAs a b = ioProperty $ do
     _ -> counterexample (see ra ++ " /= " ++ see rb) False
   where see = either (\ (ErrorCall e) -> "error " ++ e) show
 
--- A random view, as a Ranked array of its rank, gives what it does as a
--- Dynamic array or a list: its elements, their reductions and right fold,
--- its order against an array of its elements with at most one of them
--- changed, the results of normalize, mapA, zipWithA, zipWith3A, zipWith4A,
--- zipWith5A, update, reduce, pad, append and reshape to one dimension; and it
--- reads back from its show.  The zips of three to five arrays with the view
--- padded as an argument, update at the index its shape is, and concatOuter of
--- the view and an array of its shape fail as Dynamic's do or, on a scalar, give
--- what they do.
+-- A random view, as a Ranked array of its rank, gives what it does as a Dynamic
+-- array or a list: its elements, their reductions and right fold, its order
+-- against an array of its elements with at most one of them changed, the
+-- results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+-- update, reduce, pad, append of the view and itself, append and concatOuter
+-- of the view and, on either side, an array of any outer extent up to 4, and
+-- reshape to one dimension; and it reads back from its show.  The zips of three
+-- to five arrays with the view padded as an argument, update at the index its
+-- shape is, and concatOuter of the view and an array of its shape fail as
+-- Dynamic's do or, on a scalar, give what they do.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
@@ -135,8 +136,12 @@ prop_views v = forAllView v $ \ (x :: DG.Array v a) ->
           rp = RG.pad ps 0 r
           xp = DG.pad ps 0 x
       in  forAll (choose (0, length l)) $ \ i ->
+          forAll (choose (0, 4)) $ \ k ->
+          forAll (genElems (-9, 9) (k * product (drop 1 xsh))) $ \ ws ->
           let l' = adjustAt i (+ 1) l
               r' = RG.fromList xsh l' :: RG.Array n v a
+              xw = DG.fromList (k : drop 1 xsh) ws
+              rw = toR xw :: RG.Array n v a
           in  RG.toList r === l .&&. RG.toVector r === DG.toVector x
               .&&. RG.toList (RG.normalize r) === l
               .&&. RG.sumA r === sum l .&&. RG.productA r === product l
@@ -158,7 +163,11 @@ prop_views v = forAllView v $ \ (x :: DG.Array v a) ->
               .&&. RG.unScalar (RG.reduce (+) 0 r) === sum l
               .&&. obs rp === obsD xp
               .&&. (if null xsh then property True
-                    else obs (RG.append r r) === obsD (DG.append x x))
+                    else obs (RG.append r r) === obsD (DG.append x x)
+                         .&&. obs (RG.append r rw) === obsD (DG.append x xw)
+                         .&&. obs (RG.append rw r) === obsD (DG.append xw x)
+                         .&&. obs (RG.concatOuter [rw, r, rw])
+                              === obsD (DG.concatOuter [xw, x, xw]))
               .&&. obs (RG.reshape @1 @n [length l] r)
                    === obsD (DG.reshape [length l] x)
               .&&. read (show r) === r

@@ -270,10 +270,12 @@ layoutOf (DG.A _ t) = (I.offset t, I.strides t, I.vLength (I.values t))
 -- normalize gives the view as a normal array, its elements in a vector of just
 -- their number, at offset 0 and with natural strides, and force the same in
 -- storage of its own; reshape to one dimension, append and concatOuter of the
--- view and a normal array of its shape and of the view and itself, zipWithA of
--- the two either way round, and traverseA in the applicative of pairs agree
--- with the lists; concatOuter of the view alone, a concatenation of one part,
--- is the view; and append and concatOuter fail on scalars.
+-- view and a normal array of its shape, of the view and itself and of the view
+-- and, on either side, a normal array of any outer extent up to 4, zipWithA of
+-- the view and the array of its shape either way round, and traverseA in the
+-- applicative of pairs agree with the lists; concatOuter of the view alone, a
+-- concatenation of one part, is the view; and append and concatOuter fail on
+-- scalars.
 prop_copy :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
              View -> Property
 prop_copy v =
@@ -282,7 +284,10 @@ prop_copy v =
       l = toList x
       n = length l
   in  forAll (genElems (-9, 9) n) $ \ ys ->
+      forAll (choose (0, 4)) $ \ k ->
+      forAll (genElems (-9, 9) (k * product (drop 1 xsh))) $ \ ws ->
       let y = fromList xsh ys
+          w = fromList (k : drop 1 xsh) ws
           z = normalize x
           fx = force x
       in  toList z === l .&&. layoutOf z === (0, drop 1 (scanr (*) 1 xsh), n)
@@ -302,6 +307,9 @@ prop_copy v =
                      .&&. toList (concatOuter [x, y, y]) === l ++ ys ++ ys
                      .&&. toList (append x x) === l ++ l
                      .&&. toList (concatOuter [x, x]) === l ++ l
+                     .&&. toList (append x w) === l ++ ws
+                     .&&. toList (append w x) === ws ++ l
+                     .&&. toList (concatOuter [w, x, w]) === ws ++ l ++ ws
                      .&&. concatOuter [x] === x)
           .&&. traverseA (\ e -> ([e], e - 1)) x
                === (l, fromList xsh (map (subtract 1) l))
@@ -428,9 +436,12 @@ prop_fromVector =
   forAll (choose (0, 9)) $ \ n ->
   let n' = length xs
       vec = I.vSlice k n' (I.vFromList (replicate k 99 ++ xs ++ replicate m 99))
+      wrongSize ys =
+        failsWith ("fromVector: size mismatch " ++ show (sh, length ys))
+                  (fromVector sh (I.vFromList ys) :: Array v a)
   in  fromVector sh vec === (fromList sh xs :: Array v a)
-      .&&. failsWith ("fromVector: size mismatch " ++ show (sh, n' + 1))
-                     (fromVector sh (I.vFromList (0 : xs)) :: Array v a)
+      .&&. wrongSize (0 : xs)
+      .&&. conjoin [ wrongSize (drop 1 xs) | n' > 0 ]
       .&&. iterateN n (* 3) 1
            === (fromList [n] (take n (iterate (* 3) 1)) :: Array v a)
 
