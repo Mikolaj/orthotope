@@ -12,9 +12,10 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The specialisation benchmark's cells one at a time, a line a cell, each
--- timed as its table entry is or counted in instructions and bytes a call.
--- Specialisation's header gives the options.
+-- The specialisation benchmark's cells one at a time, a line a cell, each timed
+-- as its table entry is or counted in instructions and bytes a call, in one
+-- of two selections: every cell or the cells a file names.  Specialisation's
+-- header gives the options.
 {-# LANGUAGE BangPatterns #-}
 {-# OPTIONS_GHC -fno-full-laziness #-}
 module Cells (cellFlags, cellsMain) where
@@ -22,7 +23,7 @@ module Cells (cellFlags, cellsMain) where
 import Control.Exception (IOException, evaluate, try)
 import Control.Monad (foldM, forM, forM_, unless, void, when)
 import Data.IORef (newIORef, readIORef, writeIORef)
-import Data.List (isInfixOf, isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf, stripPrefix)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Set as S
@@ -48,7 +49,7 @@ cellFlags :: [String]
 cellFlags = [ "--cells", "--forced", "--list", "--count", "--reps", "--tables"
             , "--out", "--shard", "--cpu" ]
 
-data Selection = Full
+data Selection = Full | File FilePath
 
 data Options = Options
   { optCells :: Maybe Selection
@@ -70,7 +71,10 @@ options o args = case args of
   [] -> Right o {optPatterns = reverse (optPatterns o)}
   "--cells" : s : as -> case s of
     "full" -> options o {optCells = Just Full} as
-    _ -> Left $ "--cells " ++ s ++ ": not full"
+    _ | Just path <- stripPrefix "file:" s ->
+        options o {optCells = Just (File path)} as
+      | otherwise ->
+        Left $ "--cells " ++ s ++ ": not full or file:PATH"
   "--forced" : as -> options o {optForced = True} as
   "--summed" : as -> options o {optSummed = True} as
   "--list" : as -> options o {optList = True} as
@@ -109,19 +113,20 @@ cellName :: Cell -> String
 cellName (Cell nm _ _ _ _) = nm
 
 -- The cells of the selection that the options keep but those the output file
--- has, each with its N where tables are given, and the names of the cells kept
--- to which the tables give no time.  Every list of cells is local and built
--- anew at each call, full laziness being off in this module, so that none of
--- them, nor the tables, stays live while the cells are measured: as a list of
--- strings the names of every cell took some 30 MB, which each major collection
--- inside a batch copied.
+-- has, each with its N where tables are given, the names the selection lists
+-- that no cell has, and the names of the cells kept to which the tables give no
+-- time, filed holding the names of the file of --cells file:PATH.  Every list
+-- of cells is local and built anew at each call, full laziness being off in
+-- this module, so that none of them, nor the tables, stays live while the cells
+-- are measured: as a list of strings the names of every cell took some 30 MB,
+-- which each major collection inside a batch copied.
 {-# NOINLINE select #-}
-select :: Options -> Selection -> S.Set String -> Maybe (Table, Table)
-       -> IO (Packed, [String])
-select o sel have tables = do
+select :: Options -> Selection -> [String] -> S.Set String
+       -> Maybe (Table, Table) -> IO (Packed, [String], [String])
+select o sel filed have tables = do
   todo <- packed [ (c, n) | (c, Just n) <- withN ]
-  _ <- evaluate (length untimed)
-  return (todo, untimed)
+  _ <- evaluate (length missing + length untimed)
+  return (todo, missing, untimed)
  where
   remaining = [ c | c <- sharded, not (S.member (cellName c) have) ]
   withN = case tables of
@@ -135,8 +140,12 @@ select o sel have tables = do
     | (prefix, mode) <- [("", Forced), ("summed:", Summing)]
     , (row, per, cells) <- Rows.rows
     , (k, kind, Just _) <- zip3 [0 ..] Rows.kinds (cells Viewed) ]
-  listed = case sel of
-    Full -> catalogue
+  byName = M.fromList [ (cellName c, c) | c <- catalogue ]
+  named nms = ( [ c | nm <- nms, Just c <- [M.lookup nm byName] ]
+              , [ nm | nm <- nms, not (M.member nm byName) ] )
+  (listed, missing) = case sel of
+    Full -> (catalogue, [])
+    File _ -> named filed
   kept = [ c | c@(Cell nm mode _ _ _) <- listed
              , case mode of
                  Forced -> optForced o || not (optSummed o)
@@ -146,14 +155,14 @@ select o sel have tables = do
     Nothing -> kept
     Just (i, k) -> [ c | (j, c) <- zip [0 :: Int ..] kept, j `mod` k == i ]
 
--- | A run of cells, given every argument, and its exit: 2 where an option or a
--- table is wrong, the CPU could not be taken, a cell kept has no time in the
--- tables or a cell was not counted.
+-- | A run of cells, given every argument, and its exit: 2 where an option, a
+-- table, the file of names or a listed name is wrong, the CPU could not be
+-- taken, a cell kept has no time in the tables or a cell was not counted.
 cellsMain :: [String] -> IO ExitCode
 cellsMain args = case options defaults args of
   Left e -> failed e
   Right o -> case optCells o of
-    Nothing -> failed "--cells full selects the cells"
+    Nothing -> failed "--cells full or file:PATH selects the cells"
     Just _ | isJust (optIters o) && not (optCount o) ->
              failed "--iters, given --cells, is the count of --count"
            | isJust (optIters o) && isJust (optTables o) ->
@@ -162,15 +171,20 @@ cellsMain args = case options defaults args of
              failed "--tables sizes the counts of --count"
     Just sel -> do
       got <- traverse readTables (optTables o)
+      filed <- case sel of
+        File path -> readNames path
+        _ -> return (Right [])
       pinned <- maybe (return (Right ())) Counter.pin (optCpu o)
-      case (sequence got, pinned) of
-        (Left e, _) -> failed $ "--tables: " ++ e
-        (_, Left e) -> failed $ "--cpu: " ++ e
-        (Right tables, Right ()) -> do
+      case (sequence got, filed, pinned) of
+        (Left e, _, _) -> failed $ "--tables: " ++ e
+        (_, Left e, _) -> failed $ "--cells file:" ++ e
+        (_, _, Left e) -> failed $ "--cpu: " ++ e
+        (Right tables, Right names, Right ()) -> do
           have <- case optOut o of
             Just f | not (optList o) -> written f
             _ -> return S.empty
-          (cells, untimed) <- select o sel have tables
+          (cells, missing, untimed) <- select o sel names have tables
+          forM_ missing $ \ nm -> hPutStrLn stderr $ "no cell " ++ nm
           forM_ untimed $ \ nm ->
             hPutStrLn stderr $ "no time of " ++ nm ++ " in the tables"
           ok <- if optList o
@@ -180,9 +194,24 @@ cellsMain args = case options defaults args of
                                ++ if isJust tables then '\t' : show n else ""
                   return True
                 else run o cells
-          return $ if ok && null untimed then ExitSuccess else ExitFailure 2
+          return $ if ok && null missing && null untimed then ExitSuccess
+                   else ExitFailure 2
  where
   failed e = hPutStrLn stderr e >> return (ExitFailure 2)
+
+-- The names of the file, one a line, or why they are not to be taken: the file
+-- cannot be read or gives a name twice, which would be counted twice.
+readNames :: FilePath -> IO (Either String [String])
+readNames path = do
+  got <- try (readFile' path)
+  return $ case got of
+    Left e -> Left $ show (e :: IOException)
+    Right text ->
+      let names = lines text
+          times = M.fromListWith (+) [ (nm, 1 :: Int) | nm <- names ]
+          twice = M.keys (M.filter (> 1) times)
+      in if null twice then Right names
+         else Left $ path ++ " gives twice " ++ unwords twice
 
 -- The cells measured or counted, each line written as its cell ends; whether
 -- every cell was counted.
