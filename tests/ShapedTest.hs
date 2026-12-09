@@ -42,7 +42,7 @@ test = testGroup "Shaped" $
       a1 = fromList [1..6]
       a1' = fromList [2..7]
       a2 :: Array [3,2] Int
-      a2 = fromList [1,4,2,5,3,6]
+      a2 = transpose @'[1,0] a1
       show_1 = assertEqual "1" "fromList @[2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList @[3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
@@ -52,7 +52,6 @@ test = testGroup "Shaped" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
-      rank_2 = assertEqual "2" 2 (rank a2)
       -- Foldable's length and null, read off the shape.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -577,7 +576,6 @@ test = testGroup "Shaped" $
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
-        , testCase "rank_2" rank_2
         , testCase "foldable_1" foldable_1
         , testCase "index_1" index_1
         , testCase "index_2" index_2

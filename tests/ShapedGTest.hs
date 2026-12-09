@@ -17,10 +17,10 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- Shaped arrays against Dynamic ones, at the boxed, Storable, Unboxed and
--- list instances of Vector, with Int and Word8 elements: the random views
--- of the dynamic test modules as Shaped arrays of their shapes, and Shaped
--- operations, with their arguments fixed in the types, on arrays of one
--- shape in several layouts.
+-- list instances of Vector, with Int elements, and Word8 ones at Storable and
+-- Unboxed: the random views of the dynamic test modules as Shaped arrays of
+-- their shapes, and Shaped operations, with their arguments fixed in the types,
+-- on arrays of one shape in several layouts.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I
@@ -45,15 +45,21 @@ import Views
 
 test :: Test
 test = testGroup "ShapedG" $
-  backends @Int ++ [testGroup "Word8" (backends @Word8)]
+  backends @Int ++ [testGroup "Word8" (unboxedBackends @Word8)]
 
 -- The properties at each instance of Vector, with elements of an Elem type.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a) => [Test]
 backends =
-  [ backend @V.Vector @a "boxed"
-  , backend @VS.Vector @a "Storable"
+  [backend @V.Vector @a "boxed"] ++ unboxedBackends @a
+  ++ [backend @[] @a "list"]
+
+-- The properties at the Storable and Unboxed instances, whose code depends
+-- on the element type: the boxed and list instances access the elements only
+-- through their classes' methods, which the Int elements exercise as well.
+unboxedBackends :: forall a . (Elem a, Storable a, VU.Unbox a) => [Test]
+unboxedBackends =
+  [ backend @VS.Vector @a "Storable"
   , backend @VU.Vector @a "Unboxed"
-  , backend @[] @a "list"
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)

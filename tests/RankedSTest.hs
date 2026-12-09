@@ -262,7 +262,8 @@ test = testGroup "RankedS" $
                                  (rerank @1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
       -- pad, reshape and index need not know the rank of the array they take,
-      -- nor index that its elements are Storable.
+      -- nor index that its elements are Storable.  Compiling the signatures
+      -- below is the check; the comparison only uses the bindings.
       constraints_1 = assertEqual "1" (pad [(1,1)] 0 a1,
                                        reshape [6] a1 :: Array 1 Int,
                                        index a1 1)

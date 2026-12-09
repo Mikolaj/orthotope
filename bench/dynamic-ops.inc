@@ -9,9 +9,9 @@
 -- arm; at ROWS 0 only the calls an empty array takes.
 OPS :: Form -> View -> [Call]
 OPS form view =
-  [ call "size" (\ a -> ARR.size a) t
-  , call "shapeL" (\ a -> ARR.shapeL a) t
-  , call "rank" (\ a -> ARR.rank a) t
+  [ callOnce "size" (\ a -> ARR.size a) t
+  , callOnce "shapeL" (\ a -> ARR.shapeL a) t
+  , callOnce "rank" (\ a -> ARR.rank a) t
   , call "toList" (\ a -> sum (ARR.toList a)) t
   , callOnce "fromList" (\ xs -> ARR.fromList [ROWS, cols] xs)
                         (take (ROWS * cols) elemsFrom)
@@ -202,8 +202,8 @@ OPS form view =
   , call "<$" (\ a -> x0 <$ a) t
   , call "fold" (\ a -> fold a) (fmap Sum t)
   , call "foldr" (\ a -> foldr (+) 0 a) t
-  , call "length" (\ a -> length a) t
-  , call "null" (\ a -> null a) t
+  , callOnce "length" (\ a -> length a) t
+  , callOnce "null" (\ a -> null a) t
   , call "traverse" (\ a -> runIdentity (traverse (\ x -> Identity (x + 1)) a))
                     t
   , call "sequenceA" (\ a -> runIdentity (sequenceA a)) (fmap Identity t)

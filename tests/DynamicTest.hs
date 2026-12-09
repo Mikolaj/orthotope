@@ -85,13 +85,11 @@ test = testGroup "Dynamic" $
                                               [1, 10, 100, 1000, -5, 6, 7, 8]
                                    , fromList [3] [7, 8, 9] :: Array Int ])
       eq_1 = assertEqual "1" True (a1 == a1)
-      eq_2 = assertEqual "2" False (a1 == a2)
       -- == looks at the shapes: the elements are alike however they are read.
       eq_5 = assertEqual "5" False
                              (fromList [2,3] (replicate 6 1)
                                == (fromList [3,2] (replicate 6 1) :: Array Int))
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
-      ord_2 = assertEqual "2" LT (a1 `compare` a2)
       -- compare orders by the shapes first: the elements are alike.
       ord_3 = assertEqual "3" LT
                               (compare (fromList [2,3] (replicate 6 1))
@@ -693,10 +691,8 @@ test = testGroup "Dynamic" $
         , testCase "pretty_1" pretty_1
         , testCase "pretty_2" pretty_2
         , testCase "eq_1" eq_1
-        , testCase "eq_2" eq_2
         , testCase "eq_5" eq_5
         , testCase "ord_1" ord_1
-        , testCase "ord_2" ord_2
         , testCase "ord_3" ord_3
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2

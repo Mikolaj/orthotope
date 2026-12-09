@@ -19,9 +19,9 @@
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
 -- Unboxed and list instances of Vector: over random views, but for
 -- prop_fromVector, prop_rotate and prop_vZipWith, which zips the instances'
--- vectors, and with Int and Word8 elements, but for prop_allSameA, whose
--- elements are Doubles.  The list instance runs the generic code with the
--- lists' own methods.
+-- vectors, and with Int elements, and Word8 ones at Storable and Unboxed, but
+-- for prop_allSameA, whose elements are Doubles.  The list instance runs the
+-- generic code with the lists' own methods.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -49,17 +49,25 @@ import Views
 
 test :: Test
 test = testGroup "DynamicG" $
-  backends @Int True ++ [testGroup "Word8" (backends @Word8 False)]
+  backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
 -- The properties at each instance of Vector, with elements of an Elem type,
 -- and allSameA's, whose elements are Doubles, where asked.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
-  [ backend @V.Vector @a nan "boxed"
-  , backend @VS.Vector @a nan "Storable"
+  [backend @V.Vector @a nan "boxed"] ++ unboxedBackends @a nan
+  ++ [backend @[] @a nan "list"]
+
+-- The properties at the Storable and Unboxed instances, whose code depends
+-- on the element type: the boxed and list instances access the elements only
+-- through their classes' methods, which the Int elements exercise as well.
+unboxedBackends :: forall a . ( Elem a, Storable a, VU.Unbox a
+                              , Owns (VU.Vector a) ) =>
+                   Bool -> [Test]
+unboxedBackends nan =
+  [ backend @VS.Vector @a nan "Storable"
   , backend @VU.Vector @a nan "Unboxed"
-  , backend @[] @a nan "list"
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double, Elem a

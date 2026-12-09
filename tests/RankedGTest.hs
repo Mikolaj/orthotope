@@ -18,13 +18,12 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
--- Ranked arrays against Dynamic ones, at the boxed, Storable, Unboxed
--- and list instances of Vector, with Int and Word8 elements: the random
--- views of the dynamic test modules as Ranked arrays of their ranks,
--- every operation of those views and invalid ones done by Ranked, and
--- the operations whose ranks their types fix on the random views of rank
--- 3, rotate also on those of ranks 1 and 2, and the arrays built from
--- nothing.
+-- Ranked arrays against Dynamic ones, at the boxed, Storable, Unboxed and
+-- list instances of Vector, with Int elements, and Word8 ones at Storable and
+-- Unboxed: the random views of the dynamic test modules as Ranked arrays of
+-- their ranks, every operation of those views and invalid ones done by Ranked,
+-- and the operations whose ranks their types fix on the random views of rank 3,
+-- rotate also on those of ranks 1 and 2, and the arrays built from nothing.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -53,15 +52,21 @@ import Views
 
 test :: Test
 test = testGroup "RankedG" $
-  backends @Int ++ [testGroup "Word8" (backends @Word8)]
+  backends @Int ++ [testGroup "Word8" (unboxedBackends @Word8)]
 
 -- The properties at each instance of Vector, with elements of an Elem type.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a) => [Test]
 backends =
-  [ backend @V.Vector @a "boxed"
-  , backend @VS.Vector @a "Storable"
+  [backend @V.Vector @a "boxed"] ++ unboxedBackends @a
+  ++ [backend @[] @a "list"]
+
+-- The properties at the Storable and Unboxed instances, whose code depends
+-- on the element type: the boxed and list instances access the elements only
+-- through their classes' methods, which the Int elements exercise as well.
+unboxedBackends :: forall a . (Elem a, Storable a, VU.Unbox a) => [Test]
+unboxedBackends =
+  [ backend @VS.Vector @a "Storable"
   , backend @VU.Vector @a "Unboxed"
-  , backend @[] @a "list"
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)

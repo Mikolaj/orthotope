@@ -40,7 +40,9 @@
 -- The bitcasts, having no boxed counterpart, go unchecked, and a row
 -- the Unboxed calls lack, a conversion between the families, is checked
 -- at Storable alone.  A check of the calls of one name fails where it
--- selects none.
+-- selects none.  The bounds, being per element of the large view, check nothing
+-- of a call that touches few of its elements, such as size's, scalar's or
+-- index's.
 -- And that fillStrided, which clients outside the array modules call,
 -- allocates at most 16 bytes an element at Storable and Unboxed, its result's
 -- 8, where at Unboxed a call through a copy compiled for any vector type,
@@ -699,23 +701,14 @@ classViews =
      | (n, s, ts) <- [ ("scaled-super-r3", [40, 50, 30], [4547, 91, 3])
                      , ("scaled-rank1-m1", [300000], [5])
                      , ("scaled-r5", [3,5,7,11,13], [14245,2849,407,37,3]) ] ]
+  -- One run length for each route of the fill at Storable Doubles, stepped
+  -- at an even length and an odd one and copied whole from intoBits64's copy
+  -- threshold on, a longer run of each kind taking the same route; and runs of
+  -- two dimensions.
   ++ [ (n, mkRuns s)
      | (n, s) <- [ ("runs-2",        [900000, 2])
                  , ("runs-3",        [600000, 3])
-                 , ("runs-4",        [450000, 4])
-                 , ("runs-5",        [360000, 5])
-                 , ("runs-7",        [257142, 7])
-                 , ("runs-9",        [200000, 9])
-                 , ("runs-32",       [56250, 32])
-                 , ("runs-48",       [37500, 48])
                  , ("runs-64",       [28125, 64])
-                 , ("runs-96",       [18750, 96])
-                 , ("runs-256",      [7031, 256])
-                 , ("runs-512",      [3515, 512])
-                 , ("runs-1024",     [1757, 1024])
-                 , ("runs-4096",     [439, 4096])
-                 , ("runs-16384",    [109, 16384])
-                 , ("runs-65536",    [27, 65536])
                  , ("runs-r3-48x30", [1250, 48, 30]) ] ]
   ++ [ (n, mkFlip rs s)
      | (n, rs, s) <- [ ("flip-whole-square", [0, 1], [1341, 1341])

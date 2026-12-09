@@ -76,7 +76,8 @@ test = testGroup "DynamicS" $
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
       index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
-      -- index need not know that the elements are Storable.
+      -- index need not know that the elements are Storable.  Compiling the
+      -- signature below is the check; the comparison only uses the binding.
       constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
         where indexN :: Array a -> Int -> Array a
               indexN a i = index a i

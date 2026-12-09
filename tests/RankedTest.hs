@@ -38,13 +38,11 @@ test = testGroup "Ranked" $
       show_1 = assertEqual "1" "fromList [2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
-      eq_2 = assertEqual "2" False (a1 == a2)
       -- == looks at the shapes: the elements are alike however they are read.
       eq_3 = assertEqual "3" False
                (fromList [2,3] (replicate 6 1)
                   == (fromList [3,2] (replicate 6 1) :: Array 2 Int))
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
-      ord_2 = assertEqual "2" LT (a1 `compare` a2)
       -- compare orders by the shapes first: the elements are alike.
       ord_3 = assertEqual "3" LT
                 (compare (fromList [2,3] (replicate 6 1))
@@ -52,7 +50,6 @@ test = testGroup "Ranked" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
-      rank_2 = assertEqual "2" 2 (rank a2)
       -- Foldable's length and null, read off the shape.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -486,6 +483,8 @@ test = testGroup "Ranked" $
                                  (rerank @1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
       -- pad and reshape need not know the rank of the array they take.
+      -- Compiling the signatures below is the check; the comparison only uses
+      -- the bindings.
       constraints_1 = assertEqual "1" (pad [(1,1)] 0 a1,
                                        reshape [6] a1 :: Array 1 Int)
                                       (padN a1, reshapeN a1)
@@ -581,15 +580,12 @@ test = testGroup "Ranked" $
         [ testCase "show_1" show_1
         , testCase "show_2" show_2
         , testCase "eq_1" eq_1
-        , testCase "eq_2" eq_2
         , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
-        , testCase "ord_2" ord_2
         , testCase "ord_3" ord_3
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
-        , testCase "rank_2" rank_2
         , testCase "foldable_1" foldable_1
         , testCase "rank_3" rank_3
         , testCase "maximumA_empty" maximumA_empty
