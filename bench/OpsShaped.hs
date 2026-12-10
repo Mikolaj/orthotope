@@ -91,6 +91,7 @@ type ShO (r :: Nat) (c :: Nat) = '[r + c - 1]
 type Col1 (r :: Nat) = '[r, 1]
 type Emp (c :: Nat) = '[0, c]
 type SlNR (r :: Nat) (c :: Nat) = '[ '(0, r), '(0, c - 1)]
+type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
 
 #define FAMILY_OPS "shaped-ops.inc"
 
@@ -110,6 +111,7 @@ type SlNR (r :: Nat) (c :: Nat) = '[ '(0, r), '(0, c - 1)]
 #define COL1 (Col1 ROWS)
 #define EMP (Emp COLS)
 #define SLNR (SlNR ROWS COLS)
+#define SLC (SlC ROWS)
 
 #define ROWS 400
 #define COLS 500

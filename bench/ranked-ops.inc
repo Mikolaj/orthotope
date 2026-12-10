@@ -58,6 +58,7 @@ OPS form view =
   , call "pad.outer" (\ a -> ARR.pad [(1, 1)] 0 a) t
   , call "pad.rank3" (\ a -> ARR.pad [(0, 0), (1, 1), (1, 1)] 0 a) t31
   , call "mapA" (\ a -> ARR.mapA (+ 1) a) t
+  , call "mapA.column" (\ a -> ARR.mapA (+ 1) a) tc
   , call "zipWithA" (\ (a, b) -> ARR.zipWithA (+) a b) (t, tn)
   , call "zipWithA.singleR" (\ a -> ARR.zipWithA (+) a c) t
   , call "zipWith3A" (\ (a, b) -> ARR.zipWith3A (\ x y z -> x + y + z) a b a)
@@ -174,6 +175,7 @@ OPS form view =
   , call "convert" (\ a -> convert a :: CONV.Array 2 Double) t
   , call "convertE" (\ a -> convertE a :: Either String (CONV.Array 2 Double)) t
   , call "convert.rank5" (\ a -> convert a :: CONV.Array 5 Double) tx
+  , call "convert.column" (\ a -> convert a :: CONV.Array 2 Double) tc
 #if defined(BOXED) || defined(STORABLE)
   , callOnce "convert.dynamic" (\ a -> convert a :: CD.Array Double) t
   , callOnce "convertE.dynamic"
@@ -243,8 +245,9 @@ OPS form view =
   -- throughout; the view under a dimension of two elements at stride 0, and
   -- among five dimensions, the outermost of one element and two between its
   -- own two, of two elements at stride 0 and of one, each beside its order's
-  -- so; the view under a dimension of one element; and the view less its last
-  -- column, its rows of the other parity.
+  -- so; the view under a dimension of one element; the view less its last
+  -- column, its rows of the other parity; and the view's first column, its
+  -- inner dimension of one element.
   tn = ARR.normalize t
   c = ARR.constant [ROWS, cols] x0 `asTypeOf` t
   t3 = ARR.broadcast [1, 2] [2, ROWS, cols] t :: ARR.Array 3 Double
@@ -253,6 +256,7 @@ OPS form view =
   txn = ARR.broadcast [1, 4] [1, ROWS, 2, 1, cols] tn `asTypeOf` tx
   t31 = ARR.broadcast [1, 2] [1, ROWS, cols] t :: ARR.Array 3 Double
   tnr = ARR.slice [(0, ROWS), (0, cols - 1)] t
+  tc = ARR.slice [(0, ROWS), (0, 1)] t
   -- The view's first row, its type used by rows at every ROWS and its value
   -- only by rows under ROWS > 0.
   row = ARR.index t 0 :: ARR.Array 1 Double

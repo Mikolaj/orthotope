@@ -4,11 +4,11 @@
 -- internal module, CONV the module of the kind convert converts to, BOXED or
 -- STORABLE defined at those kinds, CD and CR the kind's Dynamic and Ranked
 -- modules at the boxed and Storable kinds, and SHT, FLAT, ROW1, SL, CAT, NN,
--- SHR, SLR, SHW, SH3, SH13, SH5, SHB, SHO, WINO, COL1, EMP, SLNR, TW4 to TW6
--- and TWN the type arguments of the size.  After an operation's call come those
--- of the arms it leaves untaken, each named for its operation and its arm; at
--- ROWS 0 only the calls an empty array takes, on every view but the window,
--- whose type has no array of no rows.
+-- SHR, SLR, SHW, SH3, SH13, SH5, SHB, SHO, WINO, COL1, EMP, SLNR, SLC, TW4 to
+-- TW6 and TWN the type arguments of the size.  After an operation's call come
+-- those of the arms it leaves untaken, each named for its operation and its
+-- arm; at ROWS 0 only the calls an empty array takes, on every view but the
+-- window, whose type has no array of no rows.
 OPS :: Form -> View -> [Call]
 OPS form view =
   [ callOnce "size" (\ a -> ARR.size a) t
@@ -62,6 +62,7 @@ OPS form view =
   , call "pad.outer" (\ a -> ARR.pad @Pads1 0 a) t
   , call "pad.rank3" (\ a -> ARR.pad @Pads3 0 a) t31
   , call "mapA" (\ a -> ARR.mapA (+ 1) a) t
+  , call "mapA.column" (\ a -> ARR.mapA (+ 1) a) tc
   , call "zipWithA" (\ (a, b) -> ARR.zipWithA (+) a b) (t, tn)
   , call "zipWithA.singleR" (\ a -> ARR.zipWithA (+) a c) t
   , call "zipWith3A" (\ (a, b) -> ARR.zipWith3A (\ x y z -> x + y + z) a b a)
@@ -172,6 +173,7 @@ OPS form view =
   , call "convertE" (\ a -> convertE a :: Either String (CONV.Array SH Double))
                     t
   , call "convert.rank5" (\ a -> convert a :: CONV.Array SH5 Double) tx
+  , call "convert.column" (\ a -> convert a :: CONV.Array COL1 Double) tc
 #if defined(BOXED) || defined(STORABLE)
   , callOnce "convert.dynamic" (\ a -> convert a :: CD.Array Double) t
   , callOnce "convertE.dynamic"
@@ -243,8 +245,9 @@ OPS form view =
   -- throughout; the view under a dimension of two elements at stride 0, and
   -- among five dimensions, the outermost of one element and two between its
   -- own two, of two elements at stride 0 and of one, each beside its order's
-  -- so; the view under a dimension of one element; and the view less its last
-  -- column, its rows of the other parity.
+  -- so; the view under a dimension of one element; the view less its last
+  -- column, its rows of the other parity; and the view's first column, its
+  -- inner dimension of one element.
   tn = ARR.normalize t
   c = ARR.constant @SH x0
   t3 = ARR.broadcast @Bc12 @SH3 t
@@ -253,6 +256,7 @@ OPS form view =
   txn = ARR.broadcast @Bc14 @SH5 tn
   t31 = ARR.broadcast @Bc12 @SH13 t
   tnr = ARR.slice @SLNR t
+  tc = ARR.slice @SLC t
   -- The view's first row, its type used by rows at every ROWS and its value
   -- only by rows under ROWS > 0.
   row = ARR.index t 0
