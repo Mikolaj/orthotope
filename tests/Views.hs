@@ -179,7 +179,9 @@ okStrides = mapM (const (choose (1, 3)))
 okWindows :: [Int] -> Gen [Int]
 okWindows = mapM (\ s -> choose (0, s))
 
--- An operation valid on an array of the given shape.
+-- An operation valid on an array of the given shape.  A window spans at most
+-- two leading dimensions of positive extent, as a broadcast adds at most two:
+-- one over every dimension would double the rank at each window.
 genOp :: [Int] -> Gen Op
 genOp sh = oneof $
   [ do k <- choose (min r 2, r); Transpose <$> shuffle [0 .. k - 1]

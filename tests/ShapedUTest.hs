@@ -15,15 +15,23 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+-- The Storable and Unboxed modules carry some of their boxed module's edge
+-- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
+-- operations wrap and unwrap the generic ones, as the boxed modules' do,
+-- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
+-- vector instances, which DynamicGTest runs at both kinds; and the laziness
+-- tests cannot be built at these kinds, fromList evaluating every element but
+-- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
 module ShapedUTest(test) where
 
 import qualified Data.Array.Shaped as S
 import Data.Array.ShapedU
+import Data.Word (Word8)
 import qualified Data.Vector.Unboxed as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (assertThrowsIn)
+import Views (Owns (..), assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "ShapedU" $
@@ -31,7 +39,7 @@ test = testGroup "ShapedU" $
       a1 = fromList [1..6]
       a1' = fromList [2..7]
       a2 :: Array [3,2] Int
-      a2 = fromList [1,4,2,5,3,6]
+      a2 = transpose @'[1,0] a1
       show_1 = assertEqual "1" "fromList @[2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList @[3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
@@ -41,11 +49,11 @@ test = testGroup "ShapedU" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
-      rank_2 = assertEqual "2" 2 (rank a2)
       index_1 = assertEqual "1" (fromList [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_4 = assertThrowsWith "<0" "index: out of bounds (-1,2)"
+                                 (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
       -- index need not know that the elements are Unboxed.  Compiling the
       -- signature below is the check; the comparison only uses the binding.
@@ -61,7 +69,30 @@ test = testGroup "ShapedU" $
       fromList_2 = assertThrowsIn "sh" "fromList"
                                   (fromList [1,2] :: Array [4,5] Int)
       fromVector_1 = assertEqual "1" a1 (fromVector $ V.fromList [1..6])
+      fromVector_2 = assertThrowsIn "2" "fromVector"
+                                    (fromVector (V.fromList [1..5])
+                                       :: Array [2,3] Int)
       normalize_1 = assertEqual "1" a1 (normalize a1)
+      -- toVector of a row is a slice of the whole vector, which normalize
+      -- keeps, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0, and which force copies the row out of, as it copies
+      -- a normal array.
+      normalize_2 = do
+        assertEqual "index" True (shares row)
+        assertEqual "normalize index" True (shares (normalize row))
+        assertEqual "reshape index" True (shares row1)
+        assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "normalize" True (shares (normalize big))
+        assertEqual "normalize reshape reshape" True
+          (shares (normalize (reshape (reshape big :: Array '[4000] Int)
+                                :: Array '[4000,1] Int)))
+        assertEqual "force index" False (shares (force row))
+        assertEqual "force reshape index" False (shares (force row1))
+        assertEqual "force" False (shares (force big))
+        where big = fromList [1..4000] :: Array '[4,1000] Int
+              row = index big 1
+              row1 = reshape row :: Array '[1,1000] Int
+              shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [1..6] :: Array '[6] Int) (reshape a1)
       reshape_2 = assertEqual "2" (fromList [1,4,2,5,3,6])
                                   (reshape a2 :: Array [1,2,3,1] Int)
@@ -75,6 +106,8 @@ test = testGroup "ShapedU" $
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       constant_1 = assertEqual "1" (fromList [1,1,1,1,1,1]) (constant 1 :: Array [2,3] Int)
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota :: Array '[300] Word8))
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast @'[0] @'[3,2]
                                                (index a1 0)))
@@ -168,7 +201,7 @@ test = testGroup "ShapedU" $
                                                8,20,
                                                12,24])
                                     (transpose @'[2,1,0] a5)
-      transpose_9 = assertEqual "9" (fromList [1,2,3,4,
+      transpose_7 = assertEqual "7" (fromList [1,2,3,4,
                                                13,14,15,16,
 
                                                5,6,7,8,
@@ -218,6 +251,17 @@ test = testGroup "ShapedU" $
                                                     13,15,
                                                     21,23])
                                  (stride @[1,2,2] a5)
+      rotate_1 = assertEqual "1" (fromList @[2,4,3,2]
+                                           [1, 2, 3, 4, 5, 6,
+                                            5, 6, 1, 2, 3, 4,
+                                            3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            7, 8, 9, 10, 11, 12,
+                                            11, 12, 7, 8, 9, 10,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12])
+                                 (rotate @1 @4
+                                    (fromList [1 .. 12] :: Array [2,3,2] Int))
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       a7 = mapA succ a5
@@ -233,6 +277,19 @@ test = testGroup "ShapedU" $
                                  (rerank @1 (\ r -> reduce (*) 1 r) a1)
       reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18])
                                  (rerank @1 (\ r -> reduce (*) 1 r) a2)
+      foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
+      -- An empty view at the end of a longer vector, so that reading the
+      -- element at the offset fails under the bounds checks.
+      allSameA_1 = assertEqual "1" True (allSameA (slice @'[ '(2,0)] a1))
+      -- As allSame . toList, comparing the first element with the others only.
+      allSameA_2 = assertEqual "2" [True, False, False, False, True]
+                     [ allSameA (fromList [nan] :: Array '[1] Double)
+                     , allSameA (fromList [nan, nan] :: Array '[2] Double)
+                     , allSameA (constant nan :: Array '[3] Double)
+                     , allSameA (normalize (constant nan :: Array '[3] Double))
+                     , allSameA (slice @'[ '(0,1)]
+                                   (fromList [nan, 1] :: Array '[2] Double)) ]
+        where nan = 0 / 0 :: Double
 
       -- Calls of every wrapper the module under test exports, in the order of
       -- its export list, each against its value.
@@ -327,7 +384,6 @@ test = testGroup "ShapedU" $
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
-        , testCase "rank_2" rank_2
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -341,7 +397,9 @@ test = testGroup "ShapedU" $
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
         , testCase "fromVector_1" fromVector_1
+        , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
+        , testCase "normalize_2" normalize_2
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
         , testCase "stretch_1" stretch_1
@@ -349,6 +407,7 @@ test = testGroup "ShapedU" $
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "constant_1" constant_1
+        , testCase "iota_1" iota_1
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
@@ -363,12 +422,13 @@ test = testGroup "ShapedU" $
         , testCase "transpose_4" transpose_4
         , testCase "transpose_5" transpose_5
         , testCase "transpose_6" transpose_6
-        , testCase "transpose_9" transpose_9
+        , testCase "transpose_7" transpose_7
         , testCase "append_1" append_1
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
         , testCase "stride_1" stride_1
+        , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "rerank2_1" rerank2_1
         , testCase "rev_1" rev_1
@@ -376,6 +436,9 @@ test = testGroup "ShapedU" $
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
+        , testCase "foldrA_1" foldrA_1
+        , testCase "allSameA_1" allSameA_1
+        , testCase "allSameA_2" allSameA_2
         , testCase "wrappers_1" wrappers_1
         ]
   in  tests

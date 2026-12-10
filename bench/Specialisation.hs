@@ -41,10 +41,10 @@
 -- 2N, differ by N calls', the process's setup cancelling, where a batch of 5 ms
 -- holds a number of calls that varies between builds.
 --
--- Without --summed the probes follow, in a table of their own printed as the
--- other is, where it has rows: for each type the library marks as never to be
--- built, whether a client's call builds it (Materialize), its bytes comparing
--- exactly too.
+-- Without --summed the probes follow, in a table of their own at each of
+-- Storable and Unboxed printed as the other is, where it has rows: for each
+-- type the library marks as never to be built, whether a client's call builds
+-- it (Materialize), its bytes comparing exactly too.
 --
 -- Given --cells full or file:PATH, it takes the cells one at a time instead,
 -- a cell named by the row's name and the kind's joined by a slash, summed:
@@ -153,7 +153,7 @@ import Call (Form (..), allocatedSecond)
 import Cells (cellFlags, cellsMain, compareBytes)
 import Compare (compareFiles)
 import Harness (Mode (..), measure)
-import Materialize (Probe (..), probes)
+import Materialize (Probe (..), probes, probesU)
 import qualified Rows
 
 main :: IO ()
@@ -193,18 +193,25 @@ table mode args = do
                              (fromIntegral a / fromIntegral per :: Double))
         figures f = concatMap (printf "%9s" . f) ms :: String
     printf "%-48s %s %s\n" row (figures time) (figures bytes)
-  let probed = case mode of
-        Summing -> []
-        Forced -> [ p | p@(Probe row _ _ _) <- probes, selected row ]
-  unless (null probed) $
-    printf "\n%-48s %s\n" ""
-      "bytes a call at Storable: as compiled, the value built, the difference"
-  forM_ probed $ \ (Probe row f g a) -> do
-    af <- allocatedSecond f a
-    ag <- allocatedSecond g a
-    printf "%-48s %9d%9d%9d\n" row af ag (ag - af)
+  probeTable "Storable" probes
+  probeTable "Unboxed" probesU
  where
   selected row = null args || any (`isInfixOf` row) args
+  -- The probes of the kind named that the arguments select, in a table of
+  -- their own.
+  probeTable :: String -> [Probe a] -> IO ()
+  probeTable kind ps = do
+    let probed = case mode of
+          Summing -> []
+          Forced -> [ p | p@(Probe row _ _ _) <- ps, selected row ]
+    unless (null probed) $
+      printf "\n%-48s %s\n" ""
+        ("bytes a call at " ++ kind
+         ++ ": as compiled, the value built, the difference")
+    forM_ probed $ \ (Probe row f g a) -> do
+      af <- allocatedSecond f a
+      ag <- allocatedSecond g a
+      printf "%-48s %9d%9d%9d\n" row af ag (ag - af)
 
 -- One batch of the given number of calls of the one cell the pattern matches,
 -- and the cell's nanoseconds and bytes a call.

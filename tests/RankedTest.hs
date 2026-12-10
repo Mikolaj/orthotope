@@ -14,6 +14,11 @@
 
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
+-- DynamicTest holds the edge cases of the code the families share, and
+-- DynamicGTest's properties check the invalid operations genBadOp draws and
+-- update's out-of-bounds index at every backend.  Ranked lacks Dynamic's
+-- rerank_7 and rerank2_4, of more dimensions than the array has, ravel_3, of an
+-- outer array of rank 2, and unravel_3, of a scalar, which its types reject.
 module RankedTest(test) where
 
 import Control.DeepSeq hiding (force)
@@ -24,11 +29,12 @@ import Data.Array.Ranked
 import qualified Data.Array.RankedS as RS
 import qualified Data.Array.RankedU as RU
 import qualified Data.Vector as V
+import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views (assertThrowsIn, assertThrowsWith)
+import Views (Owns (..), assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "Ranked" $
@@ -72,7 +78,8 @@ test = testGroup "Ranked" $
       index_1 = assertEqual "1" (fromList [3] [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [2] [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
+                                 (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
@@ -106,9 +113,34 @@ test = testGroup "Ranked" $
                                     (fromVector [2, 3] (V.fromList [1 .. 5])
                                        :: Array 2 Int)
       normalize_1 = assertEqual "1" a1 (normalize a1)
+      -- toVector of a row is a slice of the whole vector, which normalize
+      -- keeps, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0, and which force copies the row out of, as it copies
+      -- a normal array.
+      normalize_2 = do
+        assertEqual "index" True (shares row)
+        assertEqual "normalize index" True (shares (normalize row))
+        assertEqual "reshape index" True (shares row1)
+        assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "normalize" True (shares (normalize big))
+        assertEqual "normalize reshape reshape" True
+          (shares (normalize (reshape [4000,1] (reshape [4000] big
+                                                  :: Array 1 Int)
+                                :: Array 2 Int)))
+        assertEqual "force index" False (shares (force row))
+        assertEqual "force reshape index" False (shares (force row1))
+        assertEqual "force" False (shares (force big))
+        where big = fromList [4,1000] [1..4000] :: Array 2 Int
+              row = index big 1
+              row1 = reshape [1,1000] row :: Array 2 Int
+              shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [6] [1..6] :: Array 1 Int) (reshape [6] a1)
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
                                   (reshape [1,2,3,1] a2 :: Array 4 Int)
+      -- reshape to a shape of another size fails.
+      reshape_3 = assertThrowsWith "3" "reshape: size mismatch ([5],[2,3])"
+                    (reshape [5] (fromList [2, 3] [1 .. 6] :: Array 2 Int)
+                       :: Array 1 Int)
       a3 :: Array 1 Int
       a3 = fromList [1] [5]
       a4 :: Array 0 Int
@@ -118,9 +150,27 @@ test = testGroup "Ranked" $
                                   (stretch [2,2,3,2] (reshape [1,2,3,1] a1 :: Array 4 Int))
       stretch_3 = assertThrowsIn "3" "stretch" (stretch [1,2] a3)
       stretch_4 = assertThrowsIn "4" "stretch" (stretch [4,3] a1)
+      stretchOuter_1 =
+        assertThrowsWith "1"
+          "stretchOuter: needs outermost dimension of size 1 [2,3]"
+          (stretchOuter 3 a1)
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1]) (constant [2,3] 1 :: Array 2 Int)
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota 300 :: Array 1 Word8))
+      broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
+                                    (toList (broadcast [0] [3,2] (index a1 0)
+                                               :: Array 2 Int))
+      broadcast_2 = assertEqual "2" [7,7,7,7,7,7]
+                                    (toList (broadcast [1] [2,3]
+                                               (constant [3] 7 :: Array 1 Int)
+                                               :: Array 2 Int))
+      broadcast_3 = assertEqual "3" [1,2,3,1,2,3]
+                                    (toList (broadcast [1] [2,3]
+                                               (fromList [3] [1,2,3]
+                                                  :: Array 1 Int)
+                                               :: Array 2 Int))
       -- No array has a negative extent.
       badShape_1 = do
         mapM_ (\ (f, a) -> assertThrowsIn f f a)
@@ -268,9 +318,7 @@ test = testGroup "Ranked" $
                                                        8,20,
                                                        12,24])
                                     (transpose [2,1,0] a5)
-      transpose_7 = assertThrowsIn "7" "transpose" (transpose [0,1,2,3] a5)
-      transpose_8 = assertThrowsIn "8" "transpose" (transpose [0,1,3] a5)
-      transpose_9 = assertEqual "9" (fromList [3,2,4] [1,2,3,4,
+      transpose_7 = assertEqual "7" (fromList [3,2,4] [1,2,3,4,
                                                        13,14,15,16,
 
                                                        5,6,7,8,
@@ -279,6 +327,8 @@ test = testGroup "Ranked" $
                                                        9,10,11,12,
                                                        21,22,23,24])
                                     (transpose [1,0] a5)
+      transpose_8 = assertThrowsIn "8" "transpose" (transpose [0,1,2,3] a5)
+      transpose_9 = assertThrowsIn "9" "transpose" (transpose [0,1,3] a5)
       append_1 = assertEqual "1" (fromList [3,3] [1..9])
                                  (append a1 (fromList [1,3] [7,8,9]))
       -- Extents summing past maxBound.
@@ -292,13 +342,15 @@ test = testGroup "Ranked" $
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
-      concatOuter_3 = assertThrowsIn "3" "concatOuter"
-                        (concatOuter [scalar 1, scalar 2 :: Array 0 Int])
       -- Extents summing past maxBound.
-      concatOuter_4 = assertThrowsIn "4" "concatOuter"
+      concatOuter_3 = assertThrowsIn "3" "concatOuter"
                         (concatOuter [constant [maxBound] 0,
                                       constant [maxBound] 0,
                                       fromList [3] [1,2,3] :: Array 1 Int])
+      concatOuter_4 = assertThrowsWith "4" "concatOuter: empty list"
+                                       (concatOuter ([] :: [Array 2 Int]))
+      concatOuter_5 = assertThrowsIn "5" "concatOuter"
+                        (concatOuter [scalar 1, scalar 2 :: Array 0 Int])
       ravel_1 = assertEqual  "1" (fromList [3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                  (ravel $ fromList [3] [a1,a1,a1])
       ravel_2 = assertThrowsIn "2" "ravel"
@@ -377,25 +429,28 @@ test = testGroup "Ranked" $
                                       11, 12, 7, 8, 9, 10,
                                       9, 10, 11, 12, 7, 8,
                                       7, 8, 9, 10, 11, 12] :: Array 4 Int)
-                           (rotate @1 4 (fromList [2, 3, 2] [1 .. 12] :: Array 3 Int))
-      -- A negative count; that d is a dimension of the array the type checks.
-      rotate_2 = assertThrowsIn "2" "rotate"
-                                (rotate @0 @1 (-1)
-                                        (fromList [3] [1,2,3] :: Array 1 Int))
-      -- A result shape past maxBound.
-      rotate_3 = assertThrowsIn "3" "rotate"
-                                (rotate @0 @1 (maxBound `quot` 4 + 1)
-                                        (fromList [4] [1,2,3,4] :: Array 1 Int))
+                           (rotate @1 4
+                              (fromList [2, 3, 2] [1 .. 12] :: Array 3 Int))
       -- A result shape within maxBound, where the copies of the row pass it.
-      rotate_4 = assertThrowsIn "4" "rotate"
+      rotate_2 = assertThrowsIn "2" "rotate"
                                 (rotate @0 @1 (maxBound `quot` 2 + 2)
                                         (fromList [1] [7] :: Array 1 Int))
-      -- A negative size and too few broadcast dimensions fail at the checks
-      -- of the shape they would make, and an empty outer dimension at
+      -- A negative count; that d is a dimension of the array the type checks.
+      rotate_3 = assertThrowsIn "3" "rotate"
+                                (rotate @0 @1 (-2)
+                                        (fromList [3] [1,2,3] :: Array 1 Int))
+      -- A result shape past maxBound.
+      rotate_4 = assertThrowsIn "4" "rotate"
+                                (rotate @0 @1 (maxBound `quot` 4 + 1)
+                                        (fromList [4] [1,2,3,4] :: Array 1 Int))
+      -- A negative size or count and too few broadcast dimensions fail at the
+      -- checks of the shape they would make, and an empty outer dimension at
       -- ravelOuter's check of its list.
       laterChecks_1 = mapM_ (\ (m, a) -> assertThrowsWith m m a)
         [ ("stretchOuter: bad shape [-1,2]",
            stretchOuter (-1) (fromList [1,2] [1,2] :: Array 2 Int))
+        , ("rotate: bad shape [-2,3]",
+           rotate @0 @1 (-2) (fromList [3] [1,2,3] :: Array 1 Int))
         , ("broadcast: shape mismatch ([2,3],[0],[2,3])",
            broadcast [0] [2,3] (fromList [2,3] [1..6] :: Array 2 Int))
         , ("rerank: empty outer dimension [0]",
@@ -422,15 +477,15 @@ test = testGroup "Ranked" $
                                  (rerank @2 box a5)
       rerank_4 = assertEqual "4" (mapA (\ x -> Just (scalar x)) a5)
                                  (rerank @3 box a5)
-      rerank_5 = assertThrowsIn "5" "rerank"
-                   (rerank @1 (\ a -> constant [unScalar a] 0)
-                      (fromList [2] [1,2] :: Array 1 Int) :: Array 2 Int)
       -- Outer extents whose product passes maxBound, beside an empty inner one:
       -- f is applied to the first subarray, as to any other.
-      rerank_6 = assertThrowsIn "6" "f"
+      rerank_5 = assertThrowsIn "5" "f"
                    (rerank @2 (\ _ -> error "f" :: Array 0 Int)
                       (constant [4294967296, 4294967296, 0] 0 :: Array 3 Int)
                       :: Array 2 Int)
+      rerank_6 = assertThrowsIn "6" "rerank"
+                   (rerank @1 (\ a -> constant [unScalar a] 0)
+                      (fromList [2] [1,2] :: Array 1 Int) :: Array 2 Int)
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [2,3] [40,200,488,904,1448,2120])
@@ -482,10 +537,22 @@ test = testGroup "Ranked" $
       reduce_3 = assertEqual "3" (fromList [3] [4,10,18])
                                  (rerank @1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
+      -- An empty view at the end of a longer vector, so that reading the
+      -- element at the offset fails under the bounds checks.
+      allSameA_1 = assertEqual "1" True (allSameA (slice [(2,0)] a1))
+      -- As allSame . toList, comparing the first element with the others only.
+      allSameA_2 = assertEqual "2" [True, False, False, False, True]
+                                   (map (\ a -> allSameA a)
+                                      [ fromList [1] [nan] :: Array 1 Double
+                                      , fromList [2] [nan, nan]
+                                      , constant [3] nan
+                                      , normalize (constant [3] nan)
+                                      , slice [(0,1)] (fromList [2] [nan, 1]) ])
+        where nan = 0 / 0 :: Double
       -- pad and reshape need not know the rank of the array they take.
       -- Compiling the signatures below is the check; the comparison only uses
       -- the bindings.
-      constraints_1 = assertEqual "1" (pad [(1,1)] 0 a1,
+      constraints_2 = assertEqual "2" (pad [(1,1)] 0 a1,
                                        reshape [6] a1 :: Array 1 Int)
                                       (padN a1, reshapeN a1)
         where padN :: Array n Int -> Array n Int
@@ -605,15 +672,22 @@ test = testGroup "Ranked" $
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
+        , testCase "normalize_2" normalize_2
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
+        , testCase "reshape_3" reshape_3
         , testCase "stretch_1" stretch_1
         , testCase "stretch_2" stretch_2
         , testCase "stretch_3" stretch_3
         , testCase "stretch_4" stretch_4
+        , testCase "stretchOuter_1" stretchOuter_1
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "constant_1" constant_1
+        , testCase "iota_1" iota_1
+        , testCase "broadcast_1" broadcast_1
+        , testCase "broadcast_2" broadcast_2
+        , testCase "broadcast_3" broadcast_3
         , testCase "badShape_1" badShape_1
         , testCase "badShape_2" badShape_2
         , testCase "badShape_3" badShape_3
@@ -644,6 +718,7 @@ test = testGroup "Ranked" $
         , testCase "concatOuter_2" concatOuter_2
         , testCase "concatOuter_3" concatOuter_3
         , testCase "concatOuter_4" concatOuter_4
+        , testCase "concatOuter_5" concatOuter_5
         , testCase "ravel_1" ravel_1
         , testCase "ravel_2" ravel_2
         , testCase "unravel_1" unravel_1
@@ -689,7 +764,9 @@ test = testGroup "Ranked" $
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
         , testCase "foldrA_1" foldrA_1
-        , testCase "constraints_1" constraints_1
+        , testCase "allSameA_1" allSameA_1
+        , testCase "allSameA_2" allSameA_2
+        , testCase "constraints_2" constraints_2
         , testCase "wrappers_1" wrappers_1
         ]
   in  tests

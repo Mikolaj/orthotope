@@ -14,36 +14,57 @@
 
 -- Whether a client's call builds a value of a type the library marks as never
 -- to be built, Route, Range and Axes: each binding that returns or takes one,
--- called as a client calls it on each view of the small size, the value taken
--- apart at once, with the bytes the call allocates as compiled and with the
--- value handed to 'built', a function out of line, which builds it.  Where the
--- two agree, the call as compiled built it too; where it did not, they part by
--- the value's size: 24 bytes a Range or an RSlice, 32 an Axes, 64 an RRuns or
--- an RFill with its Axes, and none a NoRange, which is static.
-module Materialize (Probe (..), probes) where
+-- called as a client calls it on each view of the small size, at Storable and
+-- at Unboxed, whose instances of the vector class differ, the value taken apart
+-- at once, with the bytes the call allocates as compiled and with the value
+-- handed to 'built', a function out of line, which builds it.  Where the two
+-- agree, the call as compiled built it too; where it did not, they part by the
+-- value's size: 24 bytes a Range or an RSlice, 32 an Axes, 64 an RRuns or an
+-- RFill with its Axes, and none a NoRange, which is static.  The views of the
+-- large size give the same differences, so the small size's alone are probed.
+{-# LANGUAGE FlexibleContexts #-}
+module Materialize (Probe (..), probes, probesU) where
 
 import qualified Data.Array.DynamicS as S
+import qualified Data.Array.DynamicU as U
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicG as DG
 import qualified Data.Array.Internal.DynamicS as DS
+import qualified Data.Array.Internal.DynamicU as DU
+import qualified Data.Vector.Generic as VG
 
 import Call (View (..), elemsFrom, viewName, views)
 
 -- | A probe: its row, the call as compiled, the call building the value, and
 -- the view it is called on.
-data Probe = Probe String (S.Array Double -> Int) (S.Array Double -> Int)
-                   (S.Array Double)
+data Probe a = Probe String (a -> Int) (a -> Int) a
 
--- | Each probe on each view of the small size.
-probes :: [Probe]
+-- | Each probe on each view of the small size at Storable.
+probes :: [Probe (S.Array Double)]
 probes =
-  [ Probe (ty ++ "/" ++ name ++ "/" ++ viewName view) f g (viewOf view)
-  | (ty, name, f, g) <- calls, view <- views ]
+  [ Probe (ty ++ "/" ++ name ++ "/" ++ viewName view) f g (DS.A (viewOf view))
+  | (ty, name, f, g) <- calls DS.unA, view <- views ]
 
+-- | Each probe on each view of the small size at Unboxed.
+probesU :: [Probe (U.Array Double)]
+probesU =
+  [ Probe (ty ++ "/" ++ name ++ "/" ++ viewName view) f g (DU.A (viewOf view))
+  | (ty, name, f, g) <- calls DU.unA, view <- views ]
+
+-- INLINE: A3: each kind's calls compiled at its vector type, as a client's
+-- are.  Each binding is applied in full, in the composition with the array's
+-- unwrapping, and so inlined: given unapplied as the probe's function, one
+-- overloaded in the vector type is called through a copy specialised out of
+-- line, which takes 'built' or the identity as an argument and so builds the
+-- value either way.
+--
 -- The bindings that take or return one, each as compiled and with the value
 -- built.
-calls :: [(String, String, S.Array Double -> Int, S.Array Double -> Int)]
-calls = [ (ty, name, f . DS.unA, g . DS.unA) | (ty, name, f, g) <- calls' ]
+{-# INLINE calls #-}
+calls :: (I.Vector v, I.VecElem v Double, VG.Vector v Double)
+      => (a -> DG.Array v Double) -> [(String, String, a -> Int, a -> Int)]
+calls unwrap =
+  [ (ty, name, f . unwrap, g . unwrap) | (ty, name, f, g) <- calls' ]
  where
   calls' =
     [ ("Route", "routeT", route I.routeT fields id, route I.routeT fields built)
@@ -234,14 +255,14 @@ axesSum :: I.Axes -> Int
 axesSum (I.Axes s n (I.InnerFirst outer)) = s + n + length outer
 
 -- The small size's views, as the Dynamic lists build them.
-viewOf :: View -> S.Array Double
+viewOf :: (I.Vector v, I.VecElem v Double) => View -> DG.Array v Double
 viewOf view = case view of
-  Dense -> S.fromList [3, 3] (take 9 elemsFrom)
-  Strided -> S.transpose [1, 0] (S.fromList [3, 3] (take 9 elemsFrom))
-  Runs -> S.slice [(0, 3), (1, 3)] (S.fromList [3, 5] (take 15 elemsFrom))
-  Scaled -> S.stride [1, 2] (S.fromList [3, 6] (take 18 elemsFrom))
-  Bcastmid -> S.stretch [3, 3] (S.fromList [1, 3] (take 3 elemsFrom))
-  Flip -> S.rev [1] (S.fromList [3, 3] (take 9 elemsFrom))
-  Window -> S.window [3] (S.fromList [5] (take 5 elemsFrom))
-  Bcast -> S.stretch [3, 3] (S.fromList [3, 1] (take 3 elemsFrom))
-  Scalar -> S.constant [3, 3] (sum (take 1 elemsFrom))
+  Dense -> DG.fromList [3, 3] (take 9 elemsFrom)
+  Strided -> DG.transpose [1, 0] (DG.fromList [3, 3] (take 9 elemsFrom))
+  Runs -> DG.slice [(0, 3), (1, 3)] (DG.fromList [3, 5] (take 15 elemsFrom))
+  Scaled -> DG.stride [1, 2] (DG.fromList [3, 6] (take 18 elemsFrom))
+  Bcastmid -> DG.stretch [3, 3] (DG.fromList [1, 3] (take 3 elemsFrom))
+  Flip -> DG.rev [1] (DG.fromList [3, 3] (take 9 elemsFrom))
+  Window -> DG.window [3] (DG.fromList [5] (take 5 elemsFrom))
+  Bcast -> DG.stretch [3, 3] (DG.fromList [3, 1] (take 3 elemsFrom))
+  Scalar -> DG.constant [3, 3] (sum (take 1 elemsFrom))

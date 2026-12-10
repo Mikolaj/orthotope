@@ -23,7 +23,8 @@
 -- Unboxed: the random views of the dynamic test modules as Ranked arrays of
 -- their ranks, every operation of those views and invalid ones done by Ranked,
 -- and the operations whose ranks their types fix on the random views of rank 3,
--- rotate also on those of ranks 1 and 2, and the arrays built from nothing.
+-- rotate also on those of ranks 1 and 2, and the arrays built from nothing;
+-- and fromVector's own checks.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -47,8 +48,9 @@ import Test.QuickCheck
   , counterexample, cover, forAll, ioProperty
   , property, suchThat, (.&&.), (===) )
 import Views
-  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, forAllView, genBadOp
-  , genElems, mkViewUpTo, nested, obsD, opName, testPropertyN, upTo, viewShape )
+  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith, forAllView
+  , genBadOp, genElems, genShape, mkViewUpTo, nested, obsD, opName
+  , testPropertyN, upTo, viewShape )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -79,6 +81,7 @@ backend n = testGroup n
   , testPropertyN "prop_rank3" (prop_rank3 @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
+  , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   ]
 
 -- Run the continuation at the rank given, as a type.
@@ -116,7 +119,7 @@ sameAs a b = ioProperty $ do
 -- results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
 -- update, reduce, pad, append of the view and itself, append and concatOuter
 -- of the view and, on either side, an array of any outer extent up to 4, and
--- reshape to one dimension; and it reads back from its show.  The zips of three
+-- reshape to one dimension; and it reads back from its show.  The zips of two
 -- to five arrays with the view padded as an argument, update at the index its
 -- shape is, and concatOuter of the view and an array of its shape fail as
 -- Dynamic's do or, on a scalar, give what they do.
@@ -171,6 +174,8 @@ prop_views v = forAllView v $ \ (x :: DG.Array v a) ->
               .&&. obs (RG.reshape @1 @n [length l] r)
                    === obsD (DG.reshape [length l] x)
               .&&. read (show r) === r
+              .&&. sameAs (obs (RG.zipWithA (-) r rp))
+                          (obsD (DG.zipWithA (-) x xp))
               .&&. sameAs (obs (RG.zipWith3A f3 r r rp))
                           (obsD (DG.zipWith3A f3 x x xp))
               .&&. sameAs (obs (RG.zipWith4A f4 r r r rp))
@@ -327,3 +332,29 @@ prop_arbitrary = checkCoverage $
   forAll (arbitrary :: Gen (RG.Array 2 v a)) $ \ x ->
   cover 5 (null (RG.toList x)) "empty" $
     length (RG.toList x) === product (RG.shapeL x)
+
+-- fromVector makes an array of the elements of a vector, here a slice of a
+-- longer one, which force copies out, and fails on a vector of another length,
+-- a shape of another rank and a bad shape, its own checks.  No other property
+-- here runs force, which DynamicGTest runs in prop_copy at every backend and so
+-- leaves out of its prop_fromVector.
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_fromVector =
+  forAll (genShape 3) $ \ sh ->
+  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
+  forAll (choose (0, 3)) $ \ k ->
+  forAll (choose (0, 3)) $ \ m ->
+  withRank (length sh) $ \ (_ :: Proxy n) ->
+  let n' = length xs
+      vec = I.vSlice k n' (I.vFromList (replicate k 99 ++ xs ++ replicate m 99))
+      r = RG.fromVector sh vec :: RG.Array n v a
+      fails msg sh' v' = failsWith ("fromVector: " ++ msg)
+                                   (RG.fromVector sh' v' :: RG.Array n v a)
+      wrongSize ys = fails ("size mismatch " ++ show (sh, length ys))
+                           sh (I.vFromList ys)
+  in  obs r === (sh, xs) .&&. obs (RG.force r) === (sh, xs)
+      .&&. wrongSize (0 : xs)
+      .&&. conjoin [ wrongSize (drop 1 xs) | n' > 0 ]
+      .&&. fails ("rank mismatch " ++ show (1 : sh, length sh)) (1 : sh) vec
+      .&&. fails ("bad shape " ++ show (-1 : sh)) (-1 : sh) vec

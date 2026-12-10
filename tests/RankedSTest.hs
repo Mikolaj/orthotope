@@ -15,18 +15,25 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+-- The Storable and Unboxed modules carry some of their boxed module's edge
+-- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
+-- operations wrap and unwrap the generic ones, as the boxed modules' do,
+-- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
+-- vector instances, which DynamicGTest runs at both kinds; and the laziness
+-- tests cannot be built at these kinds, fromList evaluating every element but
+-- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
 module RankedSTest(test) where
 
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.Ranked as R
 import Data.Array.RankedS
-import Data.Word (Word16, Word32)
+import Data.Word (Word16, Word32, Word8)
 import qualified Data.Vector.Storable as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn)
+import Views (Owns (..), assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "RankedS" $
@@ -36,17 +43,15 @@ test = testGroup "RankedS" $
       show_1 = assertEqual "1" "fromList [2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
-      eq_2 = assertEqual "2" False (a1 == a2)
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
-      ord_2 = assertEqual "2" LT (a1 `compare` a2)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
-      rank_2 = assertEqual "2" 2 (rank a2)
       index_1 = assertEqual "1" (fromList [3] [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [2] [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
+                                 (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
@@ -57,14 +62,30 @@ test = testGroup "RankedS" $
       fromList_2 = assertThrowsIn "sh" "fromList"
                                   (fromList [4,5] [1,2] :: Array 2 Int)
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
+      fromVector_2 = assertThrowsIn "2" "fromVector"
+                                    (fromVector [2, 3] (V.fromList [1 .. 5])
+                                       :: Array 2 Int)
       normalize_1 = assertEqual "1" a1 (normalize a1)
       -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps and force copies the row out of.
+      -- keeps, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0, and which force copies the row out of, as it copies
+      -- a normal array.
       normalize_2 = do
-        assertEqual "index" True (shares (index big 1))
-        assertEqual "normalize index" True (shares (normalize (index big 1)))
-        assertEqual "force index" False (shares (force (index big 1)))
+        assertEqual "index" True (shares row)
+        assertEqual "normalize index" True (shares (normalize row))
+        assertEqual "reshape index" True (shares row1)
+        assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "normalize" True (shares (normalize big))
+        assertEqual "normalize reshape reshape" True
+          (shares (normalize (reshape [4000,1] (reshape [4000] big
+                                                  :: Array 1 Int)
+                                :: Array 2 Int)))
+        assertEqual "force index" False (shares (force row))
+        assertEqual "force reshape index" False (shares (force row1))
+        assertEqual "force" False (shares (force big))
         where big = fromList [4,1000] [1..4000] :: Array 2 Int
+              row = index big 1
+              row1 = reshape [1,1000] row :: Array 2 Int
               shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [6] [1..6] :: Array 1 Int)
                                   (reshape [6] a1)
@@ -85,6 +106,20 @@ test = testGroup "RankedS" $
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1])
                                    (constant [2,3] 1 :: Array 2 Int)
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota 300 :: Array 1 Word8))
+      broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
+                                    (toList (broadcast [0] [3,2] (index a1 0)
+                                               :: Array 2 Int))
+      broadcast_2 = assertEqual "2" [7,7,7,7,7,7]
+                                    (toList (broadcast [1] [2,3]
+                                               (constant [3] 7 :: Array 1 Int)
+                                               :: Array 2 Int))
+      broadcast_3 = assertEqual "3" [1,2,3,1,2,3]
+                                    (toList (broadcast [1] [2,3]
+                                               (fromList [3] [1,2,3]
+                                                  :: Array 1 Int)
+                                               :: Array 2 Int))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12])
@@ -172,9 +207,7 @@ test = testGroup "RankedS" $
                                                        8,20,
                                                        12,24])
                                     (transpose [2,1,0] a5)
-      transpose_7 = assertThrowsIn "7" "transpose" (transpose [0,1,2,3] a5)
-      transpose_8 = assertThrowsIn "8" "transpose" (transpose [0,1,3] a5)
-      transpose_9 = assertEqual "9" (fromList [3,2,4] [1,2,3,4,
+      transpose_7 = assertEqual "7" (fromList [3,2,4] [1,2,3,4,
                                                        13,14,15,16,
 
                                                        5,6,7,8,
@@ -183,6 +216,8 @@ test = testGroup "RankedS" $
                                                        9,10,11,12,
                                                        21,22,23,24])
                                     (transpose [1,0] a5)
+      transpose_8 = assertThrowsIn "8" "transpose" (transpose [0,1,2,3] a5)
+      transpose_9 = assertThrowsIn "9" "transpose" (transpose [0,1,3] a5)
       append_1 = assertEqual "1" (fromList [3,3] [1..9])
                                  (append a1 (fromList [1,3] [7,8,9]))
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,
@@ -197,7 +232,7 @@ test = testGroup "RankedS" $
                                     $ R.fromList [3] [a1,a1,a1])
       -- The conversion to the Storable Dynamic module, as the boxed modules'
       -- is, and convertE of it.
-      convert_1 = do
+      convert_3 = do
         assertEqual "convert" (DS.fromList [3,2] [1,4,2,5,3,6])
                               (convert a2 :: DS.Array Int)
         assertEqual "convertE" (Right (DS.fromList [2,3] [1..6]))
@@ -240,6 +275,17 @@ test = testGroup "RankedS" $
       stride_2 = assertThrowsIn "2" "stride" (stride [1,2,2] a1)
       stride_3 = assertThrowsIn "3" "stride" (stride [0] a1)
       stride_4 = assertThrowsIn "4" "stride" (stride [-1] a1)
+      rotate_1 = assertEqual "1" (fromList [2, 4, 3, 2]
+                                     [1, 2, 3, 4, 5, 6,
+                                      5, 6, 1, 2, 3, 4,
+                                      3, 4, 5, 6, 1, 2,
+                                      1, 2, 3, 4, 5, 6,
+                                      7, 8, 9, 10, 11, 12,
+                                      11, 12, 7, 8, 9, 10,
+                                      9, 10, 11, 12, 7, 8,
+                                      7, 8, 9, 10, 11, 12] :: Array 4 Int)
+                           (rotate @1 4
+                              (fromList [2, 3, 2] [1 .. 12] :: Array 3 Int))
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -261,19 +307,33 @@ test = testGroup "RankedS" $
       reduce_3 = assertEqual "3" (fromList [3] [4,10,18])
                                  (rerank @1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
-      -- pad, reshape and index need not know the rank of the array they take,
-      -- nor index that its elements are Storable.  Compiling the signatures
-      -- below is the check; the comparison only uses the bindings.
-      constraints_1 = assertEqual "1" (pad [(1,1)] 0 a1,
-                                       reshape [6] a1 :: Array 1 Int,
-                                       index a1 1)
-                                      (padN a1, reshapeN a1, indexN a1 1)
+      -- An empty view at the end of a longer vector, so that reading the
+      -- element at the offset fails under the bounds checks.
+      allSameA_1 = assertEqual "1" True (allSameA (slice [(2,0)] a1))
+      -- As allSame . toList, comparing the first element with the others only.
+      allSameA_2 = assertEqual "2" [True, False, False, False, True]
+                                   (map (\ a -> allSameA a)
+                                      [ fromList [1] [nan] :: Array 1 Double
+                                      , fromList [2] [nan, nan]
+                                      , constant [3] nan
+                                      , normalize (constant [3] nan)
+                                      , slice [(0,1)] (fromList [2] [nan, 1]) ])
+        where nan = 0 / 0 :: Double
+      -- index need not know that the elements are Storable.  Compiling the
+      -- signature below is the check; the comparison only uses the binding.
+      constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
+        where indexN :: Array 2 a -> Int -> Array 1 a
+              indexN a i = index a i
+      -- pad and reshape need not know the rank of the array they take.
+      -- Compiling the signatures below is the check; the comparison only uses
+      -- the bindings.
+      constraints_2 = assertEqual "2" (pad [(1,1)] 0 a1,
+                                       reshape [6] a1 :: Array 1 Int)
+                                      (padN a1, reshapeN a1)
         where padN :: Array n Int -> Array n Int
               padN a = pad [(1,1)] 0 a
               reshapeN :: Array n Int -> Array 1 Int
               reshapeN a = reshape [6] a
-              indexN :: Array 2 a -> Int -> Array 1 a
-              indexN a i = index a i
 
       bitcast_1 = assertEqual "1" [1,4,2,5,3,6]
                                   (toList (bitcast a2 :: Array 2 Word))
@@ -281,6 +341,10 @@ test = testGroup "RankedS" $
                                   (toList (bitcast (fromList [1] [1.5 :: Float])
                                              :: Array 1 Word32))
       bitcast_3 = assertThrowsIn "3" "bitcast" (bitcast a1 :: Array 2 Word16)
+      -- bitcast between types of size 0 fails, as between types of two sizes.
+      bitcast_4 = assertThrowsIn "4" "bitcast"
+                                 (bitcast (fromList [2] [(), ()] :: Array 1 ())
+                                    :: Array 1 ())
 
       -- Calls of every wrapper the module under test exports, in the order of
       -- its export list, each against its value.
@@ -370,13 +434,10 @@ test = testGroup "RankedS" $
         [ testCase "show_1" show_1
         , testCase "show_2" show_2
         , testCase "eq_1" eq_1
-        , testCase "eq_2" eq_2
         , testCase "ord_1" ord_1
-        , testCase "ord_2" ord_2
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
-        , testCase "rank_2" rank_2
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -389,6 +450,7 @@ test = testGroup "RankedS" $
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
         , testCase "fromVector_1" fromVector_1
+        , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
         , testCase "reshape_1" reshape_1
@@ -400,6 +462,10 @@ test = testGroup "RankedS" $
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "constant_1" constant_1
+        , testCase "iota_1" iota_1
+        , testCase "broadcast_1" broadcast_1
+        , testCase "broadcast_2" broadcast_2
+        , testCase "broadcast_3" broadcast_3
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
@@ -421,7 +487,7 @@ test = testGroup "RankedS" $
         , testCase "concatOuter_2" concatOuter_2
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
-        , testCase "convert_1" convert_1
+        , testCase "convert_3" convert_3
         , testCase "window_1" window_1
         , testCase "window_2" window_2
         , testCase "window_3" window_3
@@ -429,6 +495,7 @@ test = testGroup "RankedS" $
         , testCase "stride_2" stride_2
         , testCase "stride_3" stride_3
         , testCase "stride_4" stride_4
+        , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
@@ -442,10 +509,14 @@ test = testGroup "RankedS" $
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
         , testCase "foldrA_1" foldrA_1
+        , testCase "allSameA_1" allSameA_1
+        , testCase "allSameA_2" allSameA_2
         , testCase "constraints_1" constraints_1
+        , testCase "constraints_2" constraints_2
         , testCase "bitcast_1" bitcast_1
         , testCase "bitcast_2" bitcast_2
         , testCase "bitcast_3" bitcast_3
+        , testCase "bitcast_4" bitcast_4
         , testCase "wrappers_1" wrappers_1
         ]
   in  tests

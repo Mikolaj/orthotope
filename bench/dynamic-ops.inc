@@ -4,7 +4,8 @@
 -- internal module, CONV the module of the kind convert converts to, BOXED or
 -- STORABLE defined at those kinds, CR and CS the kind's Ranked and Shaped
 -- modules at the boxed and Storable kinds, and SHD and FLATD the Shaped shapes
--- of the view and of its elements in a row.  After an operation's call come
+-- of the view and of its elements in a row.  The call of convertE into CR is at
+-- a rank one past the view's, so that it fails.  After an operation's call come
 -- those of the arms it leaves untaken, each named for its operation and its
 -- arm; at ROWS 0 only the calls an empty array takes.
 OPS :: Form -> View -> [Call]

@@ -20,7 +20,9 @@
 -- list instances of Vector, with Int elements, and Word8 ones at Storable and
 -- Unboxed: the random views of the dynamic test modules as Shaped arrays of
 -- their shapes, and Shaped operations, with their arguments fixed in the types,
--- on arrays of one shape in several layouts.
+-- on arrays of one shape in several layouts; and fromVector's own check.  No
+-- property checks the Arbitrary instance, whose arrays hold the size their type
+-- gives by construction.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I
@@ -29,6 +31,7 @@ import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
 import Data.Array.Internal.Shape (withShapeP)
 import qualified Data.Array.Internal.ShapedG as SG
+import Data.List (zipWith4, zipWith5)
 import Data.Proxy (Proxy (..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
@@ -40,8 +43,8 @@ import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.QuickCheck
   (Property, choose, conjoin, counterexample, forAll, once, (.&&.), (===))
 import Views
-  (Elem, View (..), adjustAt, genElems, mkViewG, nested, obsD, testPropertyN,
-   upTo)
+  (Elem, View (..), adjustAt, failsWith, genElems, genShape, mkViewG, nested,
+   obsD, testPropertyN, upTo)
 
 test :: Test
 test = testGroup "ShapedG" $
@@ -67,14 +70,15 @@ backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
            String -> Test
 backend n = testGroup n $
   testPropertyN "prop_views" (prop_views @v @a)
+  : testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   : [ testProperty on (prop_op f g) | (on, f, g) <- ops @v @a ]
 
 -- A random view, as a Shaped array of its shape, gives what it does as a
 -- Dynamic array or a list: its elements, their reductions but maximumA and
 -- minimumA, which want a shape known not to be empty, their right fold, its
--- order against an array of its elements with at most one of them changed,
--- and the results of normalize, mapA, zipWithA and reduce; and it reads
--- back from its show.
+-- order against an array of its elements with at most one of them changed, and
+-- the results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+-- update and reduce; and it reads back from its show.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
@@ -87,6 +91,10 @@ prop_views v@(View sh _) =
       in  forAll (choose (0, length l)) $ \ i ->
           let l' = adjustAt i (+ 1) l
               s' = SG.fromList l' :: SG.Array sh v a
+              us = [ (map (`quot` 2) xsh, 7) | 0 `notElem` xsh ]
+              f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
+              f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
+              f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
           in  SG.toList s === l .&&. SG.toVector s === DG.toVector x
               .&&. SG.toList (SG.normalize s) === l
               .&&. SG.sumA s === sum l .&&. SG.productA s === product l
@@ -96,6 +104,12 @@ prop_views v@(View sh _) =
               .&&. (s == s') === (l == l') .&&. compare s s' === compare l l'
               .&&. SG.toList (SG.mapA (* 2) s) === map (* 2) l
               .&&. SG.toList (SG.zipWithA (-) s s') === zipWith (-) l l'
+              .&&. SG.toList (SG.zipWith3A f3 s s' s) === zipWith3 f3 l l' l
+              .&&. SG.toList (SG.zipWith4A f4 s s' s' s)
+                   === zipWith4 f4 l l' l' l
+              .&&. SG.toList (SG.zipWith5A f5 s s' s' s s')
+                   === zipWith5 f5 l l' l' l l'
+              .&&. obs (SG.update s us) === obsD (DG.update x us)
               .&&. SG.unScalar (SG.reduce (+) 0 s) === sum l
               .&&. read (show s) === s
 
@@ -266,3 +280,25 @@ ops =
         s0 = SG.fromList [] :: SG.Array '[0,3,4] v a
         d1 = DG.fromList [1,3,4] (upTo 12) :: DG.Array v a
         d0 = DG.fromList [0,3,4] [] :: DG.Array v a
+
+-- fromVector makes an array of the elements of a vector, here a slice of a
+-- longer one, which force copies out, and fails on a vector of another length,
+-- its own check.  No other property here runs force, which DynamicGTest runs in
+-- prop_copy at every backend and so leaves out of its prop_fromVector.
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_fromVector =
+  forAll (genShape 3) $ \ sh ->
+  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
+  forAll (choose (0, 3)) $ \ k ->
+  forAll (choose (0, 3)) $ \ m ->
+  withShapeP sh $ \ (_ :: Proxy sh) ->
+  let n' = length xs
+      vec = I.vSlice k n' (I.vFromList (replicate k 99 ++ xs ++ replicate m 99))
+      s = SG.fromVector vec :: SG.Array sh v a
+      wrongSize ys =
+        failsWith ("fromVector: size mismatch " ++ show (sh, length ys))
+                  (SG.fromVector (I.vFromList ys) :: SG.Array sh v a)
+  in  obs s === (sh, xs) .&&. obs (SG.force s) === (sh, xs)
+      .&&. wrongSize (0 : xs)
+      .&&. conjoin [ wrongSize (drop 1 xs) | n' > 0 ]
