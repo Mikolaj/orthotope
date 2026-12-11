@@ -985,28 +985,26 @@ prop_lazy v@(View sh _) =
       c = constant xsh (error "constant")
       r = error "result" :: Int
       unread z = length (toList z) == n
-  in  conjoin
-        [ counterexample name ok
-        | (name, ok) <-
-            [ ("view", x `seq` True)
-            , ("toVector", V.length (toVector x) == n)
-            , ("toVectorListT", sum (map V.length (I.toVectorListT xsh t)) == n)
-            , ("toUnorderedVectorListT",
-               sum (map V.length (I.toUnorderedVectorListT xsh t)) == n)
-            , ("normalize", vlen (normalize x) == n)
-            , ("reshape", rank (reshape [n] x) == 1)
-            , ("pad", rank (pad [ (1, 1) | not (null xsh) ] 0 x) == length xsh)
-            , ("append", null xsh || rank (append x x) == length xsh)
-            , ("mapA", toList (mapA (const 0) x) == replicate n (0 :: Int))
-            , ("zipWithA", all unread [ zipWithA (\ _ _ -> r) x y
-                                      , zipWithA (\ _ _ -> r) c x
-                                      , zipWithA (\ _ _ -> r) x c ])
-            , ("zipWith3A", unread (zipWith3A (\ _ _ _ -> r) y x c))
-            , ("zipWith4A", unread (zipWith4A (\ _ _ _ _ -> r) c y x x))
-            , ("zipWith5A", unread (zipWith5A (\ _ _ _ _ _ -> r) x c x y x))
-            , ("reduce", unScalar (reduce (\ _ _ -> 0) 0 x) == 0)
-            , ("anyA", anyA (const True) x == (n > 0))
-            , ("allA", allA (const False) x == (n == 0)) ] ]
+  in  conjoin $ map (uncurry counterexample)
+        [ ("view", x `seq` True)
+        , ("toVector", V.length (toVector x) == n)
+        , ("toVectorListT", sum (map V.length (I.toVectorListT xsh t)) == n)
+        , ("toUnorderedVectorListT",
+           sum (map V.length (I.toUnorderedVectorListT xsh t)) == n)
+        , ("normalize", vlen (normalize x) == n)
+        , ("reshape", rank (reshape [n] x) == 1)
+        , ("pad", rank (pad [ (1, 1) | not (null xsh) ] 0 x) == length xsh)
+        , ("append", null xsh || rank (append x x) == length xsh)
+        , ("mapA", toList (mapA (const 0) x) == replicate n (0 :: Int))
+        , ("zipWithA", all unread [ zipWithA (\ _ _ -> r) x y
+                                  , zipWithA (\ _ _ -> r) c x
+                                  , zipWithA (\ _ _ -> r) x c ])
+        , ("zipWith3A", unread (zipWith3A (\ _ _ _ -> r) y x c))
+        , ("zipWith4A", unread (zipWith4A (\ _ _ _ _ -> r) c y x x))
+        , ("zipWith5A", unread (zipWith5A (\ _ _ _ _ _ -> r) x c x y x))
+        , ("reduce", unScalar (reduce (\ _ _ -> 0) 0 x) == 0)
+        , ("anyA", anyA (const True) x == (n > 0))
+        , ("allA", allA (const False) x == (n == 0)) ]
 
 -- allSameA evaluates no element of the view itself, handing each to == as
 -- stored, and reads none of an empty view.
@@ -1039,12 +1037,10 @@ prop_sameElems v@(View sh _) =
                                               <*> V.indexM (V.force src) 0)
   in  classify (not ptrEq) "pointer equality unavailable" $
       if not ptrEq then property True else
-      conjoin
-        [ counterexample name ok
-        | (name, ok) <-
-            [ ("toVector", same (toVector x))
-            , ("toVectorListT", same (V.concat (I.toVectorListT (shapeL x) t)))
-            , ("normalize", same (toVector (normalize x))) ] ]
+      conjoin $ map (uncurry counterexample)
+        [ ("toVector", same (toVector x))
+        , ("toVectorListT", same (V.concat (I.toVectorListT (shapeL x) t)))
+        , ("normalize", same (toVector (normalize x))) ]
 
 -- rnf forces every element of the view and no element outside it.
 prop_rnf :: View -> Property

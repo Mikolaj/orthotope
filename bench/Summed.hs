@@ -61,18 +61,18 @@ sumVec v = go 0 0
 -- the offset as by a client traversing the view: an element the view repeats
 -- is added once for each index reaching it, and no element outside the view is
 -- accessed.
-{-# INLINE sumT #-}
-sumT :: (VG.Vector v e, Summed e) => [Int] -> I.T v e -> Double
-sumT sh (I.T st o v) =
+{-# INLINE summedT #-}
+summedT :: (VG.Vector v e, Summed e) => [Int] -> I.T v e -> Double
+summedT sh (I.T st o v) =
   fromIntegral (sum sh + sum st + o + VG.length v) + sumView v sh st o 0
 
--- The walk of 'sumT', from the offset given, adding to the sum given.  Out of
--- line, the vector an argument: local to sumT, the walk allocated 56 bytes
--- a call more than summing the whole vector took, on GHC HEAD 10.1.20261019
--- (2026-10-21).  Every equation bangs the offset, the last, unreachable,
--- included: without that bang the walk took the offset boxed, 16 bytes a run.
--- The loops take the extent and the stride as arguments, which unboxes them
--- once: captured, they were unboxed again at every element.
+-- The walk of 'summedT', from the offset given, adding to the sum given.
+-- Out of line, the vector an argument: local to summedT, the walk allocated
+-- 56 bytes a call more than summing the whole vector took, on GHC HEAD
+-- 10.1.20261019 (2026-10-21).  Every equation bangs the offset, the last,
+-- unreachable, included: without that bang the walk took the offset boxed, 16
+-- bytes a run.  The loops take the extent and the stride as arguments, which
+-- unboxes them once: captured, they were unboxed again at every element.
 {-# INLINABLE sumView #-}
 sumView :: (VG.Vector v e, Summed e)
         => v e -> [Int] -> [Int] -> Int -> Double -> Double
@@ -156,15 +156,15 @@ instance (Sh.Shape sh, VU.Unbox a, Summed a) => Summed (SU.Array sh a) where
 instance (VG.Vector v a, Summed a)
          => Summed (DG.Array v a) where
   {-# INLINE summed #-}
-  summed (DG.A sh t) = sumT sh t
+  summed (DG.A sh t) = summedT sh t
 instance (VG.Vector v a, Summed a)
          => Summed (RG.Array n v a) where
   {-# INLINE summed #-}
-  summed (RG.A sh t) = sumT sh t
+  summed (RG.A sh t) = summedT sh t
 instance (Sh.Shape sh, VG.Vector v a, Summed a)
          => Summed (SG.Array sh v a) where
   {-# INLINE summed #-}
-  summed a@(SG.A t) = sumT (SG.shapeL a) t
+  summed a@(SG.A t) = summedT (SG.shapeL a) t
 instance Summed a => Summed (Sum a) where
   {-# INLINE summed #-}
   summed = summed . getSum

@@ -243,8 +243,16 @@ instance Vector V.Vector where
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
   vUnsafeSlice = V.unsafeSlice
+  -- Named, so that the method's out-of-line copy, which runs where a call
+  -- goes through the dictionary, saturates genericFoldlFrom and inlines its
+  -- loop: point-free, on GHC HEAD 10.1.20261120 (2026-12-11), that copy called
+  -- genericFoldlFrom's own, and a client built -fno-specialise ran sumA at
+  -- Double over 10000 elements in 65% more instructions, though productA,
+  -- INLINE, in 97% fewer, the client then inlining the method; with the
+  -- specialiser on, both forms ran alike.
   {-# INLINABLE vSum #-}
   vSum v = genericFoldlFrom (+) 0 0 v
+  -- Named: see vSum's.
   {-# INLINABLE vProduct #-}
   vProduct v = genericFoldlFrom (*) 1 0 v
   -- INLINE as DynamicU's vMaximum and vMinimum, which the header of
