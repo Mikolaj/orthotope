@@ -40,7 +40,7 @@ import Text.Printf (printf)
 import Text.Read (readMaybe)
 
 import Call (Call, Form (..))
-import Compare (fixed)
+import Compare (fixed, splitTabs)
 import qualified Counter
 import Harness (Mode (..), measure, measureAround)
 import qualified Rows
@@ -261,22 +261,23 @@ written f = do
     Left _ -> return S.empty
     Right s -> do
       let ls = complete s
-          kept = [ l | l <- ls, case fields l of
+          kept = [ l | l <- ls, case splitTabs l of
                                   [_, _, "2", _] -> False
                                   _ -> True ]
       when (length kept < length ls) $ do
         writeFile (f ++ ".tmp") (unlines kept)
         renameFile (f ++ ".tmp") f
       return $! S.fromList
-        [ nm | l <- kept, let fs = fields l, length fs `elem` [3, 4]
+        [ nm | l <- kept, let fs = splitTabs l, length fs `elem` [3, 4]
              , nm : _ <- [fs] ]
  where
   complete s = case lines s of
-    ls | not (null s) && last s /= '\n' -> init ls
+    ls | unterminated s -> init ls
        | otherwise -> ls
-  fields l = case break (== '\t') l of
-    (x, _ : rest) -> x : fields rest
-    (x, []) -> [x]
+
+-- Whether the file's text ends in a line a stopped run left unfinished.
+unterminated :: String -> Bool
+unterminated s = not (null s) && last s /= '\n'
 
 -- Lines to the file, appended after a line a stopped run left unfinished, or
 -- to the standard output, each as it ends.
@@ -287,7 +288,7 @@ withOutput Nothing act = do
 withOutput (Just f) act = do
   got <- try (readFile f)
   let unfinished = case got :: Either IOException String of
-        Right s -> not (null s) && last s /= '\n'
+        Right s -> unterminated s
         Left _ -> False
   unfinished `seq` withFile f AppendMode $ \ h -> do
     hSetBuffering h LineBuffering

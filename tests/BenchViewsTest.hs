@@ -22,40 +22,38 @@
 -- view that skips elements, and == and mapA on an empty view.
 -- And that a client specialises at Double every operation that the boxed
 -- and the Storable array modules share, read off what the calls of the
--- specialisation benchmark allocate: Storable and Unboxed allocate at most 32
--- bytes an element more than boxed, which has no element dictionary to lose,
--- where a call passing its element dictionary at run time allocated 48 to 648
--- more on GHC HEAD, on the operations where it allocated more at all; the
--- control from Unspecialised is such a call at Unboxed, and at Storable, whose
--- fill copies elements by their size, the same call meets the bound.  Boxed
--- allocates at most 16 bytes an element more than the smaller of Storable
--- and Unboxed, where on GHC 9.12.4 a boxed operation that missed the copies
--- -fpolymorphic-specialisation makes allocated 48 more for each element it
--- wrote; mapA, traverseA, the zips, generate, iota, rerank2 with its zip and
--- unravel are exempt, exceeding that bound boxed with their specialisation
--- too.  The boxed bound holds from GHC 9.6.3 on, the first to know that flag,
--- and has no control here: boxed pad called from Unspecialised, at Double
--- or polymorphic in the element, allocated like the specialised call, where
--- the boxed modules built without the flag failed the bound on 9.12.4.  The
--- bitcasts, Storable's alone, and the Functor, Foldable, Traversable and
--- Applicative methods and the conversions to Unboxed, boxed's alone, go
--- unchecked, and a row the Unboxed calls lack, a conversion between the
--- families, is checked at Storable alone.  A check of the calls of one name
+-- specialisation benchmark allocate, under the bounds of 'specialised' on
+-- Storable and Unboxed over boxed, which has no element dictionary to lose,
+-- and on boxed over the smaller of the two, but for the operations and rows
+-- 'boxedExempt' names.  A call passing its element dictionary at run time
+-- allocated 48 to 648 bytes an element more than boxed on GHC HEAD, on the
+-- operations where it allocated more at all; the control from Unspecialised
+-- is such a call at Unboxed, and at Storable, whose fill copies elements by
+-- their size, the same call meets the bound.  On GHC 9.12.4 a boxed operation
+-- that missed the copies -fpolymorphic-specialisation makes allocated 48 bytes
+-- more for each element it wrote.  The boxed bound holds from GHC 9.6.3 on,
+-- the first to know that flag, and has no control here: boxed pad called from
+-- Unspecialised, at Double or polymorphic in the element, allocated like the
+-- specialised call, where the boxed modules built without the flag failed the
+-- bound on 9.12.4.  The bitcasts, Storable's alone, and the Functor, Foldable,
+-- Traversable and Applicative methods and the conversions to Unboxed, boxed's
+-- alone, go unchecked, and a row the Unboxed calls lack, a conversion between
+-- the families, is checked at Storable alone.  A check of the calls of one name
 -- fails where it selects none.  The bounds, being per element of the large
 -- view, check nothing of a call that touches few of its elements, such as
 -- size's, scalar's or index's.
 -- And that fillStrided, which clients outside the array modules call, allocates
--- at most 16 bytes an element at each kind, its result's 8, where at Unboxed a
--- call through a copy compiled for any vector type, passing both dictionaries
--- at run time, allocated 72 on GHC HEAD; the control from Unspecialised is such
--- a call, and at Storable, whose fill copies elements by their size, the same
--- call meets the bound.
+-- under the bound of 'fillUnder' at each kind, where at Unboxed a call through
+-- a copy compiled for any vector type, passing both dictionaries at run time,
+-- allocated 72 bytes an element on GHC HEAD; the control from Unspecialised is
+-- such a call, and at Storable, whose fill copies elements by their size, the
+-- same call meets the bound.
 -- And that the walks of reduce, traverseA, generate, iota and zipWith5A
--- allocate under bounds that the forms they replaced exceeded, traverseA at
--- Storable at most 8 bytes an element more than at Unboxed.  Its bounds on
--- toVector, sumA, the list heads, specialisation, fillStrided and the walks
--- run in an optimised build alone and hold in one without profiling or
--- coverage.
+-- allocate under the bounds of 'walkBounds', which the forms they replaced
+-- exceeded, and traverseA at Storable under that of 'storableAsUnboxed' over
+-- Unboxed.  Its bounds on toVector, sumA, the list heads, specialisation,
+-- fillStrided and the walks run in an optimised build alone and hold in one
+-- without profiling or coverage.
 {-# LANGUAGE CPP #-}
 module BenchViewsTest(test) where
 

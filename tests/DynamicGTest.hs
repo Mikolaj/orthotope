@@ -17,10 +17,12 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector, prop_share at the first three alone:
--- over random views, but for prop_fromVector, prop_rotate, prop_vZipWith,
--- which zips the instances' vectors, and prop_longRuns, over fixed views of
--- long rows; with Int elements, and Word8 ones at Storable and Unboxed, but
+-- Unboxed and list instances of Vector, prop_longRuns and prop_share at the
+-- first three alone and prop_fromListMax at the list alone: over random
+-- views, but for prop_fromVector, prop_rotate, prop_vZipWith, which zips the
+-- instances' vectors, prop_arbitrary, over the Arbitrary instance's arrays,
+-- prop_longRuns, over fixed views of long rows, and prop_fromListMax, over a
+-- short list; with Int elements, and Word8 ones at Storable and Unboxed, but
 -- for prop_allSameA, whose elements are Doubles.  The list instance runs the
 -- generic code with the lists' own methods.
 module DynamicGTest(test) where
@@ -40,27 +42,29 @@ import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
   ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
-  , counterexample, cover, elements, forAll, listOf
+  , counterexample, cover, elements, forAll, listOf, once
   , property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
   ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn, failsWith
-  , forAllView
+  , forAllSliced, forAllView
   , genBadOp, genElems, genOps, genShape, mkViewG, mkViewUpTo, opName, opShape
-  , opSource, testPropertyN, upTo, valuesG )
+  , opSource, testPropertyN, upTo, valuesG, wrongLengths )
 
 test :: Test
 test = testGroup "DynamicG" $
   backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
 -- The properties at each instance of Vector, with elements of an Elem type,
--- allSameA's, whose elements are Doubles, where asked, and prop_share where a
--- slice of the instance's vector shares its storage.
+-- allSameA's, whose elements are Doubles, where asked, prop_longRuns and
+-- prop_share at the instances of a vector type, and prop_fromListMax at the
+-- list.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
   [backend @V.Vector @a nan True "boxed"] ++ unboxedBackends @a nan
-  -- No prop_share at the list: a list's slice is cells of its own, so the
-  -- property would compare False with False.  The clauses on storage of
+  -- No prop_longRuns or prop_share at the list: the list instance has no
+  -- fill that copies a run whole, and a list's slice is cells of its own, so
+  -- prop_share would compare False with False.  The clauses on storage of
   -- prop_pad and prop_copy, as constant there, stay, being parts of properties
   -- that check more.
   ++ [backend @[] @a nan False "list"]
@@ -79,7 +83,7 @@ unboxedBackends nan =
 backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double, Elem a
                         , Owns (v a) ) =>
            Bool -> Bool -> String -> Test
-backend nan shares n = testGroup n $
+backend nan vectorInstance n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
   , testPropertyN "prop_compare" (prop_compare @v @a)
@@ -89,9 +93,11 @@ backend nan shares n = testGroup n $
   , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
   , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_copy" (prop_copy @v @a)
-  , testPropertyN "prop_longRuns" (prop_longRuns @v @a)
   ] ++
-  [ testPropertyN "prop_share" (prop_share @v @a) | shares ] ++
+  [ testPropertyN "prop_longRuns" (prop_longRuns @v @a) | vectorInstance ] ++
+  [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
+  [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
+  | not vectorInstance ] ++
   [ testPropertyN "prop_zipWith" (prop_zipWith @v @a)
   , testPropertyN "prop_inView" (prop_inView @v @a)
   , testPropertyN "prop_update" (prop_update @v @a)
@@ -127,13 +133,31 @@ reversedLayout x =
   transpose rv (fromList (reverse (shapeL x)) (toList (transpose rv x)))
   where rv = reverse [0 .. length (shapeL x) - 1]
 
--- toList and toVector agree with indexing the view element by element.
+-- The offset, the strides and the length of the vector of an array.
+layoutOf :: (I.Vector v, I.VecElem v a) => Array v a -> (Int, [Int], Int)
+layoutOf (DG.A _ t) = (I.offset t, I.strides t, I.vLength (I.values t))
+
+-- The functions of three, four and five elements that the zips apply, each
+-- argument weighted apart, so that arguments out of place show.
+f3 :: Num a => a -> a -> a -> a
+f3 a b c = a + 10 * b + 100 * c
+
+f4 :: Num a => a -> a -> a -> a -> a
+f4 a b c d = f3 a b c + 1000 * d
+
+f5 :: Num a => a -> a -> a -> a -> a -> a
+f5 a b c d e = f4 a b c d + 10000 * e
+
+-- toList, toVector and the vectors toVectorListT lists agree with indexing the
+-- view element by element.
 prop_toList :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_toList v =
   let x = mkViewUpTo v :: Array v a
       l = map (at x) (indices (shapeL x))
+      DG.A xsh tx = x
   in  toList x === l .&&. I.vToList (toVector x) === l
+      .&&. concatMap I.vToList (I.toVectorListT xsh tx) === l
 
 -- == and compare agree with comparing the lists, between a view and an array of
 -- its elements with at most one of them changed, laid out in order or in the
@@ -171,8 +195,9 @@ prop_compare v@(View sh _) =
           .&&. (x == w) === (l == lw) .&&. compare x w === compare l lw
 
 -- The reductions agree with the list's: reduce, sumA, productA, maximumA,
--- minimumA, anyA and allA; and the vector toUnorderedVectorT gives holds
--- the list's elements in some order.
+-- minimumA, anyA, allA and foldrA; and the vector toUnorderedVectorT gives,
+-- and the vectors toUnorderedVectorListT lists, hold the list's elements in
+-- some order.
 prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_reduce v@(View sh _) =
@@ -186,7 +211,10 @@ prop_reduce v@(View sh _) =
       .&&. anyA (> t) x === any (> t) l .&&. allA (> t) x === all (> t) l
       .&&. (if null l then property True
             else maximumA x === maximum l .&&. minimumA x === minimum l)
+      .&&. foldrA (:) [] x === l
       .&&. sort (I.vToList (I.toUnorderedVectorT xsh tx)) === sort l
+      .&&. sort (concatMap I.vToList (I.toUnorderedVectorListT xsh tx))
+           === sort l
 
 -- pad agrees with indexing the view where an index falls inside it, and gives
 -- the padding value elsewhere, for a pad list of any length up to the rank that
@@ -262,10 +290,6 @@ prop_badOps v =
       xsh = shapeL x
   in  forAll (genBadOp xsh) $ \ op ->
       failsIn (opName op) (applyOpG op x)
-
--- The offset, the strides and the length of the vector of an array.
-layoutOf :: (I.Vector v, I.VecElem v a) => Array v a -> (Int, [Int], Int)
-layoutOf (DG.A _ t) = (I.offset t, I.strides t, I.vLength (I.values t))
 
 -- normalize gives the view as a normal array, its elements in a vector of just
 -- their number, at offset 0 and with natural strides, and force the same in
@@ -350,6 +374,17 @@ prop_share v =
       .&&. counterexample "force shares its vector"
              (not (sameStorage (valuesG (force x)) w))
 
+-- fromList of a list of three elements at a shape of maxBound elements fails
+-- naming the list's length: at the list, whose vFromListExactN is the class's
+-- default, and not at the vector instances, which would allocate the size
+-- first.
+prop_fromListMax :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                    Property
+prop_fromListMax =
+  once $ failsWith ("fromList: size mismatch ([" ++ m ++ "],3)")
+                   (fromList [maxBound] [0, 0, 0] :: Array v a)
+  where m = show (maxBound :: Int)
+
 -- zipWith3A, zipWith4A and zipWith5A over the view and normal arrays of
 -- its shape, the view first or last, agree with the lists.
 prop_zipWith :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
@@ -362,9 +397,6 @@ prop_zipWith v =
   in  forAll ((,,,) <$> ys <*> ys <*> ys <*> ys) $ \ (ys1, ys2, ys3, ys4) ->
       let (y1, y2, y3, y4) = (fromList xsh ys1, fromList xsh ys2,
                               fromList xsh ys3, fromList xsh ys4)
-          f3 a b c = a + 10 * b + 100 * c
-          f4 a b c d = f3 a b c + 1000 * d
-          f5 a b c d e = f4 a b c d + 10000 * e
       in  toList (zipWith3A f3 x y1 y2) === zipWith3 f3 l ys1 ys2
           .&&. toList (zipWith3A f3 y1 y2 x) === zipWith3 f3 ys1 ys2 l
           .&&. toList (zipWith4A f4 x y1 y2 y3) === zipWith4 f4 l ys1 ys2 ys3
@@ -429,19 +461,13 @@ prop_update v =
 prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =
-  forAll (genShape 3) $ \ sh ->
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  forAll (choose (0, 3)) $ \ k ->
-  forAll (choose (0, 3)) $ \ m ->
+  forAllSliced $ \ sh xs vec ->
   forAll (choose (0, 9)) $ \ n ->
-  let n' = length xs
-      vec = I.vSlice k n' (I.vFromList (replicate k 99 ++ xs ++ replicate m 99))
-      wrongSize ys =
+  let wrongSize ys =
         failsWith ("fromVector: size mismatch " ++ show (sh, length ys))
                   (fromVector sh (I.vFromList ys) :: Array v a)
   in  fromVector sh vec === (fromList sh xs :: Array v a)
-      .&&. wrongSize (0 : xs)
-      .&&. conjoin [ wrongSize (drop 1 xs) | n' > 0 ]
+      .&&. conjoin (map wrongSize (wrongLengths xs))
       .&&. iterateN n (* 3) 1
            === (fromList [n] (take n (iterate (* 3) 1)) :: Array v a)
 
@@ -471,21 +497,19 @@ prop_rerank v =
   in  unravelled .&&. forAll (choose (0, length xsh)) (\ n ->
       let (osh, ish) = splitAt n xsh
           double a = reshape [product (shapeL a)] (mapA (* 2) a)
-          -- three times x, laid out in the reverse order of its dimensions
+          rr = rerank n double x
           y = reversedLayout (mapA (* 3) x)
+          l = toList x
+          l2 = map (* 2) l
       in  if product osh == 0
-          then failsWith ("rerank: empty outer dimension " ++ show osh)
-                         (rerank n double x)
+          then failsWith ("rerank: empty outer dimension " ++ show osh) rr
                .&&. failsWith ("rerank2: empty outer dimension " ++ show osh)
                               (rerank2 n (\ a b -> zipWithA (+) a b) x x)
-          else shapeL (rerank n double x) === osh ++ [product ish]
-               .&&. toList (rerank n double x) === map (* 2) (toList x)
-               .&&. toList (rerank2 n (\ a b -> zipWithA (+) a b) x x)
-                    === map (* 2) (toList x)
+          else shapeL rr === osh ++ [product ish] .&&. toList rr === l2
+               .&&. toList (rerank2 n (\ a b -> zipWithA (+) a b) x x) === l2
                .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) x y)
-                    === map (* (-2)) (toList x)
-               .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) y x)
-                    === map (* 2) (toList x))
+                    === map (* (-2)) l
+               .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) y x) === l2)
 
 -- ravel fails on an outer array of none, and on arrays of differing shapes,
 -- naming the first one's shape and the first that differs.
@@ -546,9 +570,6 @@ prop_vZipWith =
   forAll gen $ \ l1 -> forAll gen $ \ l2 -> forAll gen $ \ l3 ->
   forAll gen $ \ l4 -> forAll gen $ \ l5 ->
   let vec = I.vFromList :: [a] -> v a
-      f3 a b c = a + 10 * b + 100 * c
-      f4 a b c d = f3 a b c + 1000 * d
-      f5 a b c d e = f4 a b c d + 10000 * e
   in  I.vToList (I.vZipWith (-) (vec l1) (vec l2)) === zipWith (-) l1 l2
       .&&. I.vToList (I.vZipWith3 f3 (vec l1) (vec l2) (vec l3))
            === zipWith3 f3 l1 l2 l3
@@ -564,5 +585,5 @@ prop_vZipWith =
 prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_arbitrary = checkCoverage $
   forAll (arbitrary :: Gen (Array v a)) $ \ x ->
-  cover 5 (null (toList x)) "empty" $
+  cover 2 (null (toList x)) "empty" $
     length (toList x) === product (shapeL x)

@@ -15,13 +15,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
--- The Storable and Unboxed modules carry some of their boxed module's edge
--- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
--- operations wrap and unwrap the generic ones, as the boxed modules' do,
--- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
--- vector instances, which DynamicGTest runs at both kinds; and the laziness
--- tests cannot be built at these kinds, fromList evaluating every element but
--- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
+-- See DynamicSTest's header for what these modules carry.
 module RankedUTest(test) where
 
 import qualified Data.Array.Ranked as R
@@ -51,6 +45,11 @@ test = testGroup "RankedU" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
+      -- index need not know that the elements are Unboxed.  Compiling the
+      -- signature below is the check; the comparison only uses the binding.
+      constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
+        where indexN :: Array 2 a -> Int -> Array 1 a
+              indexN a i = index a i
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
@@ -303,11 +302,6 @@ test = testGroup "RankedU" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
-      -- index need not know that the elements are Unboxed.  Compiling the
-      -- signature below is the check; the comparison only uses the binding.
-      constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
-        where indexN :: Array 2 a -> Int -> Array 1 a
-              indexN a i = index a i
       -- pad and reshape need not know the rank of the array they take.
       -- Compiling the signatures below is the check; the comparison only uses
       -- the bindings.
@@ -415,6 +409,7 @@ test = testGroup "RankedU" $
         , testCase "index_3" index_3
         , testCase "index_4" index_4
         , testCase "index_5" index_5
+        , testCase "constraints_1" constraints_1
         , testCase "toList_1" toList_1
         , testCase "toList_2" toList_2
         , testCase "toVector_1" toVector_1
@@ -482,7 +477,6 @@ test = testGroup "RankedU" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
-        , testCase "constraints_1" constraints_1
         , testCase "constraints_2" constraints_2
         , testCase "wrappers_1" wrappers_1
         ]

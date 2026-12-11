@@ -15,13 +15,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
--- The Storable and Unboxed modules carry some of their boxed module's edge
--- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
--- operations wrap and unwrap the generic ones, as the boxed modules' do,
--- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
--- vector instances, which DynamicGTest runs at both kinds; and the laziness
--- tests cannot be built at these kinds, fromList evaluating every element but
--- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
+-- See DynamicSTest's header for what these modules carry.
 module ShapedSTest(test) where
 
 import Data.Array.Convert (convert, convertE)
@@ -95,8 +89,7 @@ test = testGroup "ShapedS" $
               row = index big 1
               row1 = reshape row :: Array '[1,1000] Int
               shares a = sameStorage (toVector a) (toVector big)
-      reshape_1 = assertEqual "1" (fromList [1..6] :: Array '[6] Int)
-                                  (reshape a1)
+      reshape_1 = assertEqual "1" (fromList [1..6] :: Array '[6] Int) (reshape a1)
       reshape_2 = assertEqual "2" (fromList [1,4,2,5,3,6])
                                   (reshape a2 :: Array [1,2,3,1] Int)
       a3 :: Array '[1] Int
@@ -104,14 +97,11 @@ test = testGroup "ShapedS" $
       a4 :: Array '[] Int
       a4 = fromList [5]
       stretch_1 = assertEqual "1" (fromList @'[3] [5,5,5]) (stretch @'[3] a3)
-      stretch_2 = assertEqual "2" (fromList @[2,2,3,2]
-                                     [1,1,2,2,3,3,4,4,5,5,6,6,
-                                      1,1,2,2,3,3,4,4,5,5,6,6])
+      stretch_2 = assertEqual "2" (fromList @[2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
                                   (stretch @[2,2,3,2] (reshape @[1,2,3,1] a1))
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
-      constant_1 = assertEqual "1" (fromList [1,1,1,1,1,1])
-                                   (constant 1 :: Array [2,3] Int)
+      constant_1 = assertEqual "1" (fromList [1,1,1,1,1,1]) (constant 1 :: Array [2,3] Int)
       iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
                                (toList (iota :: Array '[300] Word8))
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
@@ -127,8 +117,7 @@ test = testGroup "ShapedS" $
       mapA_1 = assertEqual "1" (fromList [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,4..12]) (zipWithA (+) a1 a1)
-      zipWith3A_1 = assertEqual "1" (fromList [2,6,12,20,30,42])
-                                    (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_1 = assertEqual "1" (fromList [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       pad_1 = assertEqual "1" (fromList [9,9,9,9,9,9,9,9,9,9,
                                          9,9,9,1,2,3,9,9,9,9,
                                          9,9,9,4,5,6,9,9,9,9,

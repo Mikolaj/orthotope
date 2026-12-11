@@ -29,28 +29,23 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE UndecidableInstances #-}
 {-# LANGUAGE UndecidableSuperClasses #-}
--- INLINE throughout but vFromListN, vFromListExactN, vUnsafeFillStrided,
--- vUnsafeConcatN, prettyShowL, badShape, equalT, getStridesT, sizeStridesT,
--- genericUnsafeFillStrided, genericUnsafeFillStridedInto, canonicalizeT,
--- stepOdometer, absAxesAndStartT, sortAxesT, insertAxis, canonicalizeSortedT,
--- emptyVector, allSameT, rectPad, hcatRect, rectWidth, ppT, showsT, box,
--- zipWithLong2, simpleReshape, isPermutation, allDistinct, strictlyAscending
--- and allSame: on GHC
--- HEAD 10.1.20260918 (2026-10-15), this module's functions INLINABLE, as their
--- types give them, cost the specialisation benchmark up to 1960 bytes a call
--- (the conversions), 624 (liftA2), 560 (concatOuter) and 384 (pad); productT,
--- maximumT and minimumT INLINABLE, with Data.Array.Internal.DynamicU's vMaximum
--- and vMinimum, ran productA, maximumA and minimumA in up to 1.6 times the
--- instructions, though in up to 3% fewer at boxed Dynamic and Ranked arrays,
--- and permute without a pragma ran Ranked transpose in up to 1.08 times.  Those
--- it leaves out keep the pragma their types give them, but emptyVector,
--- NOINLINE for the reason at it, and isPermutation and allDistinct, NOINLINE as
--- isPermutation measured on GHC HEAD 10.1.20260918 on 2026-10-13: inlined into
--- transpose, the check of a literal permutation was computed once in a library
--- built at -funfolding-creation-threshold=30, and in every call in one built at
--- the default thresholds with Dynamic's transpose INLINE; out of line, a call
--- of it on a literal is a constant, computed once at any threshold.  F1 reads
--- no fusion in allSame: it matches its list before all consumes the tail, so it
+-- INLINE throughout, but where a definition carries another pragma or
+-- none: on GHC HEAD 10.1.20260918 (2026-10-15), this module's functions
+-- INLINABLE, as their types give them, cost the specialisation benchmark up
+-- to 1960 bytes a call (the conversions), 624 (liftA2), 560 (concatOuter)
+-- and 384 (pad); productT, maximumT and minimumT INLINABLE, with
+-- Data.Array.Internal.DynamicU's vMaximum and vMinimum, ran productA,
+-- maximumA and minimumA in up to 1.6 times the instructions, though in up to
+-- 3% fewer at boxed Dynamic and Ranked arrays, and permute without a pragma
+-- ran Ranked transpose in up to 1.08 times.  Those it leaves out keep the
+-- pragma their types give them, but emptyVector, NOINLINE for the reason at
+-- it, and isPermutation and allDistinct, NOINLINE as isPermutation measured
+-- on GHC HEAD 10.1.20260918 on 2026-10-13: inlined into transpose, the
+-- check of a literal permutation was computed once in a library built at
+-- -funfolding-creation-threshold=30, and in every call in one built at the
+-- default thresholds with Dynamic's transpose INLINE; out of line, a call of
+-- it on a literal is a constant, computed once at any threshold.  F1 reads no
+-- fusion in allSame: it matches its list before all consumes the tail, so it
 -- fuses with no producer.
 module Data.Array.Internal(module Data.Array.Internal) where
 import Control.DeepSeq
@@ -119,10 +114,12 @@ class Vector v where
   -- no further than one element past that number.
   vFromListExactN :: (VecElem v a) => Int -> [a] -> Either LengthMismatch (v a)
   {-# INLINABLE vFromListExactN #-}
-  vFromListExactN n xs | l == n = Right (vFromListN n xs)
-                       | l > n = Left TooLong
-                       | otherwise = Left (TooShort l)
-    where l = length (take (n + 1) xs)
+  -- Split at n, not taken to n + 1, which wraps at maxBound.
+  vFromListExactN n xs = case splitAt n xs of
+    (ys, rest) | l < n -> Left (TooShort l)
+               | null rest -> Right (vFromListN n ys)
+               | otherwise -> Left TooLong
+      where !l = length ys
 
   -- | 'vIndex' at an index in bounds, which the instance need not check: the
   -- default is 'vIndex', and the vector instances read without the check.
@@ -429,8 +426,7 @@ badShape = go 1
 -- fold/build fuses with a producer's build where it is inlined.
 --
 -- The sum of non-negative extents, or -1 where it is past 'maxBound', where
--- an extent made by adding them would wrap.  A foldr, so that a list built
--- to be summed, a literal or a map, fuses with it and is never allocated.
+-- an extent made by adding them would wrap.
 {-# INLINE sumExtents #-}
 sumExtents :: [Int] -> Int
 sumExtents ss =
@@ -485,23 +481,22 @@ equalT s s' x@(T _ _ vx) y@(T _ _ vy)
                   || (vUnsafeIndex u' (ox + i) == vUnsafeIndex w' (oy + i)
                       && loop u' w' (i + 1))
 
--- Fold two arrays of the shape given part by part, in the order of their
--- views: c combines what goWith u w p q n makes of each
--- pair of parts, n elements of u from p and of w from q, e being the result
--- where there are none.  Two views of the same strides read their vectors
--- alike, from offsets that may differ, and fold without the broadcast
--- dimensions, which repeat what the rest holds, part by part along the route
--- ('routePartsT'), a part being a run or, where the uniform run length is one
--- element, an element.  Otherwise two views that are one slice each fold as
--- the slices, a view and a slice as the view's parts against the slice from
--- its start on, and any other pair as the first view's parts against the
--- second normalized, a slice of its own.  No case reads an element outside
--- the views or materializes one but the last, which copies the second.  The
--- continuations ending a walk against a slice bang the cursor they are handed,
--- which keeps it unboxed: with 'const e' it was boxed, 16 bytes a part, and
--- == of views of 200000 Doubles against dense copies at -O1 ran 1.7 times the
--- instructions at Storable elements and 1.4 times at Unboxed ones, though 0.96
--- times at boxed ones.
+-- Fold two arrays of the shape given part by part, in the order of their views:
+-- c combines what goWith u w p q n makes of each pair of parts, n elements of u
+-- from p and of w from q, e being the result where there are none.  Two views
+-- of the same strides read their vectors alike, from offsets that may differ,
+-- and fold without the broadcast dimensions, if any, which repeat what the rest
+-- holds, part by part along the route ('routePartsT'), a part being a run or,
+-- where the uniform run length is one element, an element.  Otherwise two views
+-- that are one slice each fold as the slices, a view and a slice as the view's
+-- parts against the slice from its start on, and any other pair as the first
+-- view's parts against the second normalized, a slice of its own.  No case
+-- reads an element outside the views or materializes one but the last, which
+-- copies the second.  The continuations ending a walk against a slice bang the
+-- cursor they are handed, which keeps it unboxed: with 'const e' it was boxed,
+-- 16 bytes a part, and == of views of 200000 Doubles against dense copies at
+-- -O1 ran 1.7 times the instructions at Storable elements and 1.4 times at
+-- Unboxed ones, though 0.96 times at boxed ones.
 {-# INLINE foldPartsT #-}
 foldPartsT :: (Vector v, VecElem v a)
            => (r -> r -> r) -> r -> (v a -> v a -> Int -> Int -> Int -> r)
@@ -509,9 +504,10 @@ foldPartsT :: (Vector v, VecElem v a)
 foldPartsT c e goWith s x@(T _ _ vx) y@(T _ _ vy)
   | l == 0 = e
   | strides x == strides y =
-      let (_, rs, x') = dropBroadcastT s x
-      in  routePartsT (routeT rs (product rs) x')
-                      (\p n rest -> go p (p + d) n `c` rest) e
+      if 0 `notElem` strides x
+      then routePartsT (routeT s l x) part e
+      else let (_, rs, x') = dropBroadcastT s x
+           in  routePartsT (routeT rs (product rs) x') part e
   | otherwise = case (routeT s l x, routeT s l y) of
       (RSlice ox _, RSlice oy _) -> go ox oy l
       (RSlice ox _, ry) ->
@@ -530,6 +526,7 @@ foldPartsT c e goWith s x@(T _ _ vx) y@(T _ _ vy)
     !l = product s
     !d = offset y - offset x
     go = goWith vx vy
+    part p n rest = go p (p + d) n `c` rest
 
 -- INLINE: on GHC HEAD (2026-10-10), made INLINABLE as 'equalT' is,
 -- eta-expanded or not, it ran compare of a transposed [400, 500] view of
@@ -538,11 +535,10 @@ foldPartsT c e goWith s x@(T _ _ vx) y@(T _ _ vy)
 -- as 'foldPartsT' folds them.  Without the broadcast dimensions the order is
 -- kept: the first element that differs in the views is the first one that
 -- differs in what remains.
--- TODO: on GHC HEAD 10.1.20261019 (2026-10-22), compare of two [2,2] Storable
--- arrays of Doubles of one canonical layout ran 3.9 times the instructions of
--- == on them, and of two [3,3] ones 3.5 times; a fast path for views read in
--- vector order, as 'equalT' has one for views that read one part, is to remove
--- that.
+-- TODO: on GHC HEAD 10.1.20261120 (2026-12-11), compare of two [3,3] Storable
+-- arrays of Doubles of one canonical layout ran 1.2 to 1.5 times the
+-- instructions of == on them; a fast path for views read in vector order, as
+-- 'equalT' has one for views that read one part, is to remove that.
 --
 -- Point-free, for the reason at badShape.
 {-# INLINE compareT #-}
@@ -678,24 +674,33 @@ range3T n1 !s1 n2 !s2 n3 !s3 ao
         le a b r = if a <= b then r else 0
         neg s r = if s < 0 then r else 0
 
--- The array without its broadcast dimensions, of stride 0 and positive
--- extent, which repeat one subarray: which dimensions those are, and the
--- shape and the view of the rest.
+-- The array without its broadcast dimensions, of stride 0 and positive extent,
+-- which repeat one subarray, and without its dimensions of extent 1, whose
+-- strides no walk steps by: which dimensions those are, and the shape and the
+-- view of the rest.
 --
 -- The rest is kept by a loop, not by comprehensions over zip: with those,
 -- on GHC HEAD 10.1.20261019 (2026-10-24), where the zips fused, the maps,
 -- the conversions, compare, and the boxed rnf and unravel ran 49 to 218
--- instructions a call more at the small size where they moved, 3.7 to 9.7%, and
--- 45 to 138 fewer of an empty array, 3.6 to 6.2%, unravel 2 more.  The loop
--- builds each list whole, forcing its tail before consing onto it: with the
--- lists built lazily, on GHC HEAD 10.1.20261019 (2026-10-23), those took up to
--- 1.08 times the instructions at the small size, and the boxed rnf of an empty
--- array 0.94 to 0.95 times.
+-- instructions a call more at the small size where they moved, 3.7 to 9.7%,
+-- and 45 to 138 fewer of an empty array, 3.6 to 6.2%, unravel 2 more.  The
+-- loop builds each list whole, forcing its tail before consing onto it: with
+-- the lists built lazily, on GHC HEAD 10.1.20261019 (2026-10-23), those took
+-- up to 1.08 times the instructions at the small size, and the boxed rnf of
+-- an empty array 0.94 to 0.95 times.  The flags are built so too, each forced
+-- as it is consed: by zipWith, each flag and each tail a thunk, on GHC HEAD
+-- 10.1.20261120 (2026-12-10) the boxed rnf of a view no range serves, an empty
+-- one included, and the maps and conversions of a non-empty one ran 80 to 95
+-- instructions and allocated 64 bytes a dimension more.
 {-# INLINE dropBroadcastT #-}
 dropBroadcastT :: ShapeL -> T v a -> ([Bool], ShapeL, T v a)
 dropBroadcastT sh (T ats ao v) =
   (bs, keep bs sh, T (keep bs ats) ao v)
-  where bs = zipWith (\ s t -> t == 0 && s > 0) sh ats
+  where bs = flags sh ats
+        flags (s : ss) (t : ts) = let !b = s == 1 || t == 0 && s > 0
+                                      !r = flags ss ts
+                                  in  b : r
+        flags _ _ = []
         keep (b : bs') (x : xs) | b = keep bs' xs
                                 | otherwise = let !r = keep bs' xs in x : r
         keep _ _ = []
@@ -1207,13 +1212,13 @@ genericAny q v = go 0
 -- 24 MiB, slower on runs of 5 and up to 10% slower on runs of 4096 to 1048576
 -- in views of 10000000 to 100000000 Doubles.  Measured on Zen 3.
 --
--- The count must be positive, asserted at entry: a zero-stride
--- innermost run reads its one element, and a zero-stride level writes
--- its innermost run or block, before reading the extent, so a zero
--- extent would read past the source or write into an empty result.
--- Every entry point of this module returns the empty vector or list
--- before routing an empty view here, and a caller of 'vUnsafeFillStrided'
--- from outside owes the same, as part of the contract 'fillStrided' checks.
+-- The count must be positive, as 'genericUnsafeFillStrided' asserts: a
+-- zero-stride innermost run reads its one element, and a zero-stride level
+-- writes its innermost run or block, before reading the extent, so a zero
+-- extent would read past the source or write into an empty result.  Every entry
+-- point of this module returns the empty vector or list before routing an empty
+-- view here, and a caller of 'vUnsafeFillStrided' from outside owes the same,
+-- as part of the contract 'fillStrided' checks.
 --
 -- Written once against 'Data.Vector.Generic', which supplies
 -- the mutable machinery orthotope's own 'Vector' class deliberately does
@@ -1671,11 +1676,7 @@ data Route
 -- Core compared, and the one on the axes of 'RRuns' improved it, where
 -- one on those of 'RFill' did not.
 
--- | An axis as its stride and extent.  Each level of the odometer of
--- 'offsetsT' holds the canonical list's own axis, shared by every state
--- of the level, so that a step allocates the level and nothing else:
--- copied into the level, the two cost a word a step and a fifth more
--- allocation on windows over an array.
+-- | An axis as its stride and extent.
 data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
 
 -- SpecConstr leaves 'Axis' alone: under -fspec-constr, which -O2
@@ -1878,18 +1879,16 @@ elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
 -- and compare of a repeated row in 0.67 to 0.83 of them, and allocated 16
 -- bytes a call less on empty arrays.
 --
--- The odometer is a value, each level holding its own offset and its
--- axis, the canonical list's own 'Axis'.  A carry loop before it
--- collected the levels it reset, reversed them back on and undid the
--- counter's stride arithmetic; against it the value form allocates
--- 26 to 35% less on windows over an array, retires up to 3.3% fewer
--- instructions, and on one compiler executes two fewer taken branches
--- a run on views of short runs, 'go' no longer carrying the odometer.
--- Not kept: the odometer an argument of 'go', which keeps the carry's
--- run loop on that compiler; the axes as a second list beside the
--- levels, one more value live across the run loop and 4.5% more
--- instructions than the carry on a 3x3 window over 64 channels; and the
--- initial state by 'foldl'' over the reversed axes, up to 0.5% fewer
+-- The odometer is a value, each level holding its own offset and its axis.  A
+-- carry loop before it collected the levels it reset, reversed them back on and
+-- undid the counter's stride arithmetic; against it the value form allocates 26
+-- to 35% less on windows over an array, retires up to 3.3% fewer instructions,
+-- and on one compiler executes two fewer taken branches a run on views of
+-- short runs, 'go' no longer carrying the odometer.  Not kept: the odometer an
+-- argument of 'go', which keeps the carry's run loop on that compiler; the axes
+-- as a second list beside the levels, one more value live across the run loop
+-- and 4.5% more instructions than the carry on a 3x3 window over 64 channels;
+-- and the initial state by 'foldl'' over the reversed axes, up to 0.5% fewer
 -- instructions, not attributed, for a reverse a walk.
 {-# INLINE offsetsT #-}
 offsetsT :: forall b. Axis -> [Axis] -> Int -> (Int -> b -> b) -> b -> b
@@ -1918,15 +1917,17 @@ outerOffsetsT outer start step nil = case outer of
   [] -> step start nil
   axis : above -> offsetsT axis above start step nil
 
--- The outer levels of the odometer of 'offsetsT', innermost first, each at
--- an offset, with indices left, of an 'Axis'.  A strict list,
--- hand-rolled so that a level and its cell are one object: a list cell
--- cannot unpack a strict record, so a list of level records took two
--- objects and a pointer hop a level, and two fifths more allocation on
--- windows over an array.  The tail's bang makes the initial 'foldr'
--- build the odometer whole; without it that leaves a thunk a level, 64
--- to 121 bytes an iteration on windows and under a tenth of a percent
--- in instructions.
+-- The outer levels of the odometer of 'offsetsT', innermost first, each at an
+-- offset, with indices left, of an 'Axis', the canonical list's own, shared
+-- by every state of the level, so that a step allocates the level and nothing
+-- else: copied into the level, the stride and the extent cost a word a step and
+-- a fifth more allocation on windows over an array.  A strict list, hand-rolled
+-- so that a level and its cell are one object: a list cell cannot unpack a
+-- strict record, so a list of level records took two objects and a pointer hop
+-- a level, and two fifths more allocation on windows over an array.  The tail's
+-- bang makes the initial 'foldr' build the odometer whole; without it that
+-- leaves a thunk a level, 64 to 121 bytes an iteration on windows and under a
+-- tenth of a percent in instructions.
 data Odometer = OdoLevel !Int !Int !Axis !Odometer | OdoDone
 
 -- The odometer one step on, 'OdoDone' once it has gone round.
@@ -2533,7 +2534,7 @@ zipWith3T sh f (T ss _ v) (T _ _ v') (T _ _ v'') |
   -- If all vectors have length 1, then it's a degenerate case and it's better
   -- to operate on the single element directly, unless the view is empty and
   -- the element lies outside it.
-  0 `notElem` sh, vLength v == 1, vLength v' == 1, vLength v'' == 1 =
+  vLength v == 1, vLength v' == 1, vLength v'' == 1, 0 `notElem` sh =
     vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
       vUnsafeWithElem v'' 0 $ \ z -> T ss 0 $ vSingleton $ f x y z
 zipWith3T sh f t t' t''
@@ -2803,27 +2804,14 @@ padCopyT v aps ash at =
   fromVectorT ss $ vConcatPadN len v $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
              -> [Either Int (ShapeL, T v a)]
-        -- The last padded dimension's block is taken whole as toVectorListT's
-        -- list and not recursed into: recursing made each core a subarray of
-        -- that dimension, a scalar where the innermost dimension is padded,
-        -- and so a slice and an indexT per element; on views of about 200000
-        -- Doubles with the innermost dimension padded, the block taken whole
-        -- took 0.01 to 0.32 of the time.  As a list and not one vector by
-        -- toVectorT: here vConcatPadN copies every vector once, so a block
-        -- lying in runs of the source is copied once from the list's slices
-        -- and would be copied twice from a vector toVectorT filled; a strided
-        -- block, which no slice can take, is filled and copied either way.
-        -- The vector was tried and refuted: about twice the list's time on a
-        -- block of runs of 500, and faster only on boxed runs of 8, in about
-        -- half the list's time, which a choice per block by run length would
-        -- buy for a dispatch here.  The vectors produced under one 'build',
-        -- each level handing the rest on so that genericUnsafeConcatN's 'foldr'
-        -- fuses with them, were tried and refuted, but while an equation of
-        -- genericUnsafeConcatN returning a lone vector kept every list from
-        -- fusing: on GHC HEAD at Storable and Unboxed elements, at allocation
-        -- areas of 32 MB and then of 4 MB, 0.99 to 1.34 and 1.03 to 1.30 times
-        -- the list's time, allocating at most 3.3% less, and at boxed ones 0.88
-        -- to 0.96 and 0.94 to 1.08 times it.
+        -- The last padded dimension's block is taken whole, as its view, which
+        -- vConcatPadN writes into its place in the result, and not recursed
+        -- into: recursing made each core a subarray of that dimension, a scalar
+        -- where the innermost dimension is padded, and so a slice and an indexT
+        -- per element; on views of about 200000 Doubles with the innermost
+        -- dimension padded, the block taken whole, then as toVectorListT's
+        -- list, took 0.01 to 0.32 of the time.  Not as a vector toVectorT
+        -- fills, which vConcatPadN would copy again.
         pad' [] sh _ t = [Right (sh, t)]
         pad' [(l,h)] (s:sh) (!n:_) t =
           [Left (n*l), Right (s:sh, t), Left (n*h)]
@@ -2983,13 +2971,13 @@ minimumT sh t = extremumT "minimumT" min vMinimum sh t
 {-# INLINE extremumT #-}
 extremumT :: (Vector v, VecElem v a) =>
              String -> (a -> a -> a) -> (v a -> a) -> ShapeL -> T v a -> a
-extremumT name op vop sh t@(T _ ao v)
+extremumT name op vop sh t@(T _ _ v)
   | l == 0 = error $ name ++ ": violated contract: empty view"
   | otherwise = case cellsRouteT sh l t of
       RSlice o n -> vop (wholeOrSliceT o n v)
       RFill axes o _ -> let !x0 = vUnsafeIndex v o
                         in  elemsT axes o v (\ x k !acc -> k (op acc x)) id x0
-      RRuns axes o _ -> let !x0 = vUnsafeIndex v ao
+      RRuns axes o _ -> let !x0 = vUnsafeIndex v o
                         in  runSlicesT axes o v step (\ _ acc -> acc) False x0
   where !l = product sh
         {-# INLINE step #-}

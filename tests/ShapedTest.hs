@@ -299,7 +299,8 @@ test = testGroup "Shaped" $
                              :: Array '[4611686018427387904, 4, 0] Int))
       append_1 = assertEqual "1" (fromList [1..9])
                                  (append a1 (fromList @[1,3] [7,8,9]))
-      -- Extents summing past maxBound.
+      -- Extents summing past maxBound, which the Shape class rejects in the
+      -- result's type.
       append_2 = assertWhnfThrowsIn "2" "Shape"
                    (append (constant 0 :: Array '[9223372036854775807] Int)
                            (constant 0 :: Array '[9223372036854775807] Int))

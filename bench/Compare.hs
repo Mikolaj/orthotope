@@ -17,7 +17,7 @@
 -- worst, how many are better by 0.2% with their median ratio and the best, and
 -- the cells either has no figure of, then the same of the bytes a call where
 -- both files carry them.
-module Compare (compareFiles, fixed) where
+module Compare (compareFiles, fixed, splitTabs) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (mfilter, when)

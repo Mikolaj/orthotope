@@ -147,9 +147,13 @@ instance Vector V.Vector where
   -- where forced, and scalar ran 13 to 20 instructions a call fewer.  The write
   -- stands in for the SpecConstr that -O1 leaves off: on GHC HEAD 10.1.20261019
   -- (2026-10-24) with vector patched as issues 570, 571 and 575 propose,
-  -- constant and scalar ran 14 to 30 instructions a call fewer and allocated 16
-  -- bytes less where forced, but with -fspec-constr from 2 fewer to 6 more,
-  -- allocating as many.
+  -- constant and scalar ran 14 to 30 instructions a call fewer and allocated
+  -- 16 bytes less where forced, but with -fspec-constr from 2 fewer to 6 more,
+  -- allocating as many.  Not shared with DynamicU's through one function
+  -- over vector's generic create: on GHC HEAD 10.1.20261120 (2026-12-10) the
+  -- Storable modules' scalar, compiled unspecialised, then bound sizeOf and
+  -- alignment outside the element's lambda and returned a closure after its
+  -- dictionary.
   --
   -- INLINE: on GHC HEAD 10.1.20260918 (2026-10-16), under INLINABLE, summed,
   -- the specialisation benchmark's reduce at [3, 3] and constant at [3, 3] and

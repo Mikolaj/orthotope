@@ -43,8 +43,8 @@ import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.QuickCheck
   (Property, choose, conjoin, counterexample, forAll, once, (.&&.), (===))
 import Views
-  (Elem, View (..), adjustAt, failsWith, genElems, genShape, mkViewG, nested,
-   obsD, testPropertyN, upTo)
+  (Elem, View, adjustAt, failsWith, forAllSliced, forAllView, nested, obsD,
+   testPropertyN, upTo, wrongLengths)
 
 test :: Test
 test = testGroup "ShapedG" $
@@ -82,36 +82,31 @@ backend n = testGroup n $
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
-prop_views v@(View sh _) =
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  case mkViewG v xs :: DG.Array v a of
-    x@(DG.A xsh t) -> withShapeP xsh $ \ (_ :: Proxy sh) ->
-      let s = SG.A t :: SG.Array sh v a
-          l = DG.toList x
-      in  forAll (choose (0, length l)) $ \ i ->
-          let l' = adjustAt i (+ 1) l
-              s' = SG.fromList l' :: SG.Array sh v a
-              us = [ (map (`quot` 2) xsh, 7) | 0 `notElem` xsh ]
-              f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
-              f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
-              f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
-          in  SG.toList s === l .&&. SG.toVector s === DG.toVector x
-              .&&. SG.toList (SG.normalize s) === l
-              .&&. SG.sumA s === sum l .&&. SG.productA s === product l
-              .&&. SG.anyA (> 0) s === any (> 0) l
-              .&&. SG.allA (> 0) s === all (> 0) l
-              .&&. SG.allSameA s === DG.allSameA x .&&. SG.foldrA (:) [] s === l
-              .&&. (s == s') === (l == l') .&&. compare s s' === compare l l'
-              .&&. SG.toList (SG.mapA (* 2) s) === map (* 2) l
-              .&&. SG.toList (SG.zipWithA (-) s s') === zipWith (-) l l'
-              .&&. SG.toList (SG.zipWith3A f3 s s' s) === zipWith3 f3 l l' l
-              .&&. SG.toList (SG.zipWith4A f4 s s' s' s)
-                   === zipWith4 f4 l l' l' l
-              .&&. SG.toList (SG.zipWith5A f5 s s' s' s s')
-                   === zipWith5 f5 l l' l' l l'
-              .&&. obs (SG.update s us) === obsD (DG.update x us)
-              .&&. SG.unScalar (SG.reduce (+) 0 s) === sum l
-              .&&. read (show s) === s
+prop_views v = forAllView v $ \ (x@(DG.A xsh t) :: DG.Array v a) ->
+  withShapeP xsh $ \ (_ :: Proxy sh) ->
+    let s = SG.A t :: SG.Array sh v a
+        l = DG.toList x
+    in  forAll (choose (0, length l)) $ \ i ->
+        let l' = adjustAt i (+ 1) l
+            s' = SG.fromList l' :: SG.Array sh v a
+            us = [ (map (`quot` 2) xsh, 7) | 0 `notElem` xsh ]
+        in  SG.toList s === l .&&. SG.toVector s === DG.toVector x
+            .&&. SG.toList (SG.normalize s) === l
+            .&&. SG.sumA s === sum l .&&. SG.productA s === product l
+            .&&. SG.anyA (> 0) s === any (> 0) l
+            .&&. SG.allA (> 0) s === all (> 0) l
+            .&&. SG.allSameA s === DG.allSameA x .&&. SG.foldrA (:) [] s === l
+            .&&. (s == s') === (l == l') .&&. compare s s' === compare l l'
+            .&&. SG.toList (SG.mapA (* 2) s) === map (* 2) l
+            .&&. SG.toList (SG.zipWithA (-) s s') === zipWith (-) l l'
+            .&&. SG.toList (SG.zipWith3A f3 s s' s) === zipWith3 f3 l l' l
+            .&&. SG.toList (SG.zipWith4A f4 s s' s' s)
+                 === zipWith4 f4 l l' l' l
+            .&&. SG.toList (SG.zipWith5A f5 s s' s' s s')
+                 === zipWith5 f5 l l' l' l l'
+            .&&. obs (SG.update s us) === obsD (DG.update x us)
+            .&&. SG.unScalar (SG.reduce (+) 0 s) === sum l
+            .&&. read (show s) === s
 
 -- The Shaped operation gives what the Dynamic one does on each source, once,
 -- over distinct elements, where any element out of place shows: the operations
@@ -131,6 +126,17 @@ toD a@(SG.A t) = DG.A (SG.shapeL a) t
 obs :: (I.Vector v, I.VecElem v a, SG.Shape sh) =>
        SG.Array sh v a -> ([Int], [a])
 obs a = (SG.shapeL a, SG.toList a)
+
+-- The functions of three, four and five elements that the zips apply, each
+-- argument weighted apart, so that arguments out of place show.
+f3 :: Num a => a -> a -> a -> a
+f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
+
+f4 :: Num a => a -> a -> a -> a -> a
+f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
+
+f5 :: Num a => a -> a -> a -> a -> a -> a
+f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
 
 -- Arrays of shape [2,3,4] over the elements, fresh and as views of other
 -- arrays: transposed, reversed, sliced, strided and broadcast.
@@ -270,9 +276,6 @@ ops =
   ]
   where uS a = SG.unravel a :: SG.Array '[2] V.Vector (SG.Array '[3,4] v a)
         uD x = DG.unravel x :: DG.Array V.Vector (DG.Array v a)
-        f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
-        f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
-        f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
         us = [([1,2,3], 7), ([0,1,0], 5), ([1,2,3], 6)]
         -- Arrays of other outer extents for append, at its arms for an empty
         -- array on either side and its concatenation.
@@ -288,17 +291,11 @@ ops =
 prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =
-  forAll (genShape 3) $ \ sh ->
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  forAll (choose (0, 3)) $ \ k ->
-  forAll (choose (0, 3)) $ \ m ->
+  forAllSliced $ \ sh xs vec ->
   withShapeP sh $ \ (_ :: Proxy sh) ->
-  let n' = length xs
-      vec = I.vSlice k n' (I.vFromList (replicate k 99 ++ xs ++ replicate m 99))
-      s = SG.fromVector vec :: SG.Array sh v a
+  let s = SG.fromVector vec :: SG.Array sh v a
       wrongSize ys =
         failsWith ("fromVector: size mismatch " ++ show (sh, length ys))
                   (SG.fromVector (I.vFromList ys) :: SG.Array sh v a)
   in  obs s === (sh, xs) .&&. obs (SG.force s) === (sh, xs)
-      .&&. wrongSize (0 : xs)
-      .&&. conjoin [ wrongSize (drop 1 xs) | n' > 0 ]
+      .&&. conjoin (map wrongSize (wrongLengths xs))

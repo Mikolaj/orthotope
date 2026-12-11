@@ -8,4 +8,3 @@ dist-hpc/
 .hpc/
 *.tix
 *.draft
-*.untaken

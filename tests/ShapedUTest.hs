@@ -15,13 +15,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
--- The Storable and Unboxed modules carry some of their boxed module's edge
--- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
--- operations wrap and unwrap the generic ones, as the boxed modules' do,
--- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
--- vector instances, which DynamicGTest runs at both kinds; and the laziness
--- tests cannot be built at these kinds, fromList evaluating every element but
--- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
+-- See DynamicSTest's header for what these modules carry.
 module ShapedUTest(test) where
 
 import qualified Data.Array.Shaped as S

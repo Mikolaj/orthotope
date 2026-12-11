@@ -66,26 +66,29 @@ test = testGroup "TypeApp"
   , testCase "reshape" $ do
       assertEqual "R" [3, 1, 2]
         (R.shapeL (R.reshape @3 @2 @Int [3, 1, 2]
-                     (R.fromList [3, 2] [1 .. 6])))
+                     (R.fromList [3, 2] [1 .. 6] :: R.Array 2 Int)))
       assertEqual "RS" [3, 1, 2]
         (RS.shapeL (RS.reshape @3 @2 @Int [3, 1, 2]
-                      (RS.fromList [3, 2] [1 .. 6])))
+                      (RS.fromList [3, 2] [1 .. 6] :: RS.Array 2 Int)))
       assertEqual "RU" [3, 1, 2]
         (RU.shapeL (RU.reshape @3 @2 @Int [3, 1, 2]
-                      (RU.fromList [3, 2] [1 .. 6])))
+                      (RU.fromList [3, 2] [1 .. 6] :: RU.Array 2 Int)))
       assertEqual "RG" [3, 1, 2]
         (RG.shapeL (RG.reshape @3 @2 @V.Vector @Int [3, 1, 2]
-                      (RG.fromList [3, 2] [1 .. 6])))
+                      (RG.fromList [3, 2] [1 .. 6] :: RG.Array 2 V.Vector Int)))
   , testCase "window" $ do
       assertEqual "R" [2, 2, 2]
-        (R.shapeL (R.window @3 @2 @Int [2] (R.fromList [3, 2] [1 .. 6])))
+        (R.shapeL (R.window @3 @2 @Int [2]
+                     (R.fromList [3, 2] [1 .. 6] :: R.Array 2 Int)))
       assertEqual "RS" [2, 2, 2]
-        (RS.shapeL (RS.window @3 @2 @Int [2] (RS.fromList [3, 2] [1 .. 6])))
+        (RS.shapeL (RS.window @3 @2 @Int [2]
+                      (RS.fromList [3, 2] [1 .. 6] :: RS.Array 2 Int)))
       assertEqual "RU" [2, 2, 2]
-        (RU.shapeL (RU.window @3 @2 @Int [2] (RU.fromList [3, 2] [1 .. 6])))
+        (RU.shapeL (RU.window @3 @2 @Int [2]
+                      (RU.fromList [3, 2] [1 .. 6] :: RU.Array 2 Int)))
       assertEqual "RG" [2, 2, 2]
         (RG.shapeL (RG.window @3 @2 @V.Vector @Int [2]
-                      (RG.fromList [3, 2] [1 .. 6])))
+                      (RG.fromList [3, 2] [1 .. 6] :: RG.Array 2 V.Vector Int)))
   , testCase "pad" $ do
       assertEqual "R" [0, 1, 2, 0]
         (R.toList (R.pad @1 @Int [(1, 1)] 0 (R.fromList [2] [1, 2])))
@@ -95,9 +98,10 @@ test = testGroup "TypeApp"
         (RU.toList (RU.pad @1 @Int [(1, 1)] 0 (RU.fromList [2] [1, 2])))
   , testCase "ravel" $ do
       assertEqual "SG" [1, 2, 3, 4, 5, 6]
-        (SG.toList (SG.ravel @'[2] @3 @V.Vector @V.Vector @Int
-                      (SG.fromList [SG.fromList [1, 2], SG.fromList [3, 4],
-                                    SG.fromList [5, 6]])))
+        (SG.toList (SG.ravel @'[2] @3 @V.Vector @[] @Int
+                      (SG.fromList
+                         [ SG.fromList [1, 2] :: SG.Array '[2] V.Vector Int
+                         , SG.fromList [3, 4], SG.fromList [5, 6] ])))
       assertEqual "RS" [1 .. 6]
         (RS.toList (RS.ravel @1 @Int
                       (RS.unravel (RS.fromList [3, 2] [1 .. 6]))))
@@ -105,8 +109,9 @@ test = testGroup "TypeApp"
         (RU.toList (RU.ravel @1 @Int
                       (RU.unravel (RU.fromList [3, 2] [1 .. 6]))))
       assertEqual "RG" [1 .. 6]
-        (RG.toList (RG.ravel @1 @V.Vector @V.Vector @Int
-                      (RG.unravel (RG.fromList [3, 2] [1 .. 6]))))
+        (RG.toList (RG.ravel @1 @V.Vector @[] @Int
+                      (RG.unravel (RG.fromList [3, 2] [1 .. 6]
+                                     :: RG.Array 2 V.Vector Int))))
       assertEqual "SS" [1 .. 6]
         (SS.toList (SS.ravel @'[2] @3 @Int (SS.unravel (SS.fromList [1 .. 6]))))
       assertEqual "SU" [1 .. 6]
@@ -129,20 +134,40 @@ test = testGroup "TypeApp"
       assertEqual "RG" [1, 3]
         (RG.toList (RG.stride @1 @V.Vector @Int [2] (RG.fromList [4] [1 .. 4])))
   , testCase "rerank2" $
-      assertEqual "RG" [11, 22]
-        (RG.toList (RG.rerank2 @1 @0 @0 @V.Vector @Int @Int @Int
-                      (RG.zipWithA (+)) (RG.fromList [2] [1, 2])
-                      (RG.fromList [2] [10, 20])))
+      assertEqual "RG" [33, 77]
+        (RG.toList (RG.rerank2 @1 @2 @0 @V.Vector @Int @Double @Float sumPlus
+                      (RG.fromList [2, 2, 1] [1 .. 4])
+                      (RG.fromList [2, 2, 1] [10, 20, 30, 40])))
   , testCase "traverseA" $ do
       assertEqual "D" (Just [2, 3])
-        ((\ a -> D.toList a) <$> D.traverseA @Int @Int @Maybe
-                                   (Just . succ) (D.fromList [2] [1, 2]))
+        ((\ a -> D.toList a) <$> D.traverseA @Int @Double @Maybe
+                                   next (D.fromList [2] [1, 2]))
       assertEqual "R" (Just [2, 3])
-        ((\ a -> R.toList a) <$> R.traverseA @1 @Int @Int @Maybe
-                                   (Just . succ) (R.fromList [2] [1, 2]))
+        ((\ a -> R.toList a) <$> R.traverseA @1 @Int @Double @Maybe
+                                   next (R.fromList [2] [1, 2]))
+      assertEqual "RS" (Just [2, 3])
+        ((\ a -> RS.toList a) <$> RS.traverseA @1 @Int @Double @Maybe
+                                    next (RS.fromList [2] [1, 2]))
+      assertEqual "RU" (Just [2, 3])
+        ((\ a -> RU.toList a) <$> RU.traverseA @1 @Int @Double @Maybe
+                                    next (RU.fromList [2] [1, 2]))
+      assertEqual "RG" (Just [2, 3])
+        ((\ a -> RG.toList a)
+           <$> RG.traverseA @1 @V.Vector @Int @Double @Maybe
+                 next (RG.fromList [2] [1, 2]))
       assertEqual "S" (Just [2, 3])
-        ((\ a -> S.toList a) <$> S.traverseA @'[2] @Int @Int @Maybe
-                                   (Just . succ) (S.fromList [1, 2]))
+        ((\ a -> S.toList a) <$> S.traverseA @'[2] @Int @Double @Maybe
+                                   next (S.fromList [1, 2]))
+      assertEqual "SS" (Just [2, 3])
+        ((\ a -> SS.toList a) <$> SS.traverseA @'[2] @Int @Double @Maybe
+                                    next (SS.fromList [1, 2]))
+      assertEqual "SU" (Just [2, 3])
+        ((\ a -> SU.toList a) <$> SU.traverseA @'[2] @Int @Double @Maybe
+                                    next (SU.fromList [1, 2]))
+      assertEqual "SG" (Just [2, 3])
+        ((\ a -> SG.toList a)
+           <$> SG.traverseA @'[2] @V.Vector @Int @Double @Maybe
+                 next (SG.fromList [1, 2]))
   , testCase "toList" $ do
       assertEqual "RS" [1 .. 6]
         (RS.toList @2 @Int (RS.fromList [3, 2] [1 .. 6]))
@@ -174,97 +199,99 @@ test = testGroup "TypeApp"
         (RU.toList (RU.constant @2 @Int [2, 1] 7))
   , testCase "mapA" $ do
       assertEqual "R" [2, 4 .. 12]
-        (R.toList (R.mapA @2 @Int @Int (* 2) (R.fromList [3, 2] [1 .. 6])))
+        (R.toList (R.mapA @2 @Int @Double twice (R.fromList [3, 2] [1 .. 6])))
       assertEqual "RS" [2, 4 .. 12]
-        (RS.toList (RS.mapA @2 @Int @Int (* 2) (RS.fromList [3, 2] [1 .. 6])))
+        (RS.toList (RS.mapA @2 @Int @Double twice
+                      (RS.fromList [3, 2] [1 .. 6])))
       assertEqual "RU" [2, 4 .. 12]
-        (RU.toList (RU.mapA @2 @Int @Int (* 2) (RU.fromList [3, 2] [1 .. 6])))
+        (RU.toList (RU.mapA @2 @Int @Double twice
+                      (RU.fromList [3, 2] [1 .. 6])))
       assertEqual "RG" [2, 4 .. 12]
-        (RG.toList (RG.mapA @2 @V.Vector @Int @Int (* 2)
+        (RG.toList (RG.mapA @2 @V.Vector @Int @Double twice
                       (RG.fromList [3, 2] [1 .. 6])))
       assertEqual "SS" [2, 4 .. 12]
-        (SS.toList (SS.mapA @'[3, 2] @Int @Int (* 2) (SS.fromList [1 .. 6])))
+        (SS.toList (SS.mapA @'[3, 2] @Int @Double twice (SS.fromList [1 .. 6])))
       assertEqual "SU" [2, 4 .. 12]
-        (SU.toList (SU.mapA @'[3, 2] @Int @Int (* 2) (SU.fromList [1 .. 6])))
+        (SU.toList (SU.mapA @'[3, 2] @Int @Double twice (SU.fromList [1 .. 6])))
       assertEqual "SG" [2, 4 .. 12]
-        (SG.toList (SG.mapA @'[3, 2] @V.Vector @Int @Int (* 2)
+        (SG.toList (SG.mapA @'[3, 2] @V.Vector @Int @Double twice
                       (SG.fromList [1 .. 6])))
   , testCase "zipWithA" $ do
       assertEqual "R" [2, 4 .. 12]
-        (R.toList (R.zipWithA @2 @Int @Int @Int
-                     (+)
+        (R.toList (R.zipWithA @2 @Int @Double @Float
+                     plus
                      (R.fromList [3, 2] [1 .. 6])
                      (R.fromList [3, 2] [1 .. 6])))
       assertEqual "RS" [2, 4 .. 12]
-        (RS.toList (RS.zipWithA @2 @Int @Int @Int
-                      (+)
+        (RS.toList (RS.zipWithA @2 @Int @Double @Float
+                      plus
                       (RS.fromList [3, 2] [1 .. 6])
                       (RS.fromList [3, 2] [1 .. 6])))
       assertEqual "RU" [2, 4 .. 12]
-        (RU.toList (RU.zipWithA @2 @Int @Int @Int
-                      (+)
+        (RU.toList (RU.zipWithA @2 @Int @Double @Float
+                      plus
                       (RU.fromList [3, 2] [1 .. 6])
                       (RU.fromList [3, 2] [1 .. 6])))
       assertEqual "RG" [2, 4 .. 12]
-        (RG.toList (RG.zipWithA @2 @V.Vector @Int @Int @Int
-                      (+)
+        (RG.toList (RG.zipWithA @2 @V.Vector @Int @Double @Float
+                      plus
                       (RG.fromList [3, 2] [1 .. 6])
                       (RG.fromList [3, 2] [1 .. 6])))
       assertEqual "SS" [2, 4 .. 12]
-        (SS.toList (SS.zipWithA @'[3, 2] @Int @Int @Int
-                      (+)
+        (SS.toList (SS.zipWithA @'[3, 2] @Int @Double @Float
+                      plus
                       (SS.fromList [1 .. 6])
                       (SS.fromList [1 .. 6])))
       assertEqual "SU" [2, 4 .. 12]
-        (SU.toList (SU.zipWithA @'[3, 2] @Int @Int @Int
-                      (+)
+        (SU.toList (SU.zipWithA @'[3, 2] @Int @Double @Float
+                      plus
                       (SU.fromList [1 .. 6])
                       (SU.fromList [1 .. 6])))
       assertEqual "SG" [2, 4 .. 12]
-        (SG.toList (SG.zipWithA @'[3, 2] @V.Vector @Int @Int @Int
-                      (+)
+        (SG.toList (SG.zipWithA @'[3, 2] @V.Vector @Int @Double @Float
+                      plus
                       (SG.fromList [1 .. 6])
                       (SG.fromList [1 .. 6])))
   , testCase "zipWith3A" $ do
       assertEqual "R" [3, 6 .. 18]
-        (R.toList (R.zipWith3A @2 @Int @Int @Int @Int
-                     (\ p q r -> p + q + r)
+        (R.toList (R.zipWith3A @2 @Int @Double @Float @Word
+                     plus3
                      (R.fromList [3, 2] [1 .. 6])
                      (R.fromList [3, 2] [1 .. 6])
                      (R.fromList [3, 2] [1 .. 6])))
       assertEqual "RS" [3, 6 .. 18]
-        (RS.toList (RS.zipWith3A @2 @Int @Int @Int @Int
-                      (\ p q r -> p + q + r)
+        (RS.toList (RS.zipWith3A @2 @Int @Double @Float @Word
+                      plus3
                       (RS.fromList [3, 2] [1 .. 6])
                       (RS.fromList [3, 2] [1 .. 6])
                       (RS.fromList [3, 2] [1 .. 6])))
       assertEqual "RU" [3, 6 .. 18]
-        (RU.toList (RU.zipWith3A @2 @Int @Int @Int @Int
-                      (\ p q r -> p + q + r)
+        (RU.toList (RU.zipWith3A @2 @Int @Double @Float @Word
+                      plus3
                       (RU.fromList [3, 2] [1 .. 6])
                       (RU.fromList [3, 2] [1 .. 6])
                       (RU.fromList [3, 2] [1 .. 6])))
       assertEqual "RG" [3, 6 .. 18]
-        (RG.toList (RG.zipWith3A @2 @V.Vector @Int @Int @Int @Int
-                      (\ p q r -> p + q + r)
+        (RG.toList (RG.zipWith3A @2 @V.Vector @Int @Double @Float @Word
+                      plus3
                       (RG.fromList [3, 2] [1 .. 6])
                       (RG.fromList [3, 2] [1 .. 6])
                       (RG.fromList [3, 2] [1 .. 6])))
       assertEqual "SS" [3, 6 .. 18]
-        (SS.toList (SS.zipWith3A @'[3, 2] @Int @Int @Int @Int
-                      (\ p q r -> p + q + r)
+        (SS.toList (SS.zipWith3A @'[3, 2] @Int @Double @Float @Word
+                      plus3
                       (SS.fromList [1 .. 6])
                       (SS.fromList [1 .. 6])
                       (SS.fromList [1 .. 6])))
       assertEqual "SU" [3, 6 .. 18]
-        (SU.toList (SU.zipWith3A @'[3, 2] @Int @Int @Int @Int
-                      (\ p q r -> p + q + r)
+        (SU.toList (SU.zipWith3A @'[3, 2] @Int @Double @Float @Word
+                      plus3
                       (SU.fromList [1 .. 6])
                       (SU.fromList [1 .. 6])
                       (SU.fromList [1 .. 6])))
       assertEqual "SG" [3, 6 .. 18]
-        (SG.toList (SG.zipWith3A @'[3, 2] @V.Vector @Int @Int @Int @Int
-                      (\ p q r -> p + q + r)
+        (SG.toList (SG.zipWith3A @'[3, 2] @V.Vector @Int @Double @Float @Word
+                      plus3
                       (SG.fromList [1 .. 6])
                       (SG.fromList [1 .. 6])
                       (SG.fromList [1 .. 6])))
@@ -278,15 +305,18 @@ test = testGroup "TypeApp"
       assertEqual "RG" [6, 2]
         (RG.shapeL (RG.append @2 @V.Vector @Int (RG.fromList [3, 2] [1 .. 6])
                       (RG.fromList [3, 2] [1 .. 6])))
-      assertEqual "SS" [6, 2]
-        (SS.shapeL (SS.append @'[2] @3 @3 @Int (SS.fromList [1 .. 6])
-                      (SS.fromList [1 .. 6])))
-      assertEqual "SU" [6, 2]
-        (SU.shapeL (SU.append @'[2] @3 @3 @Int (SU.fromList [1 .. 6])
-                      (SU.fromList [1 .. 6])))
-      assertEqual "SG" [6, 2]
-        (SG.shapeL (SG.append @'[2] @3 @3 @V.Vector @Int (SG.fromList [1 .. 6])
-                      (SG.fromList [1 .. 6])))
+      assertEqual "SS" [4, 2]
+        (SS.shapeL (SS.append @'[2] @3 @1 @Int
+                      (SS.fromList [1 .. 6] :: SS.Array '[3, 2] Int)
+                      (SS.fromList [7, 8])))
+      assertEqual "SU" [4, 2]
+        (SU.shapeL (SU.append @'[2] @3 @1 @Int
+                      (SU.fromList [1 .. 6] :: SU.Array '[3, 2] Int)
+                      (SU.fromList [7, 8])))
+      assertEqual "SG" [4, 2]
+        (SG.shapeL (SG.append @'[2] @3 @1 @V.Vector @Int
+                      (SG.fromList [1 .. 6] :: SG.Array '[3, 2] V.Vector Int)
+                      (SG.fromList [7, 8])))
   , testCase "concatOuter" $ do
       assertEqual "RS" [6, 2]
         (RS.shapeL (RS.concatOuter @2 @Int
@@ -299,23 +329,27 @@ test = testGroup "TypeApp"
                       (replicate 2 (RG.fromList [3, 2] [1 .. 6]))))
   , testCase "unravel" $ do
       assertEqual "RS" [[1, 2], [3, 4], [5, 6]]
-        (map RS.toList (R.toList (RS.unravel @1 @Int
+        (map (\ a -> RS.toList a) (R.toList (RS.unravel @1 @Int
                                     (RS.fromList [3, 2] [1 .. 6]))))
       assertEqual "RU" [[1, 2], [3, 4], [5, 6]]
-        (map RU.toList (R.toList (RU.unravel @1 @Int
+        (map (\ a -> RU.toList a) (R.toList (RU.unravel @1 @Int
                                     (RU.fromList [3, 2] [1 .. 6]))))
       assertEqual "RG" [[1, 2], [3, 4], [5, 6]]
-        (map RG.toList (RG.toList (RG.unravel @1 @V.Vector @V.Vector @Int
-                                     (RG.fromList [3, 2] [1 .. 6]))))
+        (map (\ a -> RG.toList a)
+             (RG.toList (RG.unravel @1 @V.Vector @[] @Int
+                           (RG.fromList [3, 2] [1 .. 6]
+                              :: RG.Array 2 V.Vector Int))))
       assertEqual "SS" [[1, 2], [3, 4], [5, 6]]
-        (map SS.toList (S.toList (SS.unravel @'[2] @3 @Int
+        (map (\ a -> SS.toList a) (S.toList (SS.unravel @'[2] @3 @Int
                                     (SS.fromList [1 .. 6]))))
       assertEqual "SU" [[1, 2], [3, 4], [5, 6]]
-        (map SU.toList (S.toList (SU.unravel @'[2] @3 @Int
+        (map (\ a -> SU.toList a) (S.toList (SU.unravel @'[2] @3 @Int
                                     (SU.fromList [1 .. 6]))))
       assertEqual "SG" [[1, 2], [3, 4], [5, 6]]
-        (map SG.toList (SG.toList (SG.unravel @'[2] @3 @V.Vector @V.Vector @Int
-                                     (SG.fromList [1 .. 6]))))
+        (map (\ a -> SG.toList a)
+             (SG.toList (SG.unravel @'[2] @3 @V.Vector @[] @Int
+                           (SG.fromList [1 .. 6]
+                              :: SG.Array '[3, 2] V.Vector Int))))
   , testCase "reduce" $ do
       assertEqual "R" [21]
         (R.toList (R.reduce @2 @Int (+) 0 (R.fromList [3, 2] [1 .. 6])))
@@ -347,6 +381,9 @@ test = testGroup "TypeApp"
         (SS.foldrA @'[3, 2] @Int @[Int] (:) [] (SS.fromList [1 .. 6]))
       assertEqual "SU" [1 .. 6]
         (SU.foldrA @'[3, 2] @Int @[Int] (:) [] (SU.fromList [1 .. 6]))
+      assertEqual "SG" [1 .. 6]
+        (SG.foldrA @'[3, 2] @V.Vector @Int @[Int] (:) []
+           (SG.fromList [1 .. 6]))
   , testCase "allSameA" $ do
       assertEqual "R" False
         (R.allSameA @2 @Int (R.fromList [3, 2] [1 .. 6]))
@@ -452,3 +489,22 @@ test = testGroup "TypeApp"
       assertEqual "SU" [0, 1, 1, 2]
         (SU.toList (SU.generate @'[2, 2] @Int sum))
   ]
+
+-- The functions the operations of several element types apply, of distinct
+-- argument and result types, so that any two of those type arguments swapped
+-- fail to compile; and for rerank2, of distinct ranks too.
+sumPlus :: RG.Array 2 V.Vector Int -> RG.Array 2 V.Vector Double
+        -> RG.Array 0 V.Vector Float
+sumPlus p q = RG.reduce (+) 0 (RG.zipWithA plus p q)
+
+next :: Int -> Maybe Double
+next e = Just (fromIntegral e + 1)
+
+twice :: Int -> Double
+twice e = fromIntegral (2 * e)
+
+plus :: Int -> Double -> Float
+plus p q = realToFrac (fromIntegral p + q)
+
+plus3 :: Int -> Double -> Float -> Word
+plus3 p q r = fromIntegral p + round q + round r

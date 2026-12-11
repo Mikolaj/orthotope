@@ -13,13 +13,7 @@
 -- limitations under the License.
 
 {-# LANGUAGE ScopedTypeVariables #-}
--- The Storable and Unboxed modules carry some of their boxed module's edge
--- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
--- operations wrap and unwrap the generic ones, as the boxed modules' do,
--- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
--- vector instances, which DynamicGTest runs at both kinds; and the laziness
--- tests cannot be built at these kinds, fromList evaluating every element but
--- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
+-- See DynamicSTest's header for what these modules carry.
 module DynamicUTest(test) where
 
 import Control.Exception
@@ -38,10 +32,10 @@ import System.Mem.Weak (Weak, deRefWeak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
-import Test.QuickCheck (Property, forAll, (.&&.), (===))
+import Test.QuickCheck (Property, (.&&.), (===))
 import Views
-  (Owns (..), View (..), assertThrowsIn, assertThrowsWith, genElems, mkViewG,
-   testPropertyN, valuesG)
+  (Owns (..), View, assertThrowsIn, assertThrowsWith, forAllView, testPropertyN,
+   valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $
@@ -583,15 +577,12 @@ heldAfterGC make = do
   _ <- evaluate (length (toList b))  -- the result kept past the collection
   return held
 
-mkView :: Unbox a => View -> [a] -> Array a
-mkView v = DU.A . mkViewG v
-
 -- convert of a view to the boxed module and back keeps its shape and its
 -- elements in order, and the vector converted is no longer than the view.
 prop_convert :: View -> Property
-prop_convert v@(View sh _) =
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  let x = mkView v xs :: Array Int
+prop_convert v =
+  forAllView v $ \ y ->
+  let x = DU.A y :: Array Int
       d = convert x :: D.Array Int
   in  D.shapeL d === shapeL x .&&. D.toList d === toList x
       .&&. convert d === x

@@ -503,7 +503,7 @@ window aws (A ash (T ss o v))
       error $ "window: rank mismatch " ++ show (aws, ash)
   | any (\ (w, s) -> w < 0 || w > s) (zip aws ash) =
       error $ "window: bad window size " ++ show (aws, ash)
-  | or (zipWith (\ w s -> w == 0 && s == maxBound) aws ash) || badShape rsh =
+  | badShape rsh =
       error $ "window: bad shape " ++ show rshI
   | otherwise = A rsh (T (ss' ++ ss) o v)
   where rsh = zipWith (\ w s -> s - w + 1) aws ash

@@ -15,13 +15,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
--- The Storable and Unboxed modules carry some of their boxed module's edge
--- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
--- operations wrap and unwrap the generic ones, as the boxed modules' do,
--- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
--- vector instances, which DynamicGTest runs at both kinds; and the laziness
--- tests cannot be built at these kinds, fromList evaluating every element but
--- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
+-- See DynamicSTest's header for what these modules carry.
 module RankedSTest(test) where
 
 import Data.Array.Convert (convert, convertE)
@@ -53,6 +47,11 @@ test = testGroup "RankedS" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
+      -- index need not know that the elements are Storable.  Compiling the
+      -- signature below is the check; the comparison only uses the binding.
+      constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
+        where indexN :: Array 2 a -> Int -> Array 1 a
+              indexN a i = index a i
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
@@ -87,8 +86,7 @@ test = testGroup "RankedS" $
               row = index big 1
               row1 = reshape [1,1000] row :: Array 2 Int
               shares a = sameStorage (toVector a) (toVector big)
-      reshape_1 = assertEqual "1" (fromList [6] [1..6] :: Array 1 Int)
-                                  (reshape [6] a1)
+      reshape_1 = assertEqual "1" (fromList [6] [1..6] :: Array 1 Int) (reshape [6] a1)
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
                                   (reshape [1,2,3,1] a2 :: Array 4 Int)
       a3 :: Array 1 Int
@@ -96,16 +94,13 @@ test = testGroup "RankedS" $
       a4 :: Array 0 Int
       a4 = fromList [] [5]
       stretch_1 = assertEqual "1" (fromList [3] [5,5,5]) (stretch [3] a3)
-      stretch_2 = assertEqual "2" (fromList [2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,
-                                                       1,1,2,2,3,3,4,4,5,5,6,6])
-                                  (stretch [2,2,3,2]
-                                     (reshape [1,2,3,1] a1 :: Array 4 Int))
+      stretch_2 = assertEqual "2" (fromList [2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
+                                  (stretch [2,2,3,2] (reshape [1,2,3,1] a1 :: Array 4 Int))
       stretch_3 = assertThrowsIn "3" "stretch" (stretch [1,2] a3)
       stretch_4 = assertThrowsIn "4" "stretch" (stretch [4,3] a1)
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
-      constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1])
-                                   (constant [2,3] 1 :: Array 2 Int)
+      constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1]) (constant [2,3] 1 :: Array 2 Int)
       iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
                                (toList (iota 300 :: Array 1 Word8))
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
@@ -122,11 +117,9 @@ test = testGroup "RankedS" $
                                                :: Array 2 Int))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
-      zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12])
-                                   (zipWithA (+) a1 a1)
+      zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
-      zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42])
-                                    (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -220,8 +213,7 @@ test = testGroup "RankedS" $
       transpose_9 = assertThrowsIn "9" "transpose" (transpose [0,1,3] a5)
       append_1 = assertEqual "1" (fromList [3,3] [1..9])
                                  (append a1 (fromList [1,3] [7,8,9]))
-      concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,
-                                                       1,2,3,4,5,6])
+      concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
       ravel_1 = assertEqual "1" (fromList [3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,
@@ -319,11 +311,6 @@ test = testGroup "RankedS" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
-      -- index need not know that the elements are Storable.  Compiling the
-      -- signature below is the check; the comparison only uses the binding.
-      constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
-        where indexN :: Array 2 a -> Int -> Array 1 a
-              indexN a i = index a i
       -- pad and reshape need not know the rank of the array they take.
       -- Compiling the signatures below is the check; the comparison only uses
       -- the bindings.
@@ -443,6 +430,7 @@ test = testGroup "RankedS" $
         , testCase "index_3" index_3
         , testCase "index_4" index_4
         , testCase "index_5" index_5
+        , testCase "constraints_1" constraints_1
         , testCase "toList_1" toList_1
         , testCase "toList_2" toList_2
         , testCase "toVector_1" toVector_1
@@ -511,7 +499,6 @@ test = testGroup "RankedS" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
-        , testCase "constraints_1" constraints_1
         , testCase "constraints_2" constraints_2
         , testCase "bitcast_1" bitcast_1
         , testCase "bitcast_2" bitcast_2

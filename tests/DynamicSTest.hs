@@ -40,10 +40,10 @@ import Foreign.Storable (Storable (..))
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Test.QuickCheck (Property, forAll, (.&&.), (===))
+import Test.QuickCheck (Property, (.&&.), (===))
 import Views
-  (Elem, Owns (..), View (..), assertThrowsIn, assertThrowsWith, failsWith,
-   genElems, mkViewG, testPropertyN, valuesG)
+  (Elem, Owns (..), View, assertThrowsIn, assertThrowsWith, failsWith,
+   forAllView, testPropertyN, valuesG)
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.
@@ -131,16 +131,14 @@ test = testGroup "DynamicS" $
       a3 = fromList [1] [5]
       a4 = fromList [] [5]
       stretch_1 = assertEqual "1" (fromList [3] [5,5,5]) (stretch [3] a3)
-      stretch_2 = assertEqual "2" (fromList [2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,
-                                                       1,1,2,2,3,3,4,4,5,5,6,6])
+      stretch_2 = assertEqual "2" (fromList [2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
                                   (stretch [2,2,3,2] $ reshape [1,2,3,1] a1)
       stretch_3 = assertThrowsIn "3" "stretch" (stretch [1,2] a3)
       stretch_4 = assertThrowsIn "4" "stretch" (stretch [4,3] a1)
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       unScalar_2 = assertThrowsIn "2" "unScalar" (unScalar a3)
-      constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1])
-                                   (constant [2,3] (1::Int))
+      constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1]) (constant [2,3] (1::Int))
       iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
                                (toList (iota 300 :: Array Word8))
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
@@ -153,8 +151,7 @@ test = testGroup "DynamicS" $
                                                (fromList [3] [1,2,3 :: Int])))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
-      zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12])
-                                   (zipWithA (+) a1 a1)
+      zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       -- One E of the byte 5, which E does not decode.
       eOne = bytesE [1] [5]
@@ -164,8 +161,7 @@ test = testGroup "DynamicS" $
                      ( toList (zipWithA (\ _ _ -> E0) (stretch [0] eOne) none)
                      , toList (zipWithA (\ _ _ -> E0) none (stretch [0] eOne)) )
         where none = fromList [0] [] :: Array E
-      zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42])
-                                    (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -259,8 +255,7 @@ test = testGroup "DynamicS" $
       transpose_9 = assertThrowsIn "9" "transpose" (transpose [0,1,3] a5)
       append_1 = assertEqual "1" (fromList [3,3] [1..9])
                                  (append a1 (fromList [1,3] [7,8,9]))
-      concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,
-                                                       1,2,3,4,5,6])
+      concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
       ravel_1 = assertEqual "1" (fromList [3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,
@@ -405,6 +400,25 @@ test = testGroup "DynamicS" $
         assertThrowsIn "below" "fillStrided"
                        (I.fillStrided (I.Axes (-1) 3 (I.InnerFirst [])) 1 3 v)
 
+      -- Rows of 600 Word8s, 600 bytes, reach the fill's whole-run copy, which
+      -- starts at 512 bytes and which the random views reach only at wider
+      -- elements.
+      wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
+                                    | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
+                      (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))
+        where w8 = fromList [10, 1000]
+                     [ fromIntegral k | k <- [0 .. 9999 :: Int] ] :: Array Word8
+      bitcast_1 = assertEqual "1" [1,4,2,5,3,6]
+                                  (toList (bitcast a2 :: Array Word))
+      bitcast_2 = assertEqual "2" [0x3fc00000]
+                                  (toList (bitcast (fromList [1] [1.5 :: Float])
+                                             :: Array Word32))
+      bitcast_3 = assertThrowsIn "3" "bitcast" (bitcast a1 :: Array Word16)
+      -- bitcast between types of size 0 fails, as between types of two sizes.
+      bitcast_4 = assertThrowsIn "4" "bitcast"
+                                 (bitcast (fromList [2] [(), ()])
+                                    :: Array ())
+
       -- Calls of every wrapper the module under test exports, in the order of
       -- its export list, each against its value.
       wrappers_1 = do
@@ -488,24 +502,6 @@ test = testGroup "DynamicS" $
                     (iterateN 3 (* 2) (1 :: Int))
         assertEqual "iota" (fromList [3] [0, 1, 2]) (iota 3 :: Array Int)
         assertEqual "bitcast" (fromList [2, 3] [1 .. 6 :: Word]) (bitcast a1)
-      -- Rows of 600 Word8s, 600 bytes, reach the fill's whole-run copy, which
-      -- starts at 512 bytes and which the random views reach only at wider
-      -- elements.
-      wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
-                                    | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
-                      (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))
-        where w8 = fromList [10, 1000]
-                     [ fromIntegral k | k <- [0 .. 9999 :: Int] ] :: Array Word8
-      bitcast_1 = assertEqual "1" [1,4,2,5,3,6]
-                                  (toList (bitcast a2 :: Array Word))
-      bitcast_2 = assertEqual "2" [0x3fc00000]
-                                  (toList (bitcast (fromList [1] [1.5 :: Float])
-                                             :: Array Word32))
-      bitcast_3 = assertThrowsIn "3" "bitcast" (bitcast a1 :: Array Word16)
-      -- bitcast between types of size 0 fails, as between types of two sizes.
-      bitcast_4 = assertThrowsIn "4" "bitcast"
-                                 (bitcast (fromList [2] [(), ()])
-                                    :: Array ())
 
       tests =
         [ testCase "show_1" show_1
@@ -597,13 +593,15 @@ test = testGroup "DynamicS" $
         , testCase "decode_1" decode_1
         , testCase "decode_2" decode_2
         , testCase "fillStrided_1" fillStrided_1
-        , testCase "wrappers_1" wrappers_1
         , testCase "wholeRuns_1" wholeRuns_1
         , testCase "bitcast_1" bitcast_1
         , testCase "bitcast_2" bitcast_2
         , testCase "bitcast_3" bitcast_3
         , testCase "bitcast_4" bitcast_4
+        , testCase "wrappers_1" wrappers_1
         ]
+  -- prop_bitcast has no counterpart in DynamicUTest, the Unboxed modules
+  -- exporting no bitcast.
   in  tests ++ [ testPropertyN "prop_convert" prop_convert
               , testPropertyN "prop_bitcast" (prop_bitcast @Int @Word)
               , testPropertyN "prop_bitcast to Double"
@@ -611,15 +609,12 @@ test = testGroup "DynamicS" $
               , testGroup "Word8"
                   [testPropertyN "prop_bitcast" (prop_bitcast @Word8 @Int8)] ]
 
-mkView :: Unbox a => View -> [a] -> Array a
-mkView v = DS.A . mkViewG v
-
 -- convert of a view to the boxed module and back keeps its shape and its
 -- elements in order, and the vector converted is no longer than the view.
 prop_convert :: View -> Property
-prop_convert v@(View sh _) =
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  let x = mkView v xs :: Array Int
+prop_convert v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array Int
       d = convert x :: D.Array Int
   in  D.shapeL d === shapeL x .&&. D.toList d === toList x
       .&&. convert d === x
@@ -629,9 +624,9 @@ prop_convert v@(View sh _) =
 -- bitcast of a view to a type b of the same size keeps the bits of each
 -- element, and bitcast to a type of another size, or of size 0, fails.
 prop_bitcast :: forall a b . (Elem a, Unbox a, Unbox b) => View -> Property
-prop_bitcast v@(View sh _) =
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  let x = mkView v xs :: Array a
+prop_bitcast v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array a
       w = bitcast x :: Array b
   in  V.unsafeCast (toVector w) === toVector x .&&. bitcast w === x
       .&&. failsWith (msg (sizeOf (0 :: a), sizeOf (0 :: Word16)))

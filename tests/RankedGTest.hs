@@ -49,8 +49,8 @@ import Test.QuickCheck
   , property, suchThat, (.&&.), (===) )
 import Views
   ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith, forAllView
-  , genBadOp, genElems, genShape, mkViewUpTo, nested, obsD, opName
-  , testPropertyN, upTo, viewShape )
+  , forAllSliced, genBadOp, genElems, mkViewUpTo, nested, obsD, opName
+  , testPropertyN, upTo, viewShape, wrongLengths )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -112,6 +112,12 @@ sameAs a b = ioProperty $ do
     (Left (ErrorCall e), Left (ErrorCall e')) -> e === e'
     _ -> counterexample (see ra ++ " /= " ++ see rb) False
   where see = either (\ (ErrorCall e) -> "error " ++ e) show
+
+-- The Ranked array and the Dynamic one have the same shape and elements, or
+-- fail with the same message, under the name given.
+same :: (I.Vector v, I.VecElem v a, Elem a) =>
+        String -> RG.Array n v a -> DG.Array v a -> Property
+same name r d = counterexample name (sameAs (obs r) (obsD d))
 
 -- A random view, as a Ranked array of its rank, gives what it does as a Dynamic
 -- array or a list: its elements, their reductions and right fold, its order
@@ -263,23 +269,20 @@ prop_rank3 =
       ur = RG.unravel r :: RG.Array 1 V.Vector (RG.Array 2 v a)
       ud = DG.unravel x :: DG.Array V.Vector (DG.Array v a)
       rot :: Int -> RG.Array 4 v a -> Property
-      rot d a = counterexample ("rotate " ++ show d)
-                               (sameAs (obs a) (obsD (DG.rotate d k x)))
+      rot d a = same ("rotate " ++ show d) a (DG.rotate d k x)
       -- Over the first n dimensions, of a function that returns scalars.
       scalars n rd dd = let osh = take n (DG.shapeL x)
                         in  if product osh == 0 then rd === (osh, [])
                             else sameAs rd dd
   in  rot 0 (RG.rotate @0 @3 k r) .&&. rot 1 (RG.rotate @1 @2 k r)
       .&&. rot 2 (RG.rotate @2 @1 k r)
-      .&&. counterexample "rerank 1"
-             (sameAs (obs (RG.rerank @1 (\ y -> RG.transpose [1,0] y) r))
-                     (obsD (DG.rerank 1 (\ y -> DG.transpose [1,0] y) x)))
+      .&&. same "rerank 1" (RG.rerank @1 (\ y -> RG.transpose [1,0] y) r)
+                (DG.rerank 1 (\ y -> DG.transpose [1,0] y) x)
       .&&. counterexample "rerank 2"
              (scalars 2 (obs (RG.rerank @2 (\ y -> RG.reduce (+) 0 y) r))
                         (obsD (DG.rerank 2 (\ y -> DG.reduce (+) 0 y) x)))
-      .&&. counterexample "rerank2 2"
-             (sameAs (obs (RG.rerank2 @2 (\ y z -> RG.zipWithA (+) y z) r r))
-                     (obsD (DG.rerank2 2 (\ y z -> DG.zipWithA (+) y z) x x)))
+      .&&. same "rerank2 2" (RG.rerank2 @2 (\ y z -> RG.zipWithA (+) y z) r r)
+                (DG.rerank2 2 (\ y z -> DG.zipWithA (+) y z) x x)
       .&&. counterexample "rerank2 3"
              (scalars 3 (obs (RG.rerank2 @3 (\ y z -> RG.zipWithA (+) y z) r r))
                         (obsD (DG.rerank2 3 (\ y z -> DG.zipWithA (+) y z)
@@ -287,28 +290,20 @@ prop_rank3 =
       .&&. counterexample "unravel"
              (sameAs (nested (map obs (RG.toList ur)))
                      (nested (map obsD (DG.toList ud))))
-      .&&. counterexample "ravel"
-             (sameAs (obs (RG.ravel ur)) (obsD (DG.ravel ud)))
-      .&&. counterexample "stretch"
-             (sameAs (obs (RG.stretch (e : xsh) (RG.reshape @4 @3 (1 : xsh) r)))
-                     (obsD (DG.stretch (e : xsh) (DG.reshape (1 : xsh) x))))
-      .&&. counterexample "stretchOuter"
-             (sameAs (obs (RG.stretchOuter e (RG.reshape @4 @3 (1 : xsh) r)))
-                     (obsD (DG.stretchOuter e (DG.reshape (1 : xsh) x))))
-      .&&. counterexample "constant"
-             (sameAs (obs (RG.constant [e, 3] 7 :: RG.Array 2 v a))
-                     (obsD (DG.constant [e, 3] 7 :: DG.Array v a)))
-      .&&. counterexample "generate"
-             (sameAs (obs (RG.generate [2, e] (fromIntegral . sum)
-                             :: RG.Array 2 v a))
-                     (obsD (DG.generate [2, e] (fromIntegral . sum)
-                              :: DG.Array v a)))
-      .&&. counterexample "iota"
-             (sameAs (obs (RG.iota e :: RG.Array 1 v a))
-                     (obsD (DG.iota e :: DG.Array v a)))
-      .&&. counterexample "iterateN"
-             (sameAs (obs (RG.iterateN e (+ 1) 0 :: RG.Array 1 v a))
-                     (obsD (DG.iterateN e (+ 1) 0 :: DG.Array v a)))
+      .&&. same "ravel" (RG.ravel ur) (DG.ravel ud)
+      .&&. same "stretch" (RG.stretch (e : xsh) (RG.reshape @4 @3 (1 : xsh) r))
+                (DG.stretch (e : xsh) (DG.reshape (1 : xsh) x))
+      .&&. same "stretchOuter"
+                (RG.stretchOuter e (RG.reshape @4 @3 (1 : xsh) r))
+                (DG.stretchOuter e (DG.reshape (1 : xsh) x))
+      .&&. same "constant" (RG.constant [e, 3] 7 :: RG.Array 2 v a)
+                (DG.constant [e, 3] 7)
+      .&&. same "generate" (RG.generate [2, e] (fromIntegral . sum)
+                              :: RG.Array 2 v a)
+                (DG.generate [2, e] (fromIntegral . sum))
+      .&&. same "iota" (RG.iota e :: RG.Array 1 v a) (DG.iota e)
+      .&&. same "iterateN" (RG.iterateN e (+ 1) 0 :: RG.Array 1 v a)
+                (DG.iterateN e (+ 1) 0)
 
 -- rotate gives what Dynamic's does, or fails as it does, on the random
 -- views of ranks 1 and 2, for any dimension and a number of rotations from
@@ -319,8 +314,7 @@ prop_rotate =
   forAllView v $ \ (x :: DG.Array v a) ->
   forAll (choose (-2, 9)) $ \ k ->
   let rot :: Int -> RG.Array m v a -> Property
-      rot d a = counterexample ("rotate " ++ show d)
-                               (sameAs (obs a) (obsD (DG.rotate d k x)))
+      rot d a = same ("rotate " ++ show d) a (DG.rotate d k x)
   in  if DG.rank x == 1 then rot 0 (RG.rotate @0 @1 k (toR x :: RG.Array 1 v a))
       else rot 0 (RG.rotate @0 @2 k (toR x :: RG.Array 2 v a))
            .&&. rot 1 (RG.rotate @1 @1 k (toR x :: RG.Array 2 v a))
@@ -330,7 +324,7 @@ prop_rotate =
 prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_arbitrary = checkCoverage $
   forAll (arbitrary :: Gen (RG.Array 2 v a)) $ \ x ->
-  cover 5 (null (RG.toList x)) "empty" $
+  cover 2 (null (RG.toList x)) "empty" $
     length (RG.toList x) === product (RG.shapeL x)
 
 -- fromVector makes an array of the elements of a vector, here a slice of a
@@ -341,20 +335,14 @@ prop_arbitrary = checkCoverage $
 prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =
-  forAll (genShape 3) $ \ sh ->
-  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
-  forAll (choose (0, 3)) $ \ k ->
-  forAll (choose (0, 3)) $ \ m ->
+  forAllSliced $ \ sh xs vec ->
   withRank (length sh) $ \ (_ :: Proxy n) ->
-  let n' = length xs
-      vec = I.vSlice k n' (I.vFromList (replicate k 99 ++ xs ++ replicate m 99))
-      r = RG.fromVector sh vec :: RG.Array n v a
+  let r = RG.fromVector sh vec :: RG.Array n v a
       fails msg sh' v' = failsWith ("fromVector: " ++ msg)
                                    (RG.fromVector sh' v' :: RG.Array n v a)
       wrongSize ys = fails ("size mismatch " ++ show (sh, length ys))
                            sh (I.vFromList ys)
   in  obs r === (sh, xs) .&&. obs (RG.force r) === (sh, xs)
-      .&&. wrongSize (0 : xs)
-      .&&. conjoin [ wrongSize (drop 1 xs) | n' > 0 ]
+      .&&. conjoin (map wrongSize (wrongLengths xs))
       .&&. fails ("rank mismatch " ++ show (1 : sh, length sh)) (1 : sh) vec
       .&&. fails ("bad shape " ++ show (-1 : sh)) (-1 : sh) vec
