@@ -390,12 +390,12 @@ data T v a = T
 -- view, by 'rnfViewT'.
 instance NFData (v a) => NFData (T v a)
 
--- The elements of the view, of the shape given, reduced to normal form,
--- and no element outside it: the part of the vector it reads where it
--- reads every element of one part, and otherwise its elements without
--- its broadcast dimensions, which repeat what the rest holds.  An element
--- outside the view stays as it is, keeping alive what it references until
--- 'forceT' copies the view out of the vector.
+-- The strides of the view, all of which 'readRangeT' forces, and its elements,
+-- of the shape given, reduced to normal form, and no element outside it: the
+-- part of the vector it reads where it reads every element of one part, and
+-- otherwise its elements without its broadcast dimensions, which repeat what
+-- the rest holds.  An element outside the view stays as it is, keeping alive
+-- what it references until 'forceT' copies the view out of the vector.
 {-# INLINE rnfViewT #-}
 rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
          => ShapeL -> T v a -> ()
@@ -2091,9 +2091,15 @@ routeVectorT v route = case route of
 -- loop inside 'unorderedRouteT', going on into the sort, it cost 10 to
 -- 58 instructions a call.  The account after 'unorderedRouteT' says why
 -- one walk and why each of the three.
+--
+-- The stride of a dimension of extent 1 is forced, though no walk steps by it,
+-- so that 'readRangeT' forces every stride at rank 4 or more too, as 'rnfViewT'
+-- needs.  It is forced after the match on the extent: a bang on it would
+-- evaluate every stride before that match, and put the second equation's heap
+-- check on the path of a dimension of extent 1 too.
 absAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
-absAxesAndStartT axes !off (_ : sts) (1 : ns) =
-  absAxesAndStartT axes off sts ns
+absAxesAndStartT axes !off (st : sts) (1 : ns) =
+  st `seq` absAxesAndStartT axes off sts ns
 -- -Wredundant-bang-patterns reports the bang on off below, but without it
 -- this equation falls into a match group of its own, which matches both
 -- lists again and builds the Axis of a non-negative stride lazily

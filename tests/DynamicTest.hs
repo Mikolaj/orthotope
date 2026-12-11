@@ -589,6 +589,18 @@ test = testGroup "Dynamic" $
       rev_2 = assertEqual "2" (fromList [2,3] [6,5,4,3,2,1])
                               (rev [0,1] a1)
       rev_3 = assertThrowsIn "3" "rev" (rev [2] a1)
+      -- rnf forces every stride, that of a dimension of extent 1 included,
+      -- which no read of the view takes, at rank 4, at rank 3, where
+      -- readRangeT takes another path, and of an empty view.
+      rnf_1 = assertThrowsWith "1" "stride"
+                (DI.A (DG.A [2,1,2,2] (I.T [4, error "stride", 2, 1] 0
+                                           (V.fromList [1 .. 8 :: Int]))))
+      rnf_2 = assertThrowsWith "2" "stride"
+                (DI.A (DG.A [2,1,2] (I.T [2, error "stride", 1] 0
+                                         (V.fromList [1 .. 4 :: Int]))))
+      rnf_3 = assertThrowsWith "3" "stride"
+                (DI.A (DG.A [0,1,2,2] (I.T [4, error "stride", 2, 1] 0
+                                           (V.fromList [1 .. 8 :: Int]))))
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList [2] [6,120])
                                  (rerank 1 (\ r -> reduce (*) 1 r) a1)
@@ -858,6 +870,9 @@ test = testGroup "Dynamic" $
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_3" rev_3
+        , testCase "rnf_1" rnf_1
+        , testCase "rnf_2" rnf_2
+        , testCase "rnf_3" rnf_3
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
