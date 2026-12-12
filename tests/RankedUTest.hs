@@ -35,7 +35,9 @@ test = testGroup "RankedU" $
       show_1 = assertEqual "1" "fromList [2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
+      eq_2 = assertEqual "2" False (a1 == a2)
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
+      ord_2 = assertEqual "2" LT (a1 `compare` a2)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -400,7 +402,9 @@ test = testGroup "RankedU" $
         [ testCase "show_1" show_1
         , testCase "show_2" show_2
         , testCase "eq_1" eq_1
+        , testCase "eq_2" eq_2
         , testCase "ord_1" ord_1
+        , testCase "ord_2" ord_2
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
