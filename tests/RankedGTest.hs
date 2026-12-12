@@ -243,7 +243,9 @@ prop_badOps v =
           withRank (DG.rank x) $ \ (_ :: Proxy n) ->
           withRank r $ \ (_ :: Proxy n') ->
           let y = applyOpR @n @n' op (toR x)
-          in  sameAs (obs y) (obsD (applyOpG op x)) .&&. failsIn (opName op) y
+              -- The failure is checked first, as an array returned in its place
+              -- could have too many elements to compare.
+          in  failsIn (opName op) y .&&. sameAs (obs y) (obsD (applyOpG op x))
 
 -- The rank of a view.
 rankOf :: View -> Int
