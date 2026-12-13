@@ -97,10 +97,8 @@ test = testGroup "Shaped" $
       fromList_3 = assertThrowsWith "3"
                      "fromList: size mismatch ([2,3],more than 6)"
                      (fromList [1 ..] :: Array [2,3] Int)
-      -- Shapes with an extent or a size past maxBound, the extent below
-      -- 2^64: fromList at '[2^64+3] made GHC 9.14.1 panic, not 10.1.20260918.
-      -- TODO: try '[2^64+3] on GHC 9.14.2 once it is out, and if it still
-      -- panics, report it to GHC.
+      -- Shapes with an extent or a size past maxBound, the extent below 2^64:
+      -- fromList at '[2^64+3] made GHC 9.14.1 panic, not 9.14.2.
       fromList_4 = assertThrowsIn "4" "Shape"
                                   (fromList []
                                      :: Array [4294967296, 4294967296] Int)

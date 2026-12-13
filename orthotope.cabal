@@ -19,11 +19,8 @@ extra-source-files:
       README.md
       bench/*.inc
 
--- 9.14.1 builds the library, but panics compiling the tests
--- (https://gitlab.haskell.org/ghc/ghc/-/work_items/26682), so CI tests
--- 9.14.2's release candidate in its place.
 tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7
-                     || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.1
+                     || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.2
 
 source-repository head
     type:     git
