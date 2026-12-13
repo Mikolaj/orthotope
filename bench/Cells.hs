@@ -251,9 +251,10 @@ unpacked (Packed names ends nameless ns) =
         n = ns VU.! i ]
 
 -- The names of the cells of the file's complete lines, a line of a time three
--- fields and one of a count four, but those of a count of status 2, cells
--- not counted, whose lines the file loses, so that they are counted again;
--- none where there is no file.
+-- fields and one of a count four, but those of a count of status 2, cells not
+-- counted, whose lines the file loses, so that they are counted again; none
+-- where there is no file.  The file loses too a last line a stopped run left
+-- unfinished, which a later run would otherwise take for a complete one.
 written :: FilePath -> IO (S.Set String)
 written f = do
   got <- try (readFile f)
@@ -264,7 +265,7 @@ written f = do
           kept = [ l | l <- ls, case splitTabs l of
                                   [_, _, "2", _] -> False
                                   _ -> True ]
-      when (length kept < length ls) $ do
+      when (unterminated s || length kept < length ls) $ do
         writeFile (f ++ ".tmp") (unlines kept)
         renameFile (f ++ ".tmp") f
       return $! S.fromList
@@ -279,21 +280,15 @@ written f = do
 unterminated :: String -> Bool
 unterminated s = not (null s) && last s /= '\n'
 
--- Lines to the file, appended after a line a stopped run left unfinished, or
--- to the standard output, each as it ends.
+-- Lines appended to the file, whose lines 'written' has left complete, or to
+-- the standard output, each as it ends.
 withOutput :: Maybe FilePath -> ((String -> IO ()) -> IO a) -> IO a
 withOutput Nothing act = do
   hSetBuffering stdout LineBuffering
   act putStrLn
-withOutput (Just f) act = do
-  got <- try (readFile f)
-  let unfinished = case got :: Either IOException String of
-        Right s -> unterminated s
-        Left _ -> False
-  unfinished `seq` withFile f AppendMode $ \ h -> do
-    hSetBuffering h LineBuffering
-    when unfinished $ hPutStrLn h ""
-    act (hPutStrLn h)
+withOutput (Just f) act = withFile f AppendMode $ \ h -> do
+  hSetBuffering h LineBuffering
+  act (hPutStrLn h)
 
 -- The call of the cell, made anew.
 callOf :: Cell -> Call

@@ -229,11 +229,17 @@ counted mode k pattern =
 -- The count of --iters, the pattern of -m glob and the other arguments.
 options :: [String] -> (Maybe Int, Maybe String, [String])
 options ("--iters" : k : as) = let (_, p, rest) = options as
-                               in (Just (read k), p, rest)
+                               in (Just $! positive k, p, rest)
 options ("-m" : "glob" : p : as) = let (i, _, rest) = options as
                                    in (i, Just p, rest)
 options (a : as) = let (i, p, rest) = options as in (i, p, a : rest)
 options [] = (Nothing, Nothing, [])
+
+-- The count --iters gives, failing where it is not a positive number.
+positive :: String -> Int
+positive k = case reads k of
+  [(i, "")] | i >= 1 -> i
+  _ -> error $ "--iters " ++ k ++ ": not a positive number"
 
 -- Whether the pattern, its * matching any string and its ? any character,
 -- matches the whole name.

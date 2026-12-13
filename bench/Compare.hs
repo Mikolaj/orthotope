@@ -12,11 +12,11 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- Two output files of the specialisation benchmark's cells compared, figure for
--- figure: the cells both count, how many are worse by 0.2% and by 1% and the
--- worst, how many are better by 0.2% with their median ratio and the best, and
--- the cells either has no figure of, then the same of the bytes a call where
--- both files carry them.
+-- Two output files of the specialisation benchmark's cells compared, figure
+-- for figure: the cells with a figure in both, how many are worse by 0.2% and
+-- by 1% and the worst, how many are better by 0.2% with their median ratio and
+-- the best, and the cells either has no figure of, then the same of the bytes a
+-- call where both files carry them.
 module Compare (compareFiles, fixed, splitTabs) where
 
 import Control.Exception (IOException, try)
@@ -41,27 +41,30 @@ compareFiles a b k = do
       hPrint stderr (e :: IOException)
       return $ ExitFailure 2
     Right (ta, tb) ->
-      case (,,,) <$> load 1 ta <*> load 1 tb <*> load 3 ta <*> load 3 tb of
+      case (,,,) <$> load id ta <*> load id tb
+                 <*> load reverse ta <*> load reverse tb of
         Left bad -> do
           hPutStrLn stderr $
             "could not convert string to float: '" ++ bad ++ "'"
           return $ ExitFailure 2
         Right (ca, cb, aa, ab) -> do
-          putStr $ unlines $ compareCounts a b ca cb k "cells counted"
+          putStr $ unlines $ compareCounts a b ca cb k "cells measured"
           let allocating = any (maybe False (/= 0)) . M.elems
           when (allocating aa && allocating ab) $ putStr $ unlines $
             compareCounts a b aa ab k "cells allocating, bytes a call,"
           return ExitSuccess
 
--- The figure of each cell in the column, of a line of three fields or four,
--- the last line of a cell counting, Nothing where it is - or absent, or
--- the field that is no number.
-load :: Int -> String -> Either String (M.Map String (Maybe Double))
-load column text = M.fromList <$> mapM figure
+-- The figure of each cell first among the fields after its name as the function
+-- given orders them, id giving the time or the count and reverse the bytes,
+-- each line's last, of a line of three fields or four, the last line of a cell
+-- counting, Nothing where it is - or absent, or the field that is no number.
+load :: ([String] -> [String]) -> String
+     -> Either String (M.Map String (Maybe Double))
+load order text = M.fromList <$> mapM figure
   [ fs | l <- lines text, let fs = splitTabs l, length fs `elem` [3, 4] ]
  where
   figure [] = Left ""
-  figure (c : fs) = case drop (column - 1) fs of
+  figure (c : fs) = case order fs of
     "-" : _ -> Right (c, Nothing)
     [] -> Right (c, Nothing)
     v : _ -> case readMaybe v of
