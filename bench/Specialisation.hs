@@ -195,15 +195,15 @@ module Main (main) where
 import Control.Monad (forM_, unless)
 import Data.List (isInfixOf, isPrefixOf, tails)
 import System.Environment (getArgs)
-import System.Exit (ExitCode (..), exitWith)
+import System.Exit (ExitCode(..), exitWith)
 import System.IO (hPutStr, stderr)
 import Text.Printf (printf)
 
-import Call (Form (..), allocatedSecond)
+import Call (Form(..), allocatedSecond)
 import Cells (cellFlags, cellsMain, compareBytes)
 import Compare (compareFiles)
-import Harness (Mode (..), measure)
-import Materialize (Probe (..), probes, probesU)
+import Harness (Mode(..), measure)
+import Materialize (Probe(..), probes, probesU)
 import qualified Rows
 
 main :: IO ()

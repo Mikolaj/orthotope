@@ -13,8 +13,8 @@
 -- limitations under the License.
 
 {-# LANGUAGE DataKinds #-}
-{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 -- See DynamicSTest's header for what these modules carry.
 module RankedSTest(test) where
 
@@ -22,12 +22,12 @@ import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.Ranked as R
 import Data.Array.RankedS
-import Data.Word (Word16, Word32, Word8)
 import qualified Data.Vector.Storable as V
+import Data.Word (Word16, Word32, Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "RankedS" $

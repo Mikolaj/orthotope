@@ -17,7 +17,8 @@
 -- and the pinning of the process to one CPU, by sched_setaffinity, both
 -- through the C library's syscall: off Linux neither is there, and each says
 -- so.
-{-# LANGUAGE CApiFFI, CPP #-}
+{-# LANGUAGE CApiFFI #-}
+{-# LANGUAGE CPP #-}
 module Counter (Counter, open, counted, pin) where
 
 #if defined(linux_HOST_OS)
@@ -27,13 +28,13 @@ import Data.Bits (shiftL, (.|.))
 import Data.Char (isDigit)
 import Data.Word (Word32, Word8)
 import Foreign.C.Error (errnoToIOError, getErrno)
-import Foreign.C.Types (CInt (..), CLong (..), CSize (..), CULong (..))
+import Foreign.C.Types (CInt(..), CLong(..), CSize(..), CULong(..))
 import Foreign.Marshal.Alloc (alloca, allocaBytes)
 import Foreign.Marshal.Utils (fillBytes)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peek, pokeByteOff)
 import System.Directory (listDirectory)
-import System.Posix.Types (CSsize (..))
+import System.Posix.Types (CSsize(..))
 #else
 import Foreign.C.Types (CInt)
 #endif

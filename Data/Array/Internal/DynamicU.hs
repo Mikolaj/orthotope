@@ -53,30 +53,30 @@ module Data.Array.Internal.DynamicU(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector.Unboxed as V
 import qualified Data.Vector.Unboxed.Mutable as MV
-import GHC.Stack(HasCallStack)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
-import GHC.Generics(Generic)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
+import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
+                            genericAny, genericConcatPadN, genericFillInto,
+                            genericFoldlStored, genericForce,
+                            genericFromListExactN, genericFromListN,
+                            genericGenerate', genericMap, genericMapStrided,
+                            genericMaximum, genericMinimum,
+                            genericUnsafeConcatN, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided, genericUnsafeUpdateOwned,
+                            genericUnsafeWithElem, genericUpdate,
+                            genericZipLoop, genericZipWith, genericZipWith3,
+                            genericZipWith3Strided, genericZipWith4,
+                            genericZipWith4Strided, genericZipWith5,
+                            genericZipWith5Strided, genericZipWithStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
-import Data.Array.Internal(genericUnsafeUpdateOwned, genericUnsafeConcatViewsN,
-                           genericMapStrided, genericConcatPadN, ReadMode(..),
-                           genericZipWithStrided, genericZipWith3Strided,
-                           genericZipWith4Strided, genericZipWith5Strided,
-                           ShapeL, Vector(..), genericUnsafeConcatN,
-                           genericForce, genericUpdate, genericFromListExactN,
-                           genericMaximum, genericMinimum,
-                           genericUnsafeFillStrided, genericFillInto,
-                           genericMap, genericZipWith, genericZipWith3,
-                           genericZipWith4, genericZipWith5,
-                           genericUnsafeWithElem, genericGenerate',
-                           genericAll, genericAny, genericZipLoop,
-                           genericFoldlStored, genericFromListN)
 
 type Unbox = V.Unbox
 

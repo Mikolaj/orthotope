@@ -61,28 +61,28 @@ module Data.Array.Internal.Dynamic(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
-import GHC.Generics(Generic)
+import Data.Coerce (coerce)
+import Data.Data (Data)
+import qualified Data.Primitive.Array as P
 import qualified Data.Vector as V
 import qualified Data.Vector.Mutable as MV
-import qualified Data.Primitive.Array as P
-import GHC.Stack(HasCallStack)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal(genericUnsafeUpdateOwned, genericUnsafeConcatViewsN,
-                           genericMapStrided, genericConcatPadN, ReadMode(..),
-                           genericZipWithStrided, genericZipWith3Strided,
-                           genericZipWith4Strided, genericZipWith5Strided,
-                           ShapeL, Vector(..), None, genericForce,
-                           genericFromListExactN, genericUnsafeFillStrided,
-                           genericFillInto, rnfViewT,
-                           genericMap, genericZipWith, genericZipWith3,
-                           genericZipWith4, genericZipWith5,
-                           genericUnsafeWithElem, genericGenerate',
-                           genericAll, genericAny, constantT,
-                           genericFoldlStored, genericFromListN)
+import Data.Array.Internal (None, ReadMode(..), ShapeL, Vector(..), constantT,
+                            genericAll, genericAny, genericConcatPadN,
+                            genericFillInto, genericFoldlStored, genericForce,
+                            genericFromListExactN, genericFromListN,
+                            genericGenerate', genericMap, genericMapStrided,
+                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
+                            genericUnsafeUpdateOwned, genericUnsafeWithElem,
+                            genericZipWith, genericZipWith3,
+                            genericZipWith3Strided, genericZipWith4,
+                            genericZipWith4Strided, genericZipWith5,
+                            genericZipWith5Strided, genericZipWithStrided,
+                            rnfViewT)
 import qualified Data.Array.Internal.DynamicG as G
 
 instance Vector V.Vector where

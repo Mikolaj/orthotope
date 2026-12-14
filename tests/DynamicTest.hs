@@ -33,13 +33,12 @@ import GHC.Exts (isTrue#, reallyUnsafePtrEquality#)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Test.QuickCheck
-  (Property, choose, classify, conjoin, counterexample, elements, forAll,
-   property, (.&&.), (===))
+import Test.QuickCheck (Property, choose, classify, conjoin, counterexample,
+                        elements, forAll, property, (.&&.), (===))
 import Text.Read (readMaybe)
-import Views ( Owns (..), View (..), assertThrowsIn, assertThrowsWith
-             , assertWhnfThrowsIn, failsWith, genRawView, mkView, testPropertyN
-             , valuesG )
+import Views (Owns(..), View(..), assertThrowsIn, assertThrowsWith,
+              assertWhnfThrowsIn, failsWith, genRawView, mkView, testPropertyN,
+              valuesG)
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show

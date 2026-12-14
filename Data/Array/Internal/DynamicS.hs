@@ -65,35 +65,35 @@ module Data.Array.Internal.DynamicS(
   bitcast, bitcastT,
   ) where
 import Control.DeepSeq hiding (force)
-import Control.Exception(assert)
-import Control.Monad.ST(ST)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Control.Exception (assert)
+import Control.Monad.ST (ST)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as MV
-import Data.Word(Word8, Word16, Word32)
+import Data.Word (Word16, Word32, Word8)
 #if !defined(x86_64_HOST_ARCH) && !defined(aarch64_HOST_ARCH)
-import Data.Word(Word64)
+import Data.Word (Word64)
 #endif
-import Foreign.ForeignPtr(castForeignPtr)
-import Foreign.Storable(alignment, sizeOf)
-import GHC.Generics(Generic)
-import GHC.Exts(build)
-import GHC.Stack(HasCallStack)
+import Foreign.ForeignPtr (castForeignPtr)
+import Foreign.Storable (alignment, sizeOf)
+import GHC.Exts (build)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
+import Data.Array.Internal (Axes, ReadMode(..), ShapeL, T(..), Vector(..),
+                            genericConcatPadN, genericFoldlFrom, genericForce,
+                            genericFromListExactN, genericFromListN,
+                            genericMapStrided, genericMaximum, genericMinimum,
+                            genericUnsafeConcatN, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStridedInto,
+                            genericUnsafeUpdateOwned, genericUpdate,
+                            genericZipWith3Strided, genericZipWith4Strided,
+                            genericZipWith5Strided, genericZipWithStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
-import Data.Array.Internal(genericUnsafeUpdateOwned, genericUnsafeConcatViewsN,
-                           genericMapStrided, genericConcatPadN, ReadMode(..),
-                           genericZipWithStrided, genericZipWith3Strided,
-                           genericZipWith4Strided, genericZipWith5Strided,
-                           Axes, T(..), ShapeL, Vector(..),
-                           genericUnsafeConcatN, genericFoldlFrom,
-                           genericMaximum, genericMinimum, genericForce,
-                           genericUpdate, genericFromListExactN,
-                           genericUnsafeFillStridedInto, genericFromListN)
 
 type Unbox = V.Storable
 

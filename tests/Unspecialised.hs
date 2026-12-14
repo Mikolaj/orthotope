@@ -32,7 +32,7 @@ import qualified Data.Array.Internal as I
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 
-import Call (Call (..))
+import Call (Call(..))
 import qualified Call
 
 unspecialisedPad :: Call

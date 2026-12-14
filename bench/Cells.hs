@@ -33,16 +33,16 @@ import qualified Data.Vector as V
 import qualified Data.Vector.Unboxed as VU
 import GHC.Conc (getAllocationCounter)
 import System.Directory (renameFile)
-import System.Exit (ExitCode (..))
-import System.IO ( BufferMode (..), IOMode (..), hPutStrLn
-                 , hSetBuffering, readFile', stderr, stdout, withFile )
+import System.Exit (ExitCode(..))
+import System.IO (BufferMode(..), IOMode(..), hPutStrLn, hSetBuffering,
+                  readFile', stderr, stdout, withFile)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
 
-import Call (Call, Form (..))
+import Call (Call, Form(..))
 import Compare (fixed, splitTabs)
 import qualified Counter
-import Harness (Mode (..), measure, measureAround)
+import Harness (Mode(..), measure, measureAround)
 import qualified Rows
 
 -- | The options that only a run of cells takes, any of which makes a run one

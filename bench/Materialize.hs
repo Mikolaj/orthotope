@@ -33,7 +33,7 @@ import qualified Data.Array.Internal.DynamicS as DS
 import qualified Data.Array.Internal.DynamicU as DU
 import qualified Data.Vector.Generic as VG
 
-import Call (View (..), elemsFrom, viewName, views)
+import Call (View(..), elemsFrom, viewName, views)
 
 -- | A probe: its row, the call as compiled, the call building the value, and
 -- the view it is called on.

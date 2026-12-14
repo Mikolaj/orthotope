@@ -55,18 +55,18 @@ module Data.Array.Internal.RankedG(
   update,
   generate, iterateN, iota,
   ) where
-import Control.Monad(replicateM)
 import Control.DeepSeq hiding (force)
-import Data.Data(Data)
-import GHC.Generics(Generic)
+import Control.Monad (replicateM)
+import Data.Data (Data)
+import GHC.Generics (Generic)
 import GHC.Stack
-import GHC.TypeLits(Nat, type (+), KnownNat, type (<=))
+import GHC.TypeLits (KnownNat, Nat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal
-import Data.Array.Internal.Shape(natT)
 import qualified Data.Array.Internal.DynamicG as DG
+import Data.Array.Internal.Shape (natT)
 
 -- | Arrays stored in a /v/ with values of type /a/.
 type role Array nominal representational nominal

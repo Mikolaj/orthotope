@@ -25,14 +25,14 @@ module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
             , valuesG, obsD, nested, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
-import Control.Exception (ErrorCall (..), catch, evaluate, try)
+import Control.Exception (ErrorCall(..), catch, evaluate, try)
 import Data.Array.Dynamic
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (nub, sort)
 import qualified Data.Primitive.Array as P
-import Data.Primitive.ByteArray (ByteArray (..), sizeofByteArray)
+import Data.Primitive.ByteArray (ByteArray(..), sizeofByteArray)
 import qualified Data.Vector as V
 import qualified Data.Vector.Primitive as VP
 import qualified Data.Vector.Storable as VS
@@ -40,18 +40,15 @@ import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Unboxed.Base as VUB
 import Data.Word (Word8)
 import Foreign.Storable (Storable, sizeOf)
-import GHC.Exts
-  ( Int (I#), isTrue#, sameMutableArray#, sameMutableByteArray#
-  , sizeofMutableByteArray#
-  , unsafeCoerce# )
-import GHC.ForeignPtr (ForeignPtr (..), ForeignPtrContents (..))
-import Test.Framework (Test, TestOptions' (..), plusTestOptions)
+import GHC.Exts (Int(I#), isTrue#, sameMutableArray#, sameMutableByteArray#,
+                 sizeofMutableByteArray#, unsafeCoerce#)
+import GHC.ForeignPtr (ForeignPtr(..), ForeignPtrContents(..))
+import Test.Framework (Test, TestOptions'(..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
-import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, elements
-  , forAll, frequency, ioProperty, oneof, shuffle, sublistOf, suchThat, vectorOf
-  , (===) )
+import Test.QuickCheck (Arbitrary(..), Gen, Property, Testable, choose,
+                        counterexample, elements, forAll, frequency, ioProperty,
+                        oneof, shuffle, sublistOf, suchThat, vectorOf, (===))
 
 -- A property checked on a thousand cases rather than the default hundred.
 -- The count is fixed here, so --maximum-generated-tests does not raise it.

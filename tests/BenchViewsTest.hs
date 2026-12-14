@@ -70,19 +70,19 @@ import Data.Maybe (listToMaybe)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
-import Test.Framework (Test, TestOptions' (..), plusTestOptions, testGroup)
+import Test.Framework (Test, TestOptions'(..), plusTestOptions, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertBool)
 import Test.QuickCheck (Property, choose, counterexample, forAll, (.&&.), (===))
 
-import Call (Call (..), Form (Viewed), View (Strided), allocatedSecond)
+import Call (Call(..), Form(Viewed), View(Strided), allocatedSecond)
 import qualified Call
 import qualified OpsDynamic as OD
 import qualified OpsRanked as OR
 import qualified OpsShaped as OS
-import Unspecialised
-  (unspecialisedFill, unspecialisedFillU, unspecialisedPad, unspecialisedPadU)
+import Unspecialised (unspecialisedFill, unspecialisedFillU, unspecialisedPad,
+                      unspecialisedPadU)
 
 -- A view's shape, strides and offset, and the length of the vector
 -- under it.

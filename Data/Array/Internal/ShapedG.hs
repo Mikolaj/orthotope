@@ -60,12 +60,12 @@ module Data.Array.Internal.ShapedG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Data(Data)
-import Data.Proxy(Proxy(..))
-import GHC.Exts(build)
-import GHC.Generics(Generic)
-import GHC.Stack(HasCallStack)
-import GHC.TypeLits(Nat, type (<=), KnownNat, type (+))
+import Data.Data (Data)
+import Data.Proxy (Proxy(..))
+import GHC.Exts (build)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
+import GHC.TypeLits (KnownNat, Nat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass
 

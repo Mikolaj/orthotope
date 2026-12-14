@@ -13,5 +13,5 @@
 -- limitations under the License.
 
 module Data.Array.ShapedS(module A) where
-import Data.Array.Internal.ShapedS as A hiding(Array(..))
-import Data.Array.Internal.ShapedS as A(Array)
+import Data.Array.Internal.ShapedS as A (Array)
+import Data.Array.Internal.ShapedS as A hiding (Array(..))

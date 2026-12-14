@@ -49,21 +49,21 @@
 -- fuses with no producer.
 module Data.Array.Internal(module Data.Array.Internal) where
 import Control.DeepSeq
-import Control.Exception(assert)
-import Control.Monad.ST(ST)
-import Data.Data(Data)
+import Control.Exception (assert)
+import Control.Monad.ST (ST)
+import Data.Data (Data)
 import Data.Kind (Type)
 #if !MIN_VERSION_base(4,20,0)
-import Data.List(foldl')
+import Data.List (foldl')
 #endif
-import Data.List(zipWith4, zipWith5, sortOn, foldl1')
+import Data.List (foldl1', sortOn, zipWith4, zipWith5)
 import Data.Proxy
-import Data.Vector.Fusion.Util(Box(..))
+import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
-import GHC.Exts(Constraint, SpecConstrAnnotation(..), build, inline)
-import GHC.Generics(Generic)
-import GHC.TypeLits(KnownNat, natVal)
+import GHC.Exts (Constraint, SpecConstrAnnotation(..), build, inline)
+import GHC.Generics (Generic)
+import GHC.TypeLits (KnownNat, natVal)
 import Text.PrettyPrint
 import Text.PrettyPrint.HughesPJClass
 

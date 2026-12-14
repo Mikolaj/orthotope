@@ -58,15 +58,15 @@ module Data.Array.Internal.DynamicG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Control.Monad(replicateM)
-import Data.Data(Data)
+import Control.Monad (replicateM)
+import Data.Data (Data)
 #if MIN_VERSION_base(4,15,0)
-import GHC.Exts(noinline)
+import GHC.Exts (noinline)
 #else
-import GHC.Base(noinline)
+import GHC.Base (noinline)
 #endif
-import GHC.Exts(build)
-import GHC.Generics(Generic)
+import GHC.Exts (build)
+import GHC.Generics (Generic)
 import GHC.Stack
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))

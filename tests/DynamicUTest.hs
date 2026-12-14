@@ -24,8 +24,8 @@ import Data.Array.DynamicU
 import qualified Data.Array.Internal.DynamicU as DU
 import Data.IORef (IORef, mkWeakIORef, newIORef)
 import Data.Maybe (isJust)
-import qualified Data.Vector.Unboxed as V
 import qualified Data.Vector as VB
+import qualified Data.Vector.Unboxed as V
 import Data.Word (Word8)
 import System.Mem (performMajorGC)
 import System.Mem.Weak (Weak, deRefWeak)
@@ -33,9 +33,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
-import Views
-  (Owns (..), View, assertThrowsIn, assertThrowsWith, forAllView, testPropertyN,
-   valuesG)
+import Views (Owns(..), View, assertThrowsIn, assertThrowsWith, forAllView,
+              testPropertyN, valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $

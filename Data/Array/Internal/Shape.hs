@@ -29,11 +29,11 @@
 {-# LANGUAGE UndecidableInstances #-}
 module Data.Array.Internal.Shape(module Data.Array.Internal.Shape) where
 import Data.Proxy
-import GHC.Stack(HasCallStack)
-import Type.Reflection
+import GHC.Stack (HasCallStack)
 import GHC.TypeLits
+import Type.Reflection
 
-import Data.Array.Internal(valueOf)
+import Data.Array.Internal (valueOf)
 
 type DivRoundUp  n m = Div (n+m-1) m
 

@@ -13,5 +13,5 @@
 -- limitations under the License.
 
 module Data.Array.Dynamic(module A) where
-import Data.Array.Internal.Dynamic as A hiding(Array(..))
-import Data.Array.Internal.Dynamic as A(Array)
+import Data.Array.Internal.Dynamic as A (Array)
+import Data.Array.Internal.Dynamic as A hiding (Array(..))
