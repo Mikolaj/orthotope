@@ -47,18 +47,18 @@ module Data.Array.Internal.DynamicS(
   bitcast, bitcastT,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector.Storable as V
-import Foreign.Storable(sizeOf)
-import GHC.Generics(Generic)
-import GHC.Stack(HasCallStack)
+import Foreign.Storable (sizeOf)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
+import Data.Array.Internal (ShapeL, T(..), Vector(..))
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
-import Data.Array.Internal(T(..), ShapeL, Vector(..))
 
 type Unbox = V.Storable
 

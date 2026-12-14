@@ -51,19 +51,20 @@ module Data.Array.Internal.Shaped(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector as V
-import GHC.Generics(Generic)
-import GHC.Stack(HasCallStack)
-import GHC.TypeLits(KnownNat, type (+), type (<=))
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
+import GHC.TypeLits (KnownNat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal.Dynamic()  -- Vector instance
-import qualified Data.Array.Internal.ShapedG as G
-import Data.Array.Internal(ShapeL, Vector, rnfViewT)
+import Data.Array.Internal (ShapeL, Vector, rnfViewT)
+-- Vector instance
+import Data.Array.Internal.Dynamic ()
 import Data.Array.Internal.Shape
+import qualified Data.Array.Internal.ShapedG as G
 
 type role Array nominal nominal
 newtype Array sh a = A { unA :: G.Array sh V.Vector a }

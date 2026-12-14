@@ -22,9 +22,9 @@ module Data.Array.Convert(Convert(..)) where
 import Data.Proxy
 import qualified Data.Vector as V
 import qualified Data.Vector.Generic as VG
-import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Storable as VS
-import GHC.TypeLits(KnownNat, natVal)
+import qualified Data.Vector.Unboxed as VU
+import GHC.TypeLits (KnownNat, natVal)
 
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as D
@@ -35,11 +35,11 @@ import qualified Data.Array.Internal.Ranked as R
 import qualified Data.Array.Internal.RankedG as RG
 import qualified Data.Array.Internal.RankedS as RS
 import qualified Data.Array.Internal.RankedU as RU
+import Data.Array.Internal.Shape (Shape(..))
 import qualified Data.Array.Internal.Shaped as S
 import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Internal.ShapedS as SS
 import qualified Data.Array.Internal.ShapedU as SU
-import Data.Array.Internal.Shape(Shape(..))
 
 -- A view converted between the vector package's boxings.
 {-# INLINE boxingT #-}

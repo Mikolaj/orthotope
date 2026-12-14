@@ -30,29 +30,27 @@
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
-import Control.Exception (ErrorCall (..), evaluate, try)
+import Control.Exception (ErrorCall(..), evaluate, try)
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
 import qualified Data.Array.Internal.RankedG as RG
 import Data.List (zipWith4, zipWith5)
-import Data.Proxy (Proxy (..))
+import Data.Proxy (Proxy(..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
 import Foreign.Storable (Storable)
-import GHC.TypeLits (KnownNat, SomeNat (..), someNatVal, type (+))
+import GHC.TypeLits (KnownNat, SomeNat(..), someNatVal, type (+))
 import Test.Framework (Test, testGroup)
-import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
-  , counterexample, cover, forAll, ioProperty
-  , property, suchThat, (.&&.), (===) )
-import Views
-  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith, forAllView
-  , forAllSliced, genBadOp, genElems, mkViewUpTo, nested, obsD, opName
-  , testPropertyN, upTo, viewShape, wrongLengths )
+import Test.QuickCheck (Arbitrary(..), Gen, Property, checkCoverage, choose,
+                        conjoin, counterexample, cover, forAll, ioProperty,
+                        property, suchThat, (.&&.), (===))
+import Views (Elem, Op(..), View(..), adjustAt, applyOpG, failsIn, failsWith,
+              forAllSliced, forAllView, genBadOp, genElems, mkViewUpTo, nested,
+              obsD, opName, testPropertyN, upTo, viewShape, wrongLengths)
 
 test :: Test
 test = testGroup "RankedG" $

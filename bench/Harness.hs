@@ -21,7 +21,7 @@ import Control.Monad (replicateM)
 import Data.Int (Int64)
 import GHC.Clock (getMonotonicTimeNSec)
 
-import Call (Call (..), allocatedSecond)
+import Call (Call(..), allocatedSecond)
 
 -- The argument handed on through a call the compiler cannot see through,
 -- varying with the call, so that full laziness cannot float the call out of

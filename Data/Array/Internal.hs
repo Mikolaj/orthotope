@@ -30,18 +30,18 @@
 {-# LANGUAGE UndecidableSuperClasses #-}
 module Data.Array.Internal(module Data.Array.Internal) where
 import Control.DeepSeq
-import Data.Data(Data)
+import Data.Data (Data)
 import qualified Data.DList as DL
 import Data.Kind (Type)
 #if !MIN_VERSION_base(4,20,0)
-import Data.List(foldl')
+import Data.List (foldl')
 #endif
-import Data.List(zipWith4, zipWith5, sortBy, sortOn, foldl1')
+import Data.List (foldl1', sortBy, sortOn, zipWith4, zipWith5)
 import Data.Proxy
 import qualified Data.Vector.Generic as VG
-import GHC.Exts(Constraint, build)
-import GHC.Generics(Generic)
-import GHC.TypeLits(KnownNat, natVal)
+import GHC.Exts (Constraint, build)
+import GHC.Generics (Generic)
+import GHC.TypeLits (KnownNat, natVal)
 import Text.PrettyPrint
 import Text.PrettyPrint.HughesPJClass
 

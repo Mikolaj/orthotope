@@ -21,12 +21,12 @@ import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.RankedS as RS
 import qualified Data.Array.Shaped as S
 import Data.Array.ShapedS
-import Data.Word (Word16, Word32, Word8)
 import qualified Data.Vector.Storable as V
+import Data.Word (Word16, Word32, Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "ShapedS" $

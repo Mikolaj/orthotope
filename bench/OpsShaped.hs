@@ -18,8 +18,8 @@
 -- empty, [0, 3].
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
-{-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 module OpsShaped ( opsBLarge, opsSLarge, opsULarge
@@ -27,32 +27,32 @@ module OpsShaped ( opsBLarge, opsSLarge, opsULarge
                  , opsBEmpty, opsSEmpty, opsUEmpty ) where
 
 import qualified Control.Applicative as A
-import Data.Complex (Complex (..))
+import Data.Complex (Complex(..))
 import Data.Foldable (fold)
-import Data.Functor.Identity (Identity (..))
+import Data.Functor.Identity (Identity(..))
 import Data.Int (Int16, Int64)
-import Data.Monoid (Sum (..))
+import Data.Monoid (Sum(..))
 import Data.Proxy (Proxy)
 import Data.Word (Word8)
-import GHC.TypeLits (Nat, SomeNat (..), someNatVal, type (+), type (-))
+import GHC.TypeLits (Nat, SomeNat(..), someNatVal, type (+), type (-))
 
 import qualified Data.Array.Shaped as B
 import qualified Data.Array.ShapedS as S
 import qualified Data.Array.ShapedU as U
 
 import Data.Array.Convert (convert, convertE)
-import qualified Data.Array.Internal as I
 import qualified Data.Array.Dynamic as DB
 import qualified Data.Array.DynamicS as DS
-import qualified Data.Array.Ranked as RB
-import qualified Data.Array.RankedS as RS
+import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Shaped as IB
 import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Internal.ShapedS as IS
 import qualified Data.Array.Internal.ShapedU as IU
+import qualified Data.Array.Ranked as RB
+import qualified Data.Array.RankedS as RS
 
-import Call ( Call (..), Form (..), Size (..), View (..), call, callOnce
-            , elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole )
+import Call (Call(..), Form(..), Size(..), View(..), call, callOnce, elemsFrom,
+             sizeEmpty, sizeLarge, sizeSmall, whole)
 
 -- The type arguments, named here because the C preprocessor that includes
 -- the lists replaces no macro on a line after an apostrophe: those of every

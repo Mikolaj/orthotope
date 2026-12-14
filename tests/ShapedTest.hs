@@ -27,12 +27,12 @@ import Control.DeepSeq (rnf)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
+import qualified Data.Array.Internal as I
+import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
 import Data.Array.Shape (listP, validShape, withShape, withShapeP)
 import Data.Array.Shaped
-import qualified Data.Array.Internal as I
-import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.ShapedS as SS
 import qualified Data.Array.ShapedU as SU
 import Data.Proxy (Proxy(..))
@@ -42,8 +42,7 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views
-  (Owns (..), assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn)
+import Views (Owns(..), assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn)
 
 test :: Test
 test = testGroup "Shaped" $
