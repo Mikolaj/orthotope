@@ -23,18 +23,17 @@ import qualified Data.Array.DynamicS as DS
 import Data.Array.DynamicU
 import qualified Data.Array.Internal.DynamicU as DU
 import Data.IORef (IORef, mkWeakIORef, newIORef)
-import qualified Data.Vector.Unboxed as V
 import qualified Data.Vector as VB
 import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Unboxed as V
 import Data.Word (Word8)
 import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
-import Views
-  (Owns (..), View, assertOrdAsG, assertThrowsIn, assertThrowsWith, forAllView,
-   heldAfterGC, testPropertyN, valuesG)
+import Views (Owns(..), View, assertOrdAsG, assertThrowsIn, assertThrowsWith,
+              forAllView, heldAfterGC, testPropertyN, valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $

@@ -22,12 +22,12 @@ import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal.RankedU as RUI
 import qualified Data.Array.Ranked as R
 import Data.Array.RankedU
-import Data.Word (Word8)
 import qualified Data.Vector.Unboxed as V
+import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "RankedU" $

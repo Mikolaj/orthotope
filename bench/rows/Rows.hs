@@ -20,7 +20,7 @@ module Rows (rows, kinds) where
 import Data.List (find)
 import Data.Maybe (isJust)
 
-import Call (Call (..), Form (..), View (..), n, viewName, views)
+import Call (Call(..), Form(..), View(..), n, viewName, views)
 import qualified OpsDynamic as D
 import qualified OpsRanked as R
 import qualified OpsShaped as S

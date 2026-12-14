@@ -16,7 +16,8 @@
 -- Linux's perf_event_open, as perf stat -e instructions:u does, and pins the
 -- process to one CPU, by sched_setaffinity.  Both go through the C library's
 -- syscall.  Off Linux neither exists, and 'open' and 'pin' say so.
-{-# LANGUAGE CApiFFI, CPP #-}
+{-# LANGUAGE CApiFFI #-}
+{-# LANGUAGE CPP #-}
 module Counter (Counter, open, counted, pin) where
 
 #if defined(linux_HOST_OS)
@@ -26,14 +27,14 @@ import Data.Bits (shiftL, (.|.))
 import Data.Char (isDigit)
 import Data.Word (Word32, Word8)
 import Foreign.C.Error (errnoToIOError, getErrno)
-import Foreign.C.Types (CInt (..), CLong (..), CSize (..), CULong (..))
+import Foreign.C.Types (CInt(..), CLong(..), CSize(..), CULong(..))
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Marshal.Array (allocaArray)
 import Foreign.Marshal.Utils (fillBytes)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekElemOff, pokeByteOff)
 import System.Directory (listDirectory)
-import System.Posix.Types (CSsize (..))
+import System.Posix.Types (CSsize(..))
 #else
 import Foreign.C.Types (CInt)
 #endif

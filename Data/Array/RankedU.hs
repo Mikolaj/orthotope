@@ -13,5 +13,5 @@
 -- limitations under the License.
 
 module Data.Array.RankedU(module A) where
-import Data.Array.Internal.RankedU as A hiding(Array(..))
-import Data.Array.Internal.RankedU as A(Array)
+import Data.Array.Internal.RankedU as A (Array)
+import Data.Array.Internal.RankedU as A hiding (Array(..))

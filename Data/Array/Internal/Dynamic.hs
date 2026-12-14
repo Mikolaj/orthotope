@@ -45,17 +45,17 @@ module Data.Array.Internal.Dynamic(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
-import GHC.Generics(Generic)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector as V
-import Data.Vector.Fusion.Util(Box(..))
-import GHC.Stack(HasCallStack)
+import Data.Vector.Fusion.Util (Box(..))
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import qualified Data.Array.DynamicG as G
-import Data.Array.Internal(ShapeL, Vector(..), None, rnfViewT)
+import Data.Array.Internal (None, ShapeL, Vector(..), rnfViewT)
 import qualified Data.Array.Internal.DynamicG as DG
 
 instance Vector V.Vector where

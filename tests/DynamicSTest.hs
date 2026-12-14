@@ -44,23 +44,23 @@ import qualified Data.Array.ShapedS as SS
 import qualified Data.Array.ShapedU as SU
 import Data.Int (Int8)
 import Data.IORef (IORef, mkWeakIORef)
+import qualified Data.Vector as VB
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Unboxed as VU
-import qualified Data.Vector as VB
 import Data.Word (Word16, Word32, Word8)
 import Foreign.ForeignPtr (mallocForeignPtrArray, withForeignPtr)
 import Foreign.Marshal.Array (pokeArray)
 import Foreign.Ptr (castPtr)
-import Foreign.Storable (Storable (..))
-import GHC.ForeignPtr (Finalizers, ForeignPtr (..), ForeignPtrContents (..))
+import Foreign.Storable (Storable(..))
+import GHC.ForeignPtr (Finalizers, ForeignPtr(..), ForeignPtrContents(..))
 import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
-import Views
-  (Elem, Owns (..), View, assertOrdAsG, assertThrowsIn, assertThrowsWith,
-   failsWith, forAllView, heldAfterGC, testPropertyN, valuesG)
+import Views (Elem, Owns(..), View, assertOrdAsG, assertThrowsIn,
+              assertThrowsWith, failsWith, forAllView, heldAfterGC,
+              testPropertyN, valuesG)
 
 -- A Storable that an Unboxed vector stores unevaluated.
 deriving instance Storable a => Storable (VU.DoNotUnboxLazy a)

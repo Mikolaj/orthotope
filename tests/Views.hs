@@ -28,9 +28,9 @@ module Views(testPropertyN, failsWith, failsIn, assertThrowsWith
             , heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
-import Control.Exception (ErrorCall (..), catch, evaluate, try)
+import Control.Exception (ErrorCall(..), catch, evaluate, try)
 #if MIN_VERSION_base(4,21,0)
-import Control.Exception (ExceptionWithContext (..), tryWithContext)
+import Control.Exception (ExceptionWithContext(..), tryWithContext)
 import Control.Exception.Context (displayExceptionContext)
 #endif
 import Control.Monad.Primitive (touch)
@@ -41,7 +41,7 @@ import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (nub, sort)
 import Data.Maybe (isJust)
 import qualified Data.Primitive.Array as P
-import Data.Primitive.ByteArray (ByteArray (..), sizeofByteArray)
+import Data.Primitive.ByteArray (ByteArray(..), sizeofByteArray)
 import qualified Data.Vector as V
 import qualified Data.Vector.Primitive as VP
 import qualified Data.Vector.Storable as VS
@@ -49,19 +49,17 @@ import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Unboxed.Base as VUB
 import Data.Word (Word8)
 import Foreign.Storable (Storable, sizeOf)
-import GHC.Exts
-  ( Int (I#), getSizeofMutableByteArray#, isTrue#, runRW#, sameMutableArray#
-  , sameMutableByteArray#, unsafeCoerce# )
-import GHC.ForeignPtr (ForeignPtr (..), ForeignPtrContents (..))
+import GHC.Exts (Int(I#), getSizeofMutableByteArray#, isTrue#, runRW#,
+                 sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
+import GHC.ForeignPtr (ForeignPtr(..), ForeignPtrContents(..))
 import System.Mem (performMajorGC)
 import System.Mem.Weak (Weak, deRefWeak)
-import Test.Framework (Test, TestOptions' (..), plusTestOptions)
+import Test.Framework (Test, TestOptions'(..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
-import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, elements
-  , forAll, frequency, ioProperty, oneof, shuffle, sublistOf, suchThat
-  , vectorOf, (===) )
+import Test.QuickCheck (Arbitrary(..), Gen, Property, Testable, choose,
+                        counterexample, elements, forAll, frequency, ioProperty,
+                        oneof, shuffle, sublistOf, suchThat, vectorOf, (===))
 
 -- A property checked on a thousand cases rather than the default hundred.
 -- The count is fixed here, so --maximum-generated-tests does not raise it.

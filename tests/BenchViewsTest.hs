@@ -57,13 +57,13 @@ import Data.Maybe (listToMaybe)
 import qualified Data.Vector.Storable as VS
 import Data.Version (makeVersion)
 import System.Info (compilerVersion)
-import Test.Framework (Test, TestOptions' (..), plusTestOptions, testGroup)
+import Test.Framework (Test, TestOptions'(..), plusTestOptions, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertBool)
 import Test.QuickCheck (Property, choose, counterexample, forAll, (.&&.), (===))
 
-import Call (Call (..), Form (Viewed), View (Strided), allocatedSecond)
+import Call (Call(..), Form(Viewed), View(Strided), allocatedSecond)
 import qualified Call
 import qualified OpsDynamic as OD
 import qualified OpsRanked as OR

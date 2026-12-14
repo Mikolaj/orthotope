@@ -16,13 +16,15 @@
 -- to normal form.  Those of an array are its shape, strides and offset, its
 -- vector's length and its view's elements.  A call inlined into such a client
 -- may pass it the fields without building the array.
-{-# LANGUAGE BangPatterns, FlexibleContexts, FlexibleInstances #-}
+{-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE FlexibleInstances #-}
 module Summed (Summed (..)) where
 
 import Data.Char (ord)
-import Data.Complex (Complex (..))
+import Data.Complex (Complex(..))
 import Data.Int (Int16, Int64)
-import Data.Monoid (Sum (..))
+import Data.Monoid (Sum(..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Storable as VS

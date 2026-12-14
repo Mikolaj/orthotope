@@ -22,7 +22,7 @@ module Unspecialised
 
 import qualified Data.Array.DynamicU as DU
 
-import Call (Call (..))
+import Call (Call(..))
 import qualified Call
 
 unspecialisedPadU :: Call

@@ -45,9 +45,9 @@ module Data.Array.Internal.DynamicG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Data(Data)
-import Data.List(sort)
-import GHC.Generics(Generic)
+import Data.Data (Data)
+import Data.List (sort)
+import GHC.Generics (Generic)
 import GHC.Stack
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))

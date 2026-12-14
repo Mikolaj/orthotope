@@ -34,14 +34,12 @@ import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Test.QuickCheck
-  (Property, choose, classify, conjoin, counterexample, elements, forAll,
-   property, vectorOf, (.&&.), (===))
+import Test.QuickCheck (Property, choose, classify, conjoin, counterexample,
+                        elements, forAll, property, vectorOf, (.&&.), (===))
 import Text.Read (readMaybe)
-import Views
-  ( Owns (..), View (..), assertCalledFrom, assertOrdAsG, assertThrowsIn
-  , assertThrowsWith, assertWhnfThrowsIn, failsWith, genRawView, heldAfterGC
-  , mkView, testPropertyN, valuesG )
+import Views (Owns(..), View(..), assertCalledFrom, assertOrdAsG,
+              assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn, failsWith,
+              genRawView, heldAfterGC, mkView, testPropertyN, valuesG)
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
