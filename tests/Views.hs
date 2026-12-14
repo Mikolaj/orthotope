@@ -15,6 +15,7 @@
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MagicHash #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE UnboxedTuples #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
             , assertWhnfThrowsIn, Elem, genElems, upTo, adjustAt, genShape
@@ -40,8 +41,8 @@ import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Unboxed.Base as VUB
 import Data.Word (Word8)
 import Foreign.Storable (Storable, sizeOf)
-import GHC.Exts (Int(I#), isTrue#, sameMutableArray#, sameMutableByteArray#,
-                 sizeofMutableByteArray#, unsafeCoerce#)
+import GHC.Exts (Int(I#), getSizeofMutableByteArray#, isTrue#, runRW#,
+                 sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
 import GHC.ForeignPtr (ForeignPtr(..), ForeignPtrContents(..))
 import Test.Framework (Test, TestOptions'(..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
@@ -408,7 +409,9 @@ instance Storable a => Owns (VS.Vector a) where
     (ForeignPtr _ (MallocPtr m _), n) -> owns m n
     (_, n) -> n == 0
     where owns m n =
-            I# (sizeofMutableByteArray# m) == n * sizeOf (undefined :: a)
+            I# (runRW# (\s -> case getSizeofMutableByteArray# m s of
+                                (# _, k #) -> k))
+              == n * sizeOf (undefined :: a)
   sameStorage w w' = case (VS.unsafeToForeignPtr0 w,
                            VS.unsafeToForeignPtr0 w') of
     ((ForeignPtr _ (PlainPtr m), _), (ForeignPtr _ (PlainPtr m'), _)) ->
