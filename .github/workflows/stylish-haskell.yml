@@ -1,0 +1,34 @@
+# Hand-written workflow beside the generated haskell-ci.yml, which builds,
+# tests and documents the package over GHC versions: this one checks that
+# stylish-haskell, given .stylish-haskell.yaml, leaves every module it formats
+# unchanged.
+name: stylish-haskell
+on:
+  - push
+  - pull_request
+  - merge_group
+  - workflow_dispatch
+jobs:
+  stylish:
+    name: stylish-haskell
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Pinned to the version the modules were formatted with, another
+      # version being free to format them differently.  Bump it together
+      # with the version used locally.
+      - name: Install stylish-haskell
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -sL https://github.com/haskell/stylish-haskell/releases/download/v0.15.1.0/stylish-haskell-v0.15.1.0-linux-x86_64.tar.gz \
+            | tar xz -C "$HOME/bin" --strip-components=1 --wildcards '*/stylish-haskell'
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      # 0.15.1.0 has no check mode, so this formats in place and git reports
+      # each file it changed.  The MatMul modules, which the package does not
+      # build, and Data.Array.Shaped.Instances are left as they are.
+      - name: stylish-haskell
+        run: |
+          stylish-haskell --version
+          stylish-haskell -i $(git ls-files '*.hs' ':!:Data/Array/*/MatMul.hs' ':!:Data/Array/Shaped/Instances.hs')
+          git diff --exit-code
