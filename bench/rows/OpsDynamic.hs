@@ -24,11 +24,11 @@ module OpsDynamic ( opsBLarge, opsSLarge, opsULarge
                   , opsBSmall, opsSSmall, opsUSmall
                   , opsBEmpty, opsSEmpty, opsUEmpty ) where
 
-import Data.Complex (Complex (..))
+import Data.Complex (Complex(..))
 import Data.Foldable (fold)
-import Data.Functor.Identity (Identity (..))
+import Data.Functor.Identity (Identity(..))
 import Data.Int (Int16, Int64)
-import Data.Monoid (Sum (..))
+import Data.Monoid (Sum(..))
 import Data.Word (Word8)
 import GHC.TypeLits (Nat)
 
@@ -38,17 +38,17 @@ import qualified Data.Array.DynamicU as U
 
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Internal as I
-import qualified Data.Array.Ranked as RB
-import qualified Data.Array.RankedS as RS
-import qualified Data.Array.Shaped as SB
-import qualified Data.Array.ShapedS as SS
 import qualified Data.Array.Internal.Dynamic as IB
 import qualified Data.Array.Internal.DynamicG as DG
 import qualified Data.Array.Internal.DynamicS as IS
 import qualified Data.Array.Internal.DynamicU as IU
+import qualified Data.Array.Ranked as RB
+import qualified Data.Array.RankedS as RS
+import qualified Data.Array.Shaped as SB
+import qualified Data.Array.ShapedS as SS
 
-import Call ( Call (..), Form (..), Opaque (..), Size (..), View (..), call
-            , callOnce, elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole )
+import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
+             elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)
 
 -- The Shaped arrays' shapes the lists convert to, which the C preprocessor
 -- must not see after an apostrophe: the view's, of the size's rows and

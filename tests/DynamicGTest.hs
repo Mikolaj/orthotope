@@ -40,15 +40,14 @@ import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
-import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
-  , counterexample, cover, elements, forAll, listOf, once, property
-  , shrinkList, vectorOf, (.&&.), (===), (==>) )
-import Views
-  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn
-  , failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps, genShape
-  , mkViewG, mkViewUpTo, opName, opShape, opSource, testPropertyN, upTo
-  , valuesG, wrongLengths )
+import Test.QuickCheck (Arbitrary(..), Gen, Property, checkCoverage, choose,
+                        conjoin, counterexample, cover, elements, forAll,
+                        listOf, once, property, shrinkList, vectorOf, (.&&.),
+                        (===), (==>))
+import Views (Elem, Op(..), Owns(..), View(..), adjustAt, applyOpG, failsIn,
+              failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps,
+              genShape, mkViewG, mkViewUpTo, opName, opShape, opSource,
+              testPropertyN, upTo, valuesG, wrongLengths)
 
 test :: Test
 test = testGroup "DynamicG" $

@@ -35,7 +35,7 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views (Owns (..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "Ranked" $

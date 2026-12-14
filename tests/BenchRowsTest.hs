@@ -45,7 +45,7 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (Assertion, assertFailure)
 
-import Call (Call (..), Form (..))
+import Call (Call(..), Form(..))
 import Rows (kinds, rows)
 
 test :: Test

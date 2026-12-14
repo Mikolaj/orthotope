@@ -24,9 +24,9 @@ import Control.Monad (mfilter, when)
 import Data.List (sort, sortBy)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe)
-import Data.Ord (Down (..), comparing)
+import Data.Ord (Down(..), comparing)
 import Numeric (floatToDigits)
-import System.Exit (ExitCode (..))
+import System.Exit (ExitCode(..))
 import System.IO (hPrint, hPutStrLn, readFile', stderr)
 import Text.Read (readMaybe)
 

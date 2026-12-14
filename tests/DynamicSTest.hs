@@ -30,18 +30,17 @@ import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicS
 import qualified Data.Array.Internal.DynamicS as DS
 import Data.Int (Int8)
-import qualified Data.Vector.Storable as V
 import qualified Data.Vector as VB
+import qualified Data.Vector.Storable as V
 import Data.Word (Word16, Word32, Word8)
 import Foreign.Ptr (castPtr)
-import Foreign.Storable (Storable (..))
+import Foreign.Storable (Storable(..))
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck (Property, (.&&.), (===))
-import Views
-  (Elem, Owns (..), View, assertOrdAsG, assertThrowsIn, assertThrowsWith,
-   failsWith, forAllView, testPropertyN, valuesG)
+import Views (Elem, Owns(..), View, assertOrdAsG, assertThrowsIn,
+              assertThrowsWith, failsWith, forAllView, testPropertyN, valuesG)
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.

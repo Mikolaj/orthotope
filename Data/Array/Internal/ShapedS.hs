@@ -53,20 +53,21 @@ module Data.Array.Internal.ShapedS(
   bitcast,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector.Storable as V
-import GHC.Generics(Generic)
-import GHC.TypeLits(KnownNat, type (+), type (<=))
-import GHC.Stack(HasCallStack)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
+import GHC.TypeLits (KnownNat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal.DynamicS(bitcastT)  -- and the Vector instance
+import Data.Array.Internal (ShapeL, Vector)
+-- bitcastT and the Vector instance
+import Data.Array.Internal.DynamicS (bitcastT)
+import Data.Array.Internal.Shape
 import qualified Data.Array.Internal.Shaped as S
 import qualified Data.Array.Internal.ShapedG as G
-import Data.Array.Internal(ShapeL, Vector)
-import Data.Array.Internal.Shape
 
 type Unbox = V.Storable
 

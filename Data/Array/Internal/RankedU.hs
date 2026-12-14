@@ -14,9 +14,9 @@
 
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE ConstraintKinds #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
-{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
@@ -50,19 +50,20 @@ module Data.Array.Internal.RankedU(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector.Unboxed as V
-import GHC.TypeLits(KnownNat, type (+), type (<=))
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
+import GHC.TypeLits (KnownNat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
-import GHC.Generics(Generic)
-import GHC.Stack(HasCallStack)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal.DynamicU()  -- Vector instance
+import Data.Array.Internal (ShapeL, Vector(..))
+-- Vector instance
+import Data.Array.Internal.DynamicU ()
 import qualified Data.Array.Internal.Ranked as R
 import qualified Data.Array.Internal.RankedG as G
-import Data.Array.Internal(ShapeL, Vector(..))
 
 type Unbox = V.Unbox
 

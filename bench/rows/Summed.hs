@@ -16,13 +16,15 @@
 -- strides and offset, its vector's length and its view's elements included,
 -- rather than forcing it to normal form: one that a call inlined into it may
 -- pass its fields unbuilt.
-{-# LANGUAGE BangPatterns, FlexibleContexts, FlexibleInstances #-}
+{-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE FlexibleInstances #-}
 module Summed (Summed (..)) where
 
 import Data.Char (ord)
-import Data.Complex (Complex (..))
+import Data.Complex (Complex(..))
 import Data.Int (Int16, Int64)
-import Data.Monoid (Sum (..))
+import Data.Monoid (Sum(..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Storable as VS

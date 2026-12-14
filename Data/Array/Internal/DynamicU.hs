@@ -46,17 +46,17 @@ module Data.Array.Internal.DynamicU(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Coerce(coerce)
-import Data.Data(Data)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector.Unboxed as V
-import GHC.Stack(HasCallStack)
+import GHC.Generics (Generic)
+import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
-import GHC.Generics(Generic)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.DynamicG as G
-import Data.Array.Internal(ShapeL, Vector(..))
+import Data.Array.Internal (ShapeL, Vector(..))
+import qualified Data.Array.Internal.Dynamic as D
 
 type Unbox = V.Unbox
 

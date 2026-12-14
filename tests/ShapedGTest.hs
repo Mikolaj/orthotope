@@ -32,7 +32,7 @@ import Data.Array.Internal.DynamicU ()
 import Data.Array.Internal.Shape (withShapeP)
 import qualified Data.Array.Internal.ShapedG as SG
 import Data.List (zipWith4, zipWith5)
-import Data.Proxy (Proxy (..))
+import Data.Proxy (Proxy(..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
@@ -40,11 +40,10 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
-import Test.QuickCheck
-  (Property, choose, conjoin, counterexample, forAll, once, (.&&.), (===))
-import Views
-  (Elem, View, adjustAt, failsWith, forAllSliced, forAllView, nested, obsD,
-   testPropertyN, upTo, wrongLengths)
+import Test.QuickCheck (Property, choose, conjoin, counterexample, forAll, once,
+                        (.&&.), (===))
+import Views (Elem, View, adjustAt, failsWith, forAllSliced, forAllView, nested,
+              obsD, testPropertyN, upTo, wrongLengths)
 
 test :: Test
 test = testGroup "ShapedG" $

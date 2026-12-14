@@ -21,16 +21,16 @@ module Call ( Call (..), call, callOnce, Opaque (..), Form (..), View (..)
             , Size (..), sizeLarge, sizeSmall, sizeEmpty
             , allocatedSecond ) where
 
-import Control.DeepSeq (NFData (..))
+import Control.DeepSeq (NFData(..))
 import Control.Exception (evaluate)
-import Data.Typeable (Typeable)
 import Data.Char (toLower)
 import Data.Int (Int64)
+import Data.Typeable (Typeable)
 import GHC.Conc (getAllocationCounter, setAllocationCounter)
 import GHC.Exts (inline)
 import System.Mem (performMajorGC)
 
-import Summed (Summed (..))
+import Summed (Summed(..))
 
 -- | An operation, its name and its input, its result comparable to
 -- another call's, the operation with its result summed, and whether it runs

@@ -49,17 +49,18 @@ module Data.Array.Internal.Ranked(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Data.Data(Data)
-import Data.Coerce(coerce)
+import Data.Coerce (coerce)
+import Data.Data (Data)
 import qualified Data.Vector as V
-import GHC.Stack(HasCallStack)
-import GHC.TypeLits(KnownNat, type (+), type (<=))
+import GHC.Stack (HasCallStack)
+import GHC.TypeLits (KnownNat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 
-import GHC.Generics(Generic)
-import Data.Array.Internal.Dynamic()  -- Vector instance
+import Data.Array.Internal (ShapeL, Vector(..), rnfViewT)
+-- Vector instance
+import Data.Array.Internal.Dynamic ()
 import qualified Data.Array.Internal.RankedG as G
-import Data.Array.Internal(ShapeL, Vector(..), rnfViewT)
+import GHC.Generics (Generic)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 type role Array nominal nominal

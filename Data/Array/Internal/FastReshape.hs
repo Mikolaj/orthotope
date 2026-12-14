@@ -25,14 +25,14 @@ module CoreCompiler.ArrayReshape(
   toVector,
   debugShow,
   ) where
-import Control.Monad.ST(runST)
+import Control.Monad.ST (runST)
 import qualified Data.Vector.Storable as U
 import qualified Data.Vector.Storable.Mutable as M
-import Foreign.Storable(sizeOf)
-import GHC.Stack(HasCallStack)
-import Utils.Misc(assert)
+import Foreign.Storable (sizeOf)
+import GHC.Stack (HasCallStack)
+import Utils.Misc (assert)
 
-import Data.Array.DynamicS as Arr hiding(reshape, toVector)
+import Data.Array.DynamicS as Arr hiding (reshape, toVector)
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicG as G
 import qualified Data.Array.Internal.DynamicS as S
