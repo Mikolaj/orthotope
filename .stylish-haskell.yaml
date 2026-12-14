@@ -117,7 +117,7 @@ steps:
       # - none: Do not perform any alignment.
       #
       # Default: global.
-      align: group
+      align: none
 
       # The following options affect only import list alignment.
       #
@@ -199,7 +199,7 @@ steps:
       #   >     )
       #
       # Default: inline
-      long_list_align: new_line_multiline
+      long_list_align: inline
 
       # Align empty list (importing instances)
       #
@@ -420,7 +420,7 @@ steps:
 # Set this to null to disable all line wrapping.
 #
 # Default: 80.
-columns: 200
+columns: 80
 
 # By default, line endings are converted according to the OS. You can override
 # preferred format here.
