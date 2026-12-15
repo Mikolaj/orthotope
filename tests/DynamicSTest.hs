@@ -162,7 +162,16 @@ test = testGroup "DynamicS" $
                      ( toList (zipWithA (\ _ _ -> E0) (stretch [0] eOne) none)
                      , toList (zipWithA (\ _ _ -> E0) none (stretch [0] eOne)) )
         where none = fromList [0] [] :: Array E
+      -- The zips of empty views over vectors of one element, here of 1 and 0,
+      -- leave the elements alone, which lie outside the views.
+      zipWithA_4 = assertEqual "4" [] (toList (zipWithA quot one zero))
+        where one = constant [0] 1
+              zero = constant [0] (0 :: Int)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_3 = assertEqual "3" [] (toList (zipWith3A f3 one zero zero))
+        where f3 x y z = x `quot` (y + z)
+              one = constant [0] 1
+              zero = constant [0] (0 :: Int)
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -552,7 +561,9 @@ test = testGroup "DynamicS" $
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWithA_3" zipWithA_3
+        , testCase "zipWithA_4" zipWithA_4
         , testCase "zipWith3A_1" zipWith3A_1
+        , testCase "zipWith3A_3" zipWith3A_3
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
         , testCase "transpose_1" transpose_1
