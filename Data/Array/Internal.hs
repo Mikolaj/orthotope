@@ -2414,13 +2414,14 @@ emptyT sh = fromVectorT sh vEmpty
 -- NOINLINE: the vector of no elements that the class default 'vEmpty' is, so
 -- that an instance taking the default takes a constant rather than VG.empty
 -- inlined.  Inlined, even under INLINABLE, VG.empty was built inside the
--- runRW# that also took the caller's continuation, so anew at every call: on
--- GHC HEAD 10.1.20261019 the specialisation benchmark's boxed zipWithA to
--- zipWith5A of empty arrays allocated 24 bytes a call for each array they zip
--- (2026-10-22), and with Shaped's pad under INLINE, summed Storable toVector
--- and mapA of an empty array 48 bytes a call where 16 (2026-10-24).  With no
--- pragma here, summed convert at Storable and Unboxed elements, and many boxed
--- operations, of an empty array allocated 24 bytes a call more (2026-10-24).
+-- runRW# that also took the caller's continuation, so anew at every call
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016): on GHC HEAD
+-- 10.1.20261019 the specialisation benchmark's boxed zipWithA to zipWith5A of
+-- empty arrays allocated 24 bytes a call for each array they zip (2026-10-22),
+-- and with Shaped's pad under INLINE, summed Storable toVector and mapA of an
+-- empty array 48 bytes a call where 16 (2026-10-24).  With no pragma here,
+-- summed convert at Storable and Unboxed elements, and many boxed operations,
+-- of an empty array allocated 24 bytes a call more (2026-10-24).
 {-# NOINLINE emptyVector #-}
 emptyVector :: VG.Vector v a => v a
 emptyVector = VG.empty
@@ -2797,10 +2798,11 @@ padT v aps ash at
   | otherwise = padCopyT v aps ash at
 
 -- padT past its test for no padding, which pad of the generic modules makes
--- itself, past its checks, before calling this.  With the test in padT alone,
--- inlined into pad, it became a loop over the padding run at every call, where
--- pad's own test of a constant padding is a constant: pad of no padding ran
--- 27 to 105 instructions a call more, up to 20.7%, on GHC HEAD 10.1.20261019
+-- itself, past its checks, before calling this.  With the test in padT
+-- alone, inlined into pad, it became a loop over the padding run at every
+-- call (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016), where pad's
+-- own test of a constant padding is a constant: pad of no padding ran 27
+-- to 105 instructions a call more, up to 20.7%, on GHC HEAD 10.1.20261019
 -- (2026-10-22), though summed boxed Shaped pad.outer allocated 32 bytes a call
 -- less, its result returned unboxed.
 {-# INLINE padCopyT #-}
