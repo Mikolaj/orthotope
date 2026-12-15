@@ -401,8 +401,11 @@ rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
          => ShapeL -> T v a -> ()
 rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   Range lo n -> vRnfSlice lo n v
-  NoRange -> let (_, rsh, r) = dropBroadcastT sh t
-             in  foldrT rsh (\ x z -> rnf x `seq` z) () r
+  -- An empty view has no element to force; without the test it would build
+  -- the shape and strides without its broadcast dimensions first.
+  NoRange | 0 `elem` sh -> ()
+          | otherwise -> let (_, rsh, r) = dropBroadcastT sh t
+                         in  foldrT rsh (\ x z -> rnf x `seq` z) () r
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
