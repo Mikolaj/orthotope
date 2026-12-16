@@ -61,6 +61,7 @@ module Data.Array.Internal.Dynamic(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Control.Exception (assert)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Primitive.Array as P
@@ -247,8 +248,16 @@ instance Vector V.Vector where
   -- Each element forced as it is written.
   {-# INLINE vGenerate' #-}
   vGenerate' = genericGenerate'
+  -- The fill's vector is its own buffer, at offset 0, but returned from out
+  -- of line its offset reaches the caller as a value, which a loop over the
+  -- vector then adds to every index.  Rebuilt here at the literal offset,
+  -- the vector lets that loop index the array directly: toUnorderedVectorT
+  -- of a view of runs of 200000 boxed Doubles, summed, ran 10.2 instructions
+  -- an element where 12.2, on GHC HEAD 10.1.20261120 (2026-12-16).
   {-# INLINE vUnsafeFillStrided #-}
-  vUnsafeFillStrided = genericUnsafeFillStrided 5
+  vUnsafeFillStrided axes !ao !l !v =
+    case V.toArraySlice (genericUnsafeFillStrided 5 axes ao l v) of
+      (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
   {-# INLINE vForce #-}
   vForce = genericForce
   {-# INLINE vUnsafeUpdateOwned #-}
