@@ -2611,6 +2611,15 @@ subArraysT sh (T ts o v) = build $ \ cons nil ->
                      (\ p rest -> cons (T its p v) rest) nil
   where (ots, its) = splitAt (length sh) ts
 
+-- The only subarray n dimensions down of an array whose outer n dimensions all
+-- have extent 1, the one 'subArraysT' returns, without that function's walk,
+-- which builds the axes, their reverse and a lazy list.  Callers bind it with a
+-- bang: bound lazily, it leaves the caller lazy in the array, and the caller's
+-- worker then takes the array boxed and takes it apart in its other branch.
+{-# INLINE oneSubArrayT #-}
+oneSubArrayT :: Int -> T v a -> T v a
+oneSubArrayT n (T ts o v) = T (drop n ts) o v
+
 -- Reverse the given dimensions.
 {-# INLINE reverseT #-}
 reverseT :: [Int] -> ShapeL -> T v a -> T v a

@@ -639,7 +639,7 @@ rerank :: forall n i o v v' a b .
           (Array i v a -> Array o v' b) -> Array (n+i) v a -> Array (n+o) v' b
 rerank f (A sh t)
                   | natT @o == 0, 0 `elem` osh = A osh $ emptyT osh
-                  | all (== 1) osh, [s] <- subArraysT osh t =
+                  | all (== 1) osh, !s <- oneSubArrayT (length osh) t =
                     case f (A ish s) of  -- one subarray: a view of f's result
                       A rsh rt -> A (osh ++ rsh)
                         (insertUnitsT 0 (length osh) rt)
@@ -696,8 +696,9 @@ rerank2 f (A sha ta) (A shb tb) | osh /= osh' =
                                     ++ show (osh, osh')
                                 | natT @o == 0, 0 `elem` osh =
                                   A osh $ emptyT osh
-                                | all (== 1) osh, [sa] <- subArraysT osh ta,
-                                  [sb] <- subArraysT osh tb =
+                                | all (== 1) osh,
+                                  !sa <- oneSubArrayT (length osh) ta,
+                                  !sb <- oneSubArrayT (length osh) tb =
                                   -- one subarray each: a view of f's result
                                   case f (A isha sa) (A ishb sb) of
                                     A rsh rt -> A (osh ++ rsh)

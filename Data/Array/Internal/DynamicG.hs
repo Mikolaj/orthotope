@@ -641,7 +641,7 @@ rerank :: forall v v' a b . (HasCallStack, Vector v', VecElem v' b) =>
           Int -> (Array v a -> Array v' b) -> Array v a -> Array v' b
 rerank n f (A sh t) | n < 0 || n > length sh =
                       error $ "rerank: rank exceeded " ++ show (n, sh)
-                    | all (== 1) osh, [s] <- subArraysT osh t =
+                    | all (== 1) osh, !s <- oneSubArrayT (length osh) t =
                       case f (A ish s) of  -- one subarray: a view of f's result
                         A rsh rt -> A (osh ++ rsh)
                           (insertUnitsT 0 (length osh) rt)
@@ -707,8 +707,9 @@ rerank2 n f (A sha ta) (A shb tb) | n < 0 || n > length sha || n > length shb =
                                   | osh /= osh' =
                                     error $ "rerank2: shape mismatch "
                                       ++ show (osh, osh')
-                                  | all (== 1) osh, [sa] <- subArraysT osh ta,
-                                    [sb] <- subArraysT osh tb =
+                                  | all (== 1) osh,
+                                    !sa <- oneSubArrayT (length osh) ta,
+                                    !sb <- oneSubArrayT (length osh) tb =
                                     -- one subarray each: a view of f's result
                                     case f (A isha sa) (A ishb sb) of
                                       A rsh rt -> A (osh ++ rsh)
