@@ -280,7 +280,7 @@ mulOverflows n m = m /= 0 && n > maxBound `quot` m
 -- 'maxBound', but their products, which mean nothing here, are not checked
 -- as a shape's are.
 {-# INLINABLE listP #-}
-listP :: (HasCallStack, Shape s) => Proxy s -> [Int]
+listP :: (Shape s) => Proxy s -> [Int]
 listP p = map toInt (natsP p)
   where toInt n | n > toInteger (maxBound :: Int) =
                     error $ "Shape: a number past maxBound in "
@@ -304,7 +304,7 @@ listP p = map toInt (natsP p)
 -- lazy around the error call alone, as too complex.
 -- | A type-level number as an 'Int'; fails past 'maxBound'.
 {-# INLINE natT #-}
-natT :: forall n . (HasCallStack, KnownNat n) => Int
+natT :: forall n . (KnownNat n) => Int
 natT | n > toInteger (maxBound :: Int) =
          error $ "Shape: a number past maxBound: " ++ show n
      | otherwise = fromInteger n
