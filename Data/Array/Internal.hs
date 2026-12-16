@@ -1562,16 +1562,27 @@ genericFromListExactN n xs = case VG.createT (do
 -- with -fspec-constr as well; traverseA, traverse and sequenceA ran 0.93 to
 -- 0.98 of their instructions and allocated 64 to 80 bytes a call less at [3, 3]
 -- and of an empty array.
+--
+-- The length is tested first, on the evaluated n, so that an empty list
+-- allocates an empty buffer and nothing else.  With the buffer of max 0 n
+-- allocated first, a constant n (a Shaped array's) leaves that max, the
+-- allocation's two bound tests and the test of n as top-level constants entered
+-- at every call; a test of an unevaluated n is one such constant too.  On GHC
+-- HEAD 10.1.20261120 (2026-12-16) this form ran an empty Shaped traverseA at
+-- Storable and Unboxed 12 to 35% fewer instructions, and traverseA, traverse
+-- and sequenceA of a small array up to 5% fewer, but traverseA of a small dense
+-- Storable Dynamic or Ranked array 6 more (0.45%).
 {-# INLINE genericFromListN #-}
 genericFromListN :: VG.Vector w a => Int -> [a] -> w a
-genericFromListN n xs = VG.create (do
-    out <- VGM.unsafeNew (max 0 n)
+genericFromListN !n xs = VG.create (
+  if n <= 0 then VGM.unsafeNew 0
+  else do
+    out <- VGM.unsafeNew n
     let {-# INLINE step #-}
         step x k = \ !i -> do
           VGM.unsafeWrite out i x
           if i + 1 < n then k (i + 1) else return out
-    if n <= 0 then return out
-    else foldr step (\ !i -> return (VGM.unsafeSlice 0 i out)) xs 0)
+    foldr step (\ !i -> return (VGM.unsafeSlice 0 i out)) xs 0)
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a foldr, which
 -- fold/build fuses with a producer's build where it is inlined.
