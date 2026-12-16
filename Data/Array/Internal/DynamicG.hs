@@ -22,8 +22,8 @@
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE UndecidableInstances #-}
--- INLINE throughout but showsPrec, readsPrec, (==), rnf, size, window,
--- arbitrary and sumA: on GHC HEAD 10.1.20260918 (2026-10-15), the generic
+-- INLINE throughout but showsPrec, readsPrec, (==), size, window, arbitrary
+-- and sumA: on GHC HEAD 10.1.20260918 (2026-10-15), the generic
 -- modules' functions INLINABLE, as their types give them, cost the
 -- specialisation benchmark up to 1160 bytes a call (append), 472 (transpose)
 -- and 456 (iota), and their view operations, whose types carry no class,
@@ -129,8 +129,15 @@ instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
 -- Data.Vector every element, those outside the view included, where the boxed
 -- modules' rnf evaluates the elements of the view alone.
 instance (NFData (v a)) => NFData (Array v a) where
-  {-# INLINABLE rnf #-}
-  rnf (A sh t) = rnf sh `seq` rnf t
+  -- INLINE, the argument left of the equals sign, and T's fields forced here
+  -- rather than by T's generic rnf, so that a saturated call, as an Either's
+  -- rnf makes, inlines it: under INLINABLE, forwarding to T's rnf, on GHC HEAD
+  -- 10.1.20261120 (2026-12-16), Dynamic and Ranked convertE.g, forced, ran 6 to
+  -- 7 instructions a call more and convert.g 3 to 8 more.  The cost: boxed
+  -- max.g and min.g at [3, 3] run 41 more, their pair's rnf calling a worker
+  -- over both arrays' fields.
+  {-# INLINE rnf #-}
+  rnf (A sh (T ss o v)) = rnf sh `seq` rnf ss `seq` rnf o `seq` rnf v
 
 -- Point-free, as are the point-free definitions below: naming their arguments
 -- changed no byte of the specialisation benchmark, its calls saturated, and no

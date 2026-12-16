@@ -28,8 +28,8 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
--- INLINE throughout but showsPrec, readsPrec, (==), rnf, size, window,
--- arbitrary and sumA: see Data.Array.Internal.DynamicG's header.
+-- INLINE throughout but showsPrec, readsPrec, (==), size, window, arbitrary
+-- and sumA: see Data.Array.Internal.DynamicG's header.
 -- | Arrays of dynamic size, but static rank.  The arrays are polymorphic in the underlying
 -- linear data structure used to store the actual values.
 module Data.Array.Internal.RankedG(
@@ -114,8 +114,9 @@ instance (Vector v, Pretty a, VecElem v a) => Pretty (Array n v a) where
 -- Data.Vector every element, those outside the view included, where the boxed
 -- modules' rnf evaluates the elements of the view alone.
 instance (NFData (v a)) => NFData (Array n v a) where
-  {-# INLINABLE rnf #-}
-  rnf (A sh v) = rnf sh `seq` rnf v
+  -- INLINE, for the reason at Data.Array.Internal.DynamicG's rnf.
+  {-# INLINE rnf #-}
+  rnf (A sh (T ss o v)) = rnf sh `seq` rnf ss `seq` rnf o `seq` rnf v
 
 -- Point-free, as are the point-free definitions below, for the reason at
 -- Data.Array.Internal.DynamicG's size.
