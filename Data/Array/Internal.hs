@@ -582,11 +582,24 @@ compareT = foldPartsT (Prelude.<>) EQ cmpWith
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
+--
+-- INLINE, by a foldr, as sizeStridesT is: where a client knows the shape,
+-- GHC computes the strides as it compiles, where it entered a constant built
+-- by a call of the recursive definition.  A trade, on GHC HEAD 10.1.20261120
+-- (2026-12-16), in the specialisation benchmark: Shaped rerank of empty and
+-- [3, 3] arrays ran up to 24 instructions a call fewer, and Shaped rerank2
+-- and rerank2.one at [3, 3] up to 66 fewer, Storable in every view but scalar
+-- and Unboxed and boxed in the views bcast, flip, scaled and strided; but
+-- Unboxed and boxed rerank2 and rerank2.one at [3, 3] in the views dense, runs,
+-- bcastmid and window ran 12 and 4 more, their worker's Core otherwise the same
+-- and its assembly reloading more values from the stack, and Unboxed rerank.one
+-- ran 1 more.
+{-# INLINE getStridesT #-}
 getStridesT :: ShapeL -> [Int]
-getStridesT [] = [1]
-getStridesT (s : ss) = case getStridesT ss of
-  r@(m : _) -> let !x = s * m in x : r
-  [] -> []
+getStridesT = foldr step [1]
+  where step s r = case r of
+          m : _ -> let !x = s * m in x : r
+          [] -> []
 
 -- The size of a shape and its strides, the head and the tail of 'getStridesT',
 -- as a pair, so that no caller tests for an empty list.  In place of a lazy
@@ -602,9 +615,7 @@ getStridesT (s : ss) = case getStridesT ss of
 -- strides as it compiles, at the shape [] by the rule foldr/nil.  A recursive
 -- definition is called at run time: with one, on GHC HEAD 10.1.20261120
 -- (2026-12-16), the specialisation benchmark's generate of a rank-0 array ran
--- up to 162 instructions a call more.  getStridesT stays recursive: as such a
--- foldr, Shaped rerank2 at [3, 3] reloaded values from the stack in its loop,
--- 12 instructions a call more, and rerank2.one ran 4 more.
+-- up to 162 instructions a call more.
 {-# INLINE sizeStridesT #-}
 sizeStridesT :: ShapeL -> (Int, [Int])
 sizeStridesT = foldr step (1, [])
@@ -3194,11 +3205,11 @@ generateT sh f = T ss 0 $ vGenerate s g
 
 -- The strides of a rank-1 array are [1] whatever its extent: written out
 -- here, in iotaT and in the unravelWith of DynamicG, RankedG and ShapedG, as
--- fromListT and fromVectorT take them from the recursive getStridesT, called at
--- each call or, at a constant extent, entered as a constant.  Through those, on
--- GHC HEAD 10.1.20261120 (2026-12-16), the specialisation benchmark's iota and
--- iterateN of an empty array ran up to 110 and 162 instructions a call more,
--- and unravel and unravel.one up to 123 more.
+-- fromListT and fromVectorT took them from getStridesT while it was recursive,
+-- called at each call or, at a constant extent, entered as a constant.  Through
+-- those, on GHC HEAD 10.1.20261120 (2026-12-16), the specialisation benchmark's
+-- iota and iterateN of an empty array ran up to 110 and 162 instructions a call
+-- more, and unravel and unravel.one up to 123 more.
 {-# INLINE iterateNT #-}
 iterateNT :: (Vector v, VecElem v a) => Int -> (a -> a) -> a -> T v a
 iterateNT n f x = T [1] 0 $ vFromListN n $ take n $ iterate f x
