@@ -484,15 +484,28 @@ sumOverflows ss = sumExtents ss < 0
 {-# INLINABLE equalT #-}
 equalT :: (Vector v, VecElem v a, Eq a)
        => ShapeL -> ShapeL -> T v a -> T v a -> Bool
-equalT s s' x@(T _ _ vx) y@(T _ _ vy)
-  | Range lo n <- sameRangeT s s' x y =
-      eqWith vx vy lo (lo + offset y - offset x) n
-  | s /= s' = False
-  | otherwise = foldPartsT (&&) True eqWith s x y
-  where eqWith u w !ox !oy !k = loop u w 0
-          where loop !u' !w' !i = i >= k
-                  || (vUnsafeIndex u' (ox + i) == vUnsafeIndex w' (oy + i)
-                      && loop u' w' (i + 1))
+equalT s s' x@(T _ _ vx) y@(T _ _ vy) =
+  shapesRangeT False (foldPartsT (&&) True eqWithT s x y)
+               (\lo n -> eqWithT vx vy lo (lo + offset y - offset x) n)
+               s s' x y
+
+-- 'equalT' of two arrays of the one shape given, which it does not compare.
+{-# INLINABLE equalShapeT #-}
+equalShapeT :: (Vector v, VecElem v a, Eq a)
+            => ShapeL -> T v a -> T v a -> Bool
+equalShapeT s x@(T _ _ vx) y@(T _ _ vy)
+  | Range lo n <- stridesRangeT s x y =
+      eqWithT vx vy lo (lo + offset y - offset x) n
+  | otherwise = foldPartsT (&&) True eqWithT s x y
+
+-- Whether k elements of u from ox and of w from oy are equal.
+{-# INLINE eqWithT #-}
+eqWithT :: (Vector v, VecElem v a, Eq a)
+        => v a -> v a -> Int -> Int -> Int -> Bool
+eqWithT u w !ox !oy !k = loop u w 0
+  where loop !u' !w' !i = i >= k
+          || (vUnsafeIndex u' (ox + i) == vUnsafeIndex w' (oy + i)
+              && loop u' w' (i + 1))
 
 -- Fold two arrays of the shape given part by part, in the order of their views:
 -- c combines what goWith u w p q n makes of each pair of parts, n elements of u
@@ -660,6 +673,57 @@ sameRangeT [n1, n2] [m1, m2] (T [s1, s2] ao _) (T [t1, t2] _ _) =
   else NoRange
 sameRangeT sh sh' x y | sh == sh' && strides x == strides y = readRangeT sh x
                       | otherwise = NoRange
+
+-- INLINE: A3: its result is what one of its three continuations makes.
+--
+-- Of two views of the shapes given: differ where the shapes differ, else
+-- range lo n where the second has the first's strides and the first reads
+-- the n elements from lo ('readRangeT'), else none.  The first extents are
+-- compared before the rest of either list is matched: matching the shapes
+-- and the strides whole and then comparing the shapes again cost two rank-2
+-- shapes differing there about 140 instructions more on GHC HEAD 10.1.20261120
+-- (2026-12-16).
+{-# INLINE shapesRangeT #-}
+shapesRangeT :: r -> r -> (Int -> Int -> r) -> ShapeL -> ShapeL -> T v a
+             -> T v a -> r
+shapesRangeT differ none range sh@(n1 : sh1) (m1 : sh1') x y
+  | n1 /= m1 = differ
+  | otherwise = case (sh1, sh1') of
+      ([], []) | T [s] ao _ <- x, T [t] _ _ <- y ->
+        if s == t then fromRange (range3T n1 s 1 1 1 1 ao) else none
+      ([n2], [m2])
+        | n2 /= m2 -> differ
+        | T [s1, s2] ao _ <- x, T [t1, t2] _ _ <- y ->
+          if s1 == t1 && s2 == t2
+          then fromRange (range3T n1 s1 n2 s2 1 1 ao)
+          else none
+      _ | sh1 /= sh1' -> differ
+        | strides x == strides y -> fromRange (readRangeT sh x)
+        | otherwise -> none
+  where -- INLINE: with readRangeT's loop as its argument, a call returned
+        -- the Range built, 24 bytes at rank 5.
+        {-# INLINE fromRange #-}
+        fromRange (Range lo n) = range lo n
+        fromRange NoRange = none
+shapesRangeT differ none range sh sh' x y
+  | sh /= sh' = differ
+  | strides x == strides y = case readRangeT sh x of
+      Range lo n -> range lo n
+      NoRange -> none
+  | otherwise = none
+
+-- INLINE: Range, A3: it returns the Range its callers take apart.
+--
+-- readRangeT of the first view where the second, of the same shape, has its
+-- strides, and NoRange where it has not.
+{-# INLINE stridesRangeT #-}
+stridesRangeT :: ShapeL -> T v a -> T v a -> Range
+stridesRangeT [n] (T [s] ao _) (T [t] _ _) =
+  if s == t then range3T n s 1 1 1 1 ao else NoRange
+stridesRangeT [n1, n2] (T [s1, s2] ao _) (T [t1, t2] _ _) =
+  if s1 == t1 && s2 == t2 then range3T n1 s1 n2 s2 1 1 ao else NoRange
+stridesRangeT sh x y | strides x == strides y = readRangeT sh x
+                     | otherwise = NoRange
 
 -- INLINE: Range, A3: it returns the Range its callers take apart.
 --
