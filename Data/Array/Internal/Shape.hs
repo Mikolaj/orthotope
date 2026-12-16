@@ -202,6 +202,12 @@ class (Typeable s) => Shape (s :: [Nat]) where
   natsP  :: Proxy s -> [Integer]
   -- | Whether the shape passes the check of 'shapeP', failing nothing.
   validP :: Proxy s -> Bool
+  -- | Whether some extent is 0, failing nothing.  A method, unrolled by the
+  -- instances, so that GHC decides it where the shape is known, as it cannot
+  -- decide 'elem' over the list of 'shapeP', a loop.
+  emptyP :: Proxy s -> Bool
+  {-# INLINE emptyP #-}
+  emptyP p = 0 `elem` natsP p
 
 instance Shape '[] where
   {-# INLINE shapeP #-}
@@ -212,6 +218,8 @@ instance Shape '[] where
   natsP  _ = []
   {-# INLINE validP #-}
   validP _ = True
+  {-# INLINE emptyP #-}
+  emptyP _ = False
 
 -- INLINE: shapeP and natsP, since on GHC HEAD 10.1.20260918 (2026-10-11)
 -- INLINABLE grew the specialisation benchmark's Shaped client 4% in Core,
@@ -255,6 +263,8 @@ instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
                && not (mulOverflows (fromInteger n) m)
           n = natVal (Proxy :: Proxy n)
           m = sizeP (Proxy :: Proxy s)
+  {-# INLINE emptyP #-}
+  emptyP _ = natVal (Proxy :: Proxy n) == 0 || emptyP (Proxy :: Proxy s)
 
 -- NOINLINE: the failure of sizeP, out of line; see sizeP's INLINE.
 {-# NOINLINE sizeError #-}

@@ -201,19 +201,39 @@ instance (a ~ b, n ~ m, RS.Unbox a) => Convert (RS.Array n a) (R.Array m b) wher
   {-# INLINABLE convertE #-}
   convertE x = Right $! convert x
 
+-- A Shaped view converted by the function given, or, where the Bool given,
+-- decided from the array's type, says that it has an extent of 0, made empty
+-- first: the function walks a view of rank 4 or more before it finds it
+-- empty.  On GHC HEAD 10.1.20261120 (2026-12-16) the specialisation
+-- benchmark's Shaped convert of an empty rank-5 view runs 258 to 260
+-- instructions a call with the test first and 585 to 1104 without it.  The
+-- view is forced in both, as the function forces it.  The test is passed in,
+-- not made by a helper taking the Shaped array: with such a helper, convert's
+-- worker took the instance's n ~ m unboxed, and a boxed array converted
+-- by convertE, which calls convert under Right, ran 5 instructions a call
+-- more where not empty.
+{-# INLINE emptyOrT #-}
+emptyOrT :: (I.Vector w, I.VecElem w b)
+         => Bool -> ([Int] -> I.T v a -> I.T w b) -> [Int] -> I.T v a
+         -> I.T w b
+emptyOrT e f sh t | e = t `seq` I.emptyT sh
+                  | otherwise = f sh t
+
 -----
 
 instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
          => Convert (S.Array n a) (SU.Array m b) where
   {-# INLINABLE convert #-}
-  convert (S.A g@(SG.A t)) = SU.A (SG.A (boxingT (SG.shapeL g) t))
+  convert (S.A g@(SG.A t)) =
+    SU.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
   {-# INLINABLE convertE #-}
   convertE x = Right $! convert x
 
 instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
          => Convert (SU.Array n a) (S.Array m b) where
   {-# INLINABLE convert #-}
-  convert (SU.A g@(SG.A t)) = S.A (SG.A (boxingT (SG.shapeL g) t))
+  convert (SU.A g@(SG.A t)) =
+    S.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
   {-# INLINABLE convertE #-}
   convertE x = Right $! convert x
 
@@ -222,12 +242,15 @@ instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
 instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
          => Convert (S.Array n a) (SS.Array m b) where
   {-# INLINABLE convert #-}
-  convert (S.A g@(SG.A t)) = SS.A (SG.A (boxingT (SG.shapeL g) t))
+  convert (S.A g@(SG.A t)) =
+    SS.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
 
 instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
          => Convert (SS.Array n a) (S.Array m b) where
   {-# INLINABLE convert #-}
-  convert (SS.A g@(SG.A t)) = S.A (SG.A (fromStorableT (SG.shapeL g) t))
+  convert (SS.A g@(SG.A t)) =
+    S.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) fromStorableT
+                        (SG.shapeL g) t))
   {-# INLINABLE convertE #-}
   convertE x = Right $! convert x
 

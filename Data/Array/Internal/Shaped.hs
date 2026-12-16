@@ -60,6 +60,7 @@ import Control.Applicative (liftA2)
 import Control.DeepSeq hiding (force)
 import Data.Coerce (coerce)
 import Data.Data (Data)
+import Data.Proxy (Proxy(..))
 import qualified Data.Vector as V
 import GHC.Generics (Generic)
 import GHC.Stack (HasCallStack)
@@ -67,7 +68,7 @@ import GHC.TypeLits (KnownNat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal (ShapeL, Vector, rnfViewT)
+import Data.Array.Internal (ShapeL, T(..), Vector, rnfViewT)
 -- Vector instance
 import Data.Array.Internal.Dynamic ()
 import Data.Array.Internal.Shape
@@ -77,9 +78,17 @@ type role Array nominal nominal
 newtype Array sh a = A { unA :: G.Array sh V.Vector a }
   deriving (Pretty, Generic, Data)
 
-instance (NFData a, Shape sh) => NFData (Array sh a) where
+-- An empty array is decided by its type, first, and only its strides are
+-- forced, as 'rnfViewT' forces them, where 'rnfViewT' alone walks a view of
+-- rank 4 or more before it finds it empty: on GHC HEAD 10.1.20261120
+-- (2026-12-16) the specialisation benchmark's Shaped force of an empty boxed
+-- rank-5 view, forced, runs 302 instructions a call with the test first and
+-- 678 without it.
+instance forall sh a . (NFData a, Shape sh) => NFData (Array sh a) where
   {-# INLINABLE rnf #-}
-  rnf (A a@(G.A t)) = rnfViewT (G.shapeL a) t
+  rnf (A a@(G.A t@(T ss _ _)))
+    | emptyP (Proxy :: Proxy sh) = foldr seq () ss
+    | otherwise = rnfViewT (G.shapeL a) t
 
 -- Point-free, as are the point-free wrappers and instance methods below, for
 -- the reason at the Show instance of Data.Array.Internal.Dynamic.
