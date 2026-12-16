@@ -347,6 +347,15 @@ pad v a@(A at) | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h]) aps ash) =
                    error $ "pad: padding past maxBound " ++ show (aps, ash)
                | not (validShape sh) = error $ "pad: bad shape " ++ show sh
                -- Built past the checks, not bound above them: see natT.
+               -- Decided by the types where they are known, so that a call
+               -- that pads nothing drops the copy's branch; under the test
+               -- below alone it returns the array's fields in a new T.
+               | unpadded (Proxy :: Proxy ps) (Proxy :: Proxy sh) = A at
+               -- Redundant after the guard above, which GHC does not see: it
+               -- keeps the copy's vector boxed in the result.  Without it GHC
+               -- returns the vector's fields and builds its PlainPtr twice:
+               -- on GHC HEAD 10.1.20261120 (2026-12-16), 16 bytes a call more
+               -- in forced Shaped pad and pad.rank3 at Storable.
                | all (== (0, 0)) aps = A at  -- no padding: the array itself
                | otherwise = A (padCopyT v aps ash at)
   where ash = shapeL a
