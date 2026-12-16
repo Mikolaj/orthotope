@@ -1279,15 +1279,88 @@ genericAny q v = go 0
               | otherwise = case VG.unsafeIndexM v i of
                   Box x -> q x || go (i + 1)
 
+-- The nest walk of the strided fills 'genericUnsafeFillStridedInto',
+-- 'genericUnsafeCopyRunsInto' and 'genericUnsafeFillStepRuns': an odometer
+-- recursion over the outer dimensions with the input offset stepped additively,
+-- the innermost outer level fused into a loop over the innermost runs.  The
+-- recursion walks the outer levels as a 'Nest' built over them innermost first,
+-- each level holding its 'Axis'.  The arguments are what the fills differ in:
+-- the cursor, a position in the buffer or a slice of it; @advance@, which steps
+-- the cursor by a block; @copies@, which copies the block at a cursor onto a
+-- zero-stride level's remaining positions; and the run body @writeRun@, which
+-- writes an innermost run at a cursor from a source offset.  INLINE, so that
+-- each fill compiles a walk of its own with the cursor and the run body known.
+{-# INLINE walkNest #-}
+walkNest :: forall c s. (Int -> c -> c) -> (Int -> Int -> c -> ST s ())
+         -> (c -> Int -> ST s ()) -> Int -> InnerFirst -> c -> Int -> ST s ()
+walkNest advance copies writeRun !nInner outerAxes !start !ao =
+    case innerFirst outerAxes of
+      [] -> writeRun start ao
+      axis0@(Axis _ n0) : outer ->
+        let run :: Nest -> c -> Int -> ST s ()
+            -- The innermost runs' loop has no register to spare, and two
+            -- things nothing enforces keep it from spilling one every two
+            -- elements: it advances by 'nInner' itself, where a field
+            -- equal to it is one value more, and it sits in 'run', a
+            -- function the fill calls, where inlined into the fill's
+            -- body the result's buffer and length stay live across it
+            -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27737).
+            -- Each broke in a variant, 6.5 to 22% more instructions on
+            -- views that take 'RFill'.
+            run (Fused axis) !pos !baseOff =
+              level writeRun axis nInner pos baseOff
+            run (Level axis blk inner) !pos !baseOff =
+              level (run inner) axis blk pos baseOff
+        in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
+                start ao
+  where
+    -- @n@ blocks of @blk@ elements, each written by @body@ at a
+    -- base offset @st@ on from the last, or at stride 0 the first
+    -- copied: the fused level's innermost runs and every level
+    -- above them.
+    {-# INLINE level #-}
+    level :: (c -> Int -> ST s ()) -> Axis -> Int -> c -> Int -> ST s ()
+    level body (Axis st n) !blk !pos !baseOff
+      | st == 0 = body pos baseOff >> copies n blk pos
+      | otherwise =
+          let go :: Int -> c -> Int -> ST s ()
+              go !k !p !boff
+                | k <= 0    = return ()
+                | otherwise = body p boff
+                              >> go (k - 1) (advance blk p) (boff + st)
+          in  go n pos baseOff
+          -- Where a client specialises the fill rather than
+          -- inlining it, the specialised copy meets full laziness
+          -- before any simplification, and a loop that mentions
+          -- nothing 'run' binds is floated out of 'run' and becomes a
+          -- heap closure, 56 to 80 bytes a call
+          -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
+          -- This one mentions st, of the Axis that 'run' takes out of
+          -- its Nest, which is why Fused holds the innermost
+          -- level's, so it stays in 'run' and becomes a join point.
+          -- Bounding it by an end computed from the position does the
+          -- same with a loop one instruction shorter, which on Zen 3
+          -- ran slower where the innermost runs are two elements
+          -- long.
+    -- The nest built over the outer axes, innermost first: the fused
+    -- level's innermost runs at its core and each level above a loop of @n@
+    -- blocks of @blk@ elements around the nest below it, as data so that
+    -- each level is a known call of 'run', where closures lose.  A loop
+    -- of its own with the block size banged, where at -O1, which leaves
+    -- SpecConstr off, a 'foldl'' over a pair carried it boxed, an 'I#' a
+    -- level: 16 bytes a level and up to 58 instructions a call less.
+    buildNest :: Nest -> Int -> InnerFirst -> Nest
+    buildNest inner !blk axes = case innerFirst axes of
+      [] -> inner
+      axis@(Axis _ n) : rest ->
+        buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
+
 -- The measured-fastest fill for 'vUnsafeFillStrided', written into a buffer
--- from a position, so that 'vConcatPadN' and 'vUnsafeConcatViewsN' can fill a
--- view in place: an odometer recursion over the outer dimensions with the input
--- offset stepped additively, the innermost outer level fused into a dedicated
--- loop over the innermost runs, and the innermost-run fill unrolled by two
--- with its bound on the output cursor, so it is sound for zero and negative
--- strides, or, from a run length the instance picks, each run at stride 1
--- copied whole. The recursion walks the outer levels as a 'Nest' built over
--- them innermost first, each level holding its 'Axis'.
+-- from a position, so that 'vConcatPadN' and 'vUnsafeConcatViewsN' can fill
+-- a view in place: 'walkNest' with the position as its cursor, and the
+-- innermost-run fill unrolled by two with its bound on the output cursor, so it
+-- is sound for zero and negative strides, or, from a run length the instance
+-- picks, each run at stride 1 copied whole.
 --
 -- Two zero-stride conditions sit inside it, neither decided per element:
 -- an innermost run at stride 0, decided once a fill, reads its one element
@@ -1448,71 +1521,14 @@ genericUnsafeFillStridedInto !copyRun (Axes stInner nInner outerAxes) !ao !v
                   VGM.unsafeCopy (VGM.unsafeSlice (src + have) len out)
                                  (VGM.unsafeSlice src len out)
                   grow (have + len)
-        -- @n@ blocks of @blk@ elements, each written by @body@ at a
-        -- base offset @st@ on from the last, or at stride 0 the first
-        -- copied: the fused level's innermost runs and every level
-        -- above them.
-        {-# INLINE level #-}
-        level :: (Int -> Int -> ST s ())
-              -> Axis -> Int -> Int -> Int -> ST s ()
-        level body (Axis st n) !blk !outPos !baseOff
-          | st == 0 = body outPos baseOff >> copies n blk outPos
-          | otherwise =
-              let go :: Int -> Int -> Int -> ST s ()
-                  go !k !op !boff
-                    | k <= 0    = return ()
-                    | otherwise = body op boff
-                                  >> go (k - 1) (op + blk) (boff + st)
-              in  go n outPos baseOff
-              -- Where a client specialises the fill rather than
-              -- inlining it, the specialised copy meets full laziness
-              -- before any simplification, and a loop that mentions
-              -- nothing 'run' binds is floated out of 'run' and becomes a
-              -- heap closure, 56 to 80 bytes a call
-              -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
-              -- This one mentions st, of the Axis that 'run' takes out of
-              -- its Nest, which is why Fused holds the innermost
-              -- level's, so it stays in 'run' and becomes a join point.
-              -- Bounding it by an end computed from outPos does the
-              -- same with a loop one instruction shorter, which on Zen 3
-              -- ran slower where the innermost runs are two elements
-              -- long.
-        -- The nest built over the outer axes, innermost first: the fused
-        -- level's innermost runs at its core and each level above a loop of @n@
-        -- blocks of @blk@ elements around the nest below it, as data so that
-        -- each level is a known call of 'run', where closures lose.  A loop
-        -- of its own with the block size banged, where at -O1, which leaves
-        -- SpecConstr off, a 'foldl'' over a pair carried it boxed, an 'I#' a
-        -- level: 16 bytes a level and up to 58 instructions a call less.
-        buildNest :: Nest -> Int -> InnerFirst -> Nest
-        buildNest inner !blk axes = case innerFirst axes of
-          [] -> inner
-          axis@(Axis _ n) : rest ->
-            buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
         -- The run body a static argument, so that each use below
         -- inlines it with the body known, and the choice between the
         -- bodies is made once per fill, never per innermost run.
         {-# INLINE walk #-}
         walk :: (Int -> Int -> ST s ()) -> ST s ()
-        walk writeRun = case innerFirst outerAxes of
-          [] -> writeRun start ao
-          axis0@(Axis _ n0) : outer ->
-            let run :: Nest -> Int -> Int -> ST s ()
-                -- The innermost runs' loop has no register to spare, and two
-                -- things nothing enforces keep it from spilling one every two
-                -- elements: it advances by 'nInner' itself, where a field
-                -- equal to it is one value more, and it sits in 'run', a
-                -- function the fill calls, where inlined into the fill's
-                -- body the result's buffer and length stay live across it
-                -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27737).
-                -- Each broke in a variant, 6.5 to 22% more instructions on
-                -- views that take 'RFill'.
-                run (Fused axis) !outPos !baseOff =
-                  level writeRun axis nInner outPos baseOff
-                run (Level axis blk inner) !outPos !baseOff =
-                  level (run inner) axis blk outPos baseOff
-            in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
-                    start ao
+        walk writeRun =
+          walkNest (\blk outPos -> outPos + blk) copies writeRun
+                   nInner outerAxes start ao
     -- Contiguous runs, at stride 1, get a walk of their own: copied whole
     -- from the instance's @copyRun@ on, and below it stepped with the stride
     -- known to be 1 there and not a value 'run' holds, which, where a client
@@ -1545,12 +1561,12 @@ genericUnsafeFillStrided !copyRun axes !ao l !v =
     inline genericUnsafeFillStridedInto copyRun axes ao v out 0
     return out
 
--- The copied runs of 'genericUnsafeFillStridedInto' alone, the walk carrying
--- its destination as a slice of the buffer given rather than as a position
--- in it, so that a run writes at the slice's own offset and none adds the
--- buffer's: for an instance whose fill allocates its buffer in the caller,
--- which then knows the result's offset to be 0, while the walk, out of
--- line, does not.  Requires @stInner == 1@ and a buffer of the view's size.
+-- The copied runs of 'genericUnsafeFillStridedInto' alone, 'walkNest' with a
+-- slice of the buffer given as its cursor rather than a position in it, so that
+-- a run writes at the slice's own offset and none adds the buffer's: for an
+-- instance whose fill allocates its buffer in the caller, which then knows the
+-- result's offset to be 0, while the walk, out of line, does not.  Requires
+-- @stInner == 1@ and a buffer of the view's size.
 {-# INLINABLE genericUnsafeCopyRunsInto #-}
 genericUnsafeCopyRunsInto :: forall w a s. (VG.Vector w a)
                           => Axes -> Int -> w a -> VG.Mutable w s a -> ST s ()
@@ -1571,34 +1587,7 @@ genericUnsafeCopyRunsInto (Axes _ nInner outerAxes) !ao !v !out =
                   VGM.unsafeCopy (VGM.unsafeSlice have len dst)
                                  (VGM.unsafeTake len dst)
                   grow (have + len)
-        {-# INLINE level #-}
-        level :: (VG.Mutable w s a -> Int -> ST s ())
-              -> Axis -> Int -> VG.Mutable w s a -> Int -> ST s ()
-        level body (Axis st n) !blk !dst !baseOff
-          | st == 0 = body dst baseOff >> copies n blk dst
-          | otherwise =
-              let go :: Int -> VG.Mutable w s a -> Int -> ST s ()
-                  go !k !d !boff
-                    | k <= 0    = return ()
-                    | otherwise = body d boff
-                                  >> go (k - 1) (VGM.unsafeDrop blk d)
-                                        (boff + st)
-              in  go n dst baseOff
-        buildNest :: Nest -> Int -> InnerFirst -> Nest
-        buildNest inner !blk axes = case innerFirst axes of
-          [] -> inner
-          axis@(Axis _ n) : rest ->
-            buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
-    in case innerFirst outerAxes of
-      [] -> writeRun out ao
-      axis0@(Axis _ n0) : outer ->
-        let run :: Nest -> VG.Mutable w s a -> Int -> ST s ()
-            run (Fused axis) !dst !baseOff =
-              level writeRun axis nInner dst baseOff
-            run (Level axis blk inner) !dst !baseOff =
-              level (run inner) axis blk dst baseOff
-        in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
-                out ao
+    in  walkNest VGM.unsafeDrop copies writeRun nInner outerAxes out ao
 
 -- The fill of 'genericUnsafeFillStrided' for a view whose innermost stride is
 -- 1 and whose runs are shorter than the instance copies whole: its stepping
@@ -1639,33 +1628,8 @@ genericUnsafeFillStepRuns (Axes _ nInner outerAxes) !ao l !v =
                   VGM.unsafeCopy (VGM.unsafeSlice (src + have) len out)
                                  (VGM.unsafeSlice src len out)
                   grow (have + len)
-        {-# INLINE level #-}
-        level :: (Int -> Int -> ST s ())
-              -> Axis -> Int -> Int -> Int -> ST s ()
-        level body (Axis st n) !blk !outPos !baseOff
-          | st == 0 = body outPos baseOff >> copies n blk outPos
-          | otherwise =
-              let go :: Int -> Int -> Int -> ST s ()
-                  go !k !op !boff
-                    | k <= 0    = return ()
-                    | otherwise = body op boff
-                                  >> go (k - 1) (op + blk) (boff + st)
-              in  go n outPos baseOff
-        buildNest :: Nest -> Int -> InnerFirst -> Nest
-        buildNest inner !blk axes = case innerFirst axes of
-          [] -> inner
-          axis@(Axis _ n) : rest ->
-            buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
-    case innerFirst outerAxes of
-      [] -> writeRun 0 ao
-      axis0@(Axis _ n0) : outer ->
-        let run :: Nest -> Int -> Int -> ST s ()
-            run (Fused axis) !outPos !baseOff =
-              level writeRun axis nInner outPos baseOff
-            run (Level axis blk inner) !outPos !baseOff =
-              level (run inner) axis blk outPos baseOff
-        in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
-                0 ao
+    walkNest (\blk outPos -> outPos + blk) copies writeRun
+             nInner outerAxes 0 ao
     return out
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a foldr, which
