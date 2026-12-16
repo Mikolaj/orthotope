@@ -2616,7 +2616,13 @@ convertT sh _ gs t = broadcastT bs $ fromVectorT rsh $ gs rsh r
 -- element through 'vUnsafeWithElem', as the instance reads it, before the map
 -- takes it, rather than hand the map a thunk of the read, which cost it at
 -- Storable and Unboxed four to six times its instructions.  Like the branch for
--- two such vectors, they skip an empty view, whose element lies outside it.
+-- two such vectors, they skip an empty view, whose element lies outside it,
+-- and each returns the empty array itself rather than fall through to the
+-- next branch, whose tests fail too: on a Shaped array each is a top-level
+-- constant entered at every call.  On GHC HEAD 10.1.20261120 (2026-12-16)
+-- returning it ran an empty Shaped zipWithA of one broadcast element 5 to 23%
+-- fewer instructions, but zipWithA and rerank2 of some small arrays up to 15
+-- (0.5%) more.
 -- TODO: two views of the same strides that each read every element of one
 -- part could zip those parts and keep the strides, as 'convertT' maps a view.
 -- Measured on 60000 Doubles, that pays only where they broadcast, from 550
@@ -2635,17 +2641,20 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
       -- reads it, so that the result holds no read of a vector.
       vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
         T ss 0 $ vSingleton $ f x y
+           | otherwise -> emptyT sh
     (1, _) | 0 `notElem` sh ->
       -- First vector has length 1, so use a map instead.
       vUnsafeWithElem v 0 $ \ x -> mapT sh (x `f`) t'
+           | otherwise -> emptyT sh
     (_, 1) | 0 `notElem` sh ->
       -- Second vector has length 1, so use a map instead.
       vUnsafeWithElem v' 0 $ \ y -> mapT sh (`f` y) t
+           | otherwise -> emptyT sh
     (_, _)
-      | l > 0, Just cv <- sliceOfT sh l t, Just cv' <- sliceOfT sh l t' ->
+      | l <= 0 -> emptyT sh
+      | Just cv <- sliceOfT sh l t, Just cv' <- sliceOfT sh l t' ->
           fromVectorT sh $ vZipWith f cv cv'
-      | l > 0 -> fromVectorT sh $ vZipWithStrided f sh t t'
-      | otherwise -> emptyT sh
+      | otherwise -> fromVectorT sh $ vZipWithStrided f sh t t'
   where l = product sh
 
 -- Zip three arrays with a function.
