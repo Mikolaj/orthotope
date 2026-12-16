@@ -474,7 +474,8 @@ unravelWith :: forall v v' a b . (HasCallStack, Vector v', VecElem v' b) =>
                (Array v a -> b) -> Array v a -> Array v' b
 unravelWith _ (A [] _) = error "unravel: rank 0 array"
 unravelWith w (A (k : ish) t) =
-  A [k] $ fromVectorT [k] $ vGenerate' k (\ i -> w (A ish (indexT t i)))
+  -- The strides of a rank-1 array, written out: see iterateNT.
+  A [k] $ T [1] 0 $ vGenerate' k (\ i -> w (A ish (indexT t i)))
 
 -- | Make a window of the outermost dimensions.
 -- The rank increases with the length of the window list.

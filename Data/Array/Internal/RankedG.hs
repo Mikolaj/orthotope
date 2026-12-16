@@ -472,7 +472,8 @@ unravel = unravelWith id
 unravelWith :: forall n v v' a b . (Vector v', VecElem v' b) =>
                (Array n v a -> b) -> Array (1+n) v a -> Array 1 v' b
 unravelWith w (A (k : ish) t) =
-  A [k] $ fromVectorT [k] $ vGenerate' k (\ i -> w (A ish (indexT t i)))
+  -- The strides of a rank-1 array, written out: see iterateNT.
+  A [k] $ T [1] 0 $ vGenerate' k (\ i -> w (A ish (indexT t i)))
 unravelWith _ (A [] _) = error "unravelWith: violated contract: rank 0"
 
 -- | Make a window of the outermost dimensions.

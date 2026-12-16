@@ -498,7 +498,8 @@ unravel = unravelWith id
 unravelWith :: forall sh s v v' a b . (Vector v', VecElem v' b, KnownNat s) =>
                (Array sh v a -> b) -> Array (s:sh) v a -> Array '[s] v' b
 unravelWith w (A t) =
-  A $ fromVectorT [k] $ vGenerate' k (\ i -> w (A (indexT t i)))
+  -- The strides of a rank-1 array, written out: see iterateNT.
+  A $ T [1] 0 $ vGenerate' k (\ i -> w (A (indexT t i)))
   where k = natT @s
 
 -- | Make a window of the outermost dimensions.

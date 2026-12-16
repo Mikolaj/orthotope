@@ -3192,12 +3192,13 @@ generateT sh f = T ss 0 $ vGenerate s g
                          (q, r) -> q `cons` go ns r
                    in  go ss i)
 
--- The strides of a rank-1 array are [1] whatever its extent: written out here
--- and in iotaT, as fromListT and fromVectorT take them from the recursive
--- getStridesT, called at each call or, at a constant extent, entered as a
--- constant.  Through those, on GHC HEAD 10.1.20261120 (2026-12-16), the
--- specialisation benchmark's iota and iterateN of an empty array ran up to 110
--- and 162 instructions a call more.
+-- The strides of a rank-1 array are [1] whatever its extent: written out
+-- here, in iotaT and in the unravelWith of DynamicG, RankedG and ShapedG, as
+-- fromListT and fromVectorT take them from the recursive getStridesT, called at
+-- each call or, at a constant extent, entered as a constant.  Through those, on
+-- GHC HEAD 10.1.20261120 (2026-12-16), the specialisation benchmark's iota and
+-- iterateN of an empty array ran up to 110 and 162 instructions a call more,
+-- and unravel and unravel.one up to 123 more.
 {-# INLINE iterateNT #-}
 iterateNT :: (Vector v, VecElem v a) => Int -> (a -> a) -> a -> T v a
 iterateNT n f x = T [1] 0 $ vFromListN n $ take n $ iterate f x
