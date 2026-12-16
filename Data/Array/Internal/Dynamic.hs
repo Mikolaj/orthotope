@@ -222,6 +222,13 @@ instance Vector V.Vector where
   -- view's elements ('elemsT').
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem = genericUnsafeWithElem
+  -- The element compared with itself first, which evaluates it as == does,
+  -- so that the comparisons after it take it evaluated rather than unbox it
+  -- each.  Without, allSameA of [400, 500] equal Doubles ran 20 instructions
+  -- an element where 15, and on a view of runs 24 where 14, at -O1 on GHC
+  -- HEAD 10.1.20261120 (2026-12-15).
+  {-# INLINE vUnsafeWithElemEq #-}
+  vUnsafeWithElemEq v i k = genericUnsafeWithElem v i $ \ x -> x == x && k x
   -- A loop of its own over the vector's array, rnfArrayFrom, which
   -- takes its registers from its arguments.  Vector's loop, compiled
   -- inside the array's rnf under the default, took them from the

@@ -184,6 +184,16 @@ class Vector v where
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = k (vUnsafeIndex v i)
 
+  -- | 'vUnsafeWithElem' for a continuation that answers False whenever
+  -- the element is unequal to itself, as one comparing it by '==' with every
+  -- element of a view that holds it does ('allSameT').  The instance may
+  -- compare the element with itself before the continuation, which then gives
+  -- the same answer: the default does not, and the boxed vector instance does,
+  -- so that the continuation's comparisons take the element evaluated.
+  vUnsafeWithElemEq :: (VecElem v a, Eq a) => v a -> Int -> (a -> Bool) -> Bool
+  {-# INLINE vUnsafeWithElemEq #-}
+  vUnsafeWithElemEq = vUnsafeWithElem
+
   -- | The n elements from lo reduced to normal form, a slice in bounds, which
   -- the instance need not check, for a view that one slice of the vector
   -- serves: the default is the 'rnf' of 'vUnsafeSlice', and the boxed vector
@@ -2693,11 +2703,9 @@ allSameT sh t@(T _ ao v)
     -- at the first element that differs.  The element is read as
     -- the instance reads it: evaluated at a primitive representation, so
     -- that it is unboxed once rather than at every comparison, and as stored
-    -- at a boxed one, for == alone to evaluate.  That costs boxed Doubles a
-    -- quarter of the instructions: with the element forced before the fold,
-    -- allSameA of a transposed [400, 500] view of equal Doubles ran 0.76
-    -- times them on GHC HEAD.
-    vUnsafeWithElem v ao $ \ x ->
+    -- at a boxed one, for == alone to evaluate, which the boxed instance has
+    -- it do once, before the fold.
+    vUnsafeWithElemEq v ao $ \ x ->
       routeFoldT v (cellsRouteT sh l t) (\ s r -> vAll (x ==) s && r)
                  (\ y r -> x == y && r) True
   where !l = product sh
