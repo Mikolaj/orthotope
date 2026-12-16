@@ -2264,6 +2264,17 @@ toVectorT sh a@(T _ _ v)
   | otherwise = routeVectorT v (routeT sh l a)
   where !l = product sh
 
+-- 'toVectorT' given the array's size, which 'normalizeT' takes from the walk
+-- that gives it the strides.  Not the body of toVectorT: with toVectorT
+-- defined by it, on GHC HEAD 10.1.20261120 (2026-12-16) the specialisation
+-- benchmark's Shaped iota of strided boxed arrays, empty and [3, 3], ran 1 to
+-- 2.2 instructions a call more.
+{-# INLINE sizedVectorT #-}
+sizedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
+sizedVectorT sh !l a@(T _ _ v)
+  | l == 0 = vEmpty
+  | otherwise = routeVectorT v (routeT sh l a)
+
 -- Put the array into a vector of just its elements, in the linearization
 -- order.  A non-empty array whose elements lie one after another in that
 -- order in its vector, whatever the strides of its dimensions of extent 1,
@@ -2272,9 +2283,17 @@ toVectorT sh a@(T _ _ v)
 -- copies them out of a longer vector.  That is the vector 'toVectorT' returns,
 -- whose route tells the two cases apart: a test of the strides of its own
 -- before it cost a [2,2] array 1.6 to 2.2 times the instructions.
+--
+-- The size and the strides come from one walk of the shape, 'sizeStridesT''s:
+-- by 'product' and 'fromVectorT', a walk each, on GHC HEAD 10.1.20261120
+-- (2026-12-16) the specialisation benchmark's normalize of empty and [3, 3]
+-- arrays ran 57 to 74 instructions a call more in Dynamic and Ranked and 16 to
+-- 22 more in Shaped.
 {-# INLINE normalizeT #-}
 normalizeT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
-normalizeT sh t = fromVectorT sh $ toVectorT sh t
+normalizeT sh t = let !(l, s) = sizeStridesT sh
+                      !v = sizedVectorT sh l t
+                  in  T s 0 v
 
 -- The view with k dimensions of stride 0 inserted before its dimension d,
 -- sharing the vector: of extent 1 they add no element, and of a greater one

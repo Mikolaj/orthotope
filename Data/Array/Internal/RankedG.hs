@@ -663,14 +663,21 @@ ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) id as
 --
 -- As DynamicG's ravelOuterOf.
 {-# INLINE ravelOuterOf #-}
-ravelOuterOf :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+ravelOuterOf :: forall m n v a b .
+                (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
                 String -> ShapeL -> ShapeL -> (b -> Array n v a) -> [b]
                 -> Array m v a
 ravelOuterOf name osh sh w as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  -- fromVector for the reason at DynamicG's ravelOuterOf.
-  | otherwise = fromVector sh' $ vUnsafeConcatViewsN (product sh') $ map vec as
+  -- fromVector's rank test, which an array built by A with a shape of another
+  -- rank fails.
+  | length sh' /= natT @m =
+      error $ name ++ ": rank mismatch " ++ show (sh', natT @m)
+  -- The rest as at DynamicG's ravelOuterOf.
+  | otherwise = let v = vUnsafeConcatViewsN l $ map vec as
+                in  vLength v `seq` A sh' (T st 0 v)
   where sh' = osh ++ sh
+        (l, st) = sizeStridesT sh'
         vec x = case w x of
           A s t | s == sh -> (sh, t)
                 | otherwise ->

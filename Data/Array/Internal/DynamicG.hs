@@ -687,11 +687,17 @@ ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
                 -> Array v a
 ravelOuterOf name osh sh w as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  -- fromVector, whose size check, which cannot fail, forces the vector's
-  -- length and with it, at the list instance, the error of an array of another
-  -- shape, which the vector instances raise as the vector is built.
-  | otherwise = fromVector sh' $ vUnsafeConcatViewsN (product sh') $ map vec as
+  -- The vector's length forced raises, at the list instance, the error of an
+  -- array of another shape, which the vector instances raise as the vector
+  -- is built.  Not by fromVector: its shape test repeats the guard's, its
+  -- size test cannot fail, the views' sizes summing to the size given, and
+  -- with it and product, a walk of the shape each, on GHC HEAD 10.1.20261120
+  -- (2026-12-16) the specialisation benchmark's Dynamic and Ranked ravel,
+  -- rerank and rerank2 of [3, 3] arrays ran 49 to 209 instructions a call more.
+  | otherwise = let v = vUnsafeConcatViewsN l $ map vec as
+                in  vLength v `seq` A sh' (T st 0 v)
   where sh' = osh ++ sh
+        (l, st) = sizeStridesT sh'
         vec x = case w x of
           A s t | s == sh -> (sh, t)
                 | otherwise ->
