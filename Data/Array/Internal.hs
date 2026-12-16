@@ -597,10 +597,18 @@ getStridesT (s : ss) = case getStridesT ss of
 -- instructions a call fewer at [3, 3] and of empty arrays, Dynamic and Ranked
 -- append, concatOuter and update 17 to 44 fewer, and forced Storable and
 -- Unboxed append at [3, 3] 3 to 14 more.
+--
+-- INLINE, by a foldr: where a client knows the shape, GHC computes the size and
+-- strides as it compiles, at the shape [] by the rule foldr/nil.  A recursive
+-- definition is called at run time: with one, on GHC HEAD 10.1.20261120
+-- (2026-12-16), the specialisation benchmark's generate of a rank-0 array ran
+-- up to 162 instructions a call more.  getStridesT stays recursive: as such a
+-- foldr, Shaped rerank2 at [3, 3] reloaded values from the stack in its loop,
+-- 12 instructions a call more, and rerank2.one ran 4 more.
+{-# INLINE sizeStridesT #-}
 sizeStridesT :: ShapeL -> (Int, [Int])
-sizeStridesT [] = (1, [])
-sizeStridesT (s : ss) = case sizeStridesT ss of
-  (m, st) -> let !x = s * m in (x, m : st)
+sizeStridesT = foldr step (1, [])
+  where step s (m, st) = let !x = s * m in (x, m : st)
 
 -- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
 -- with a consumer's foldr where it is inlined.
@@ -3164,14 +3172,20 @@ generateT sh f = T ss 0 $ vGenerate s g
                          (q, r) -> q `cons` go ns r
                    in  go ss i)
 
+-- The strides of a rank-1 array are [1] whatever its extent: written out here
+-- and in iotaT, as fromListT and fromVectorT take them from the recursive
+-- getStridesT, called at each call or, at a constant extent, entered as a
+-- constant.  Through those, on GHC HEAD 10.1.20261120 (2026-12-16), the
+-- specialisation benchmark's iota and iterateN of an empty array ran up to 110
+-- and 162 instructions a call more.
 {-# INLINE iterateNT #-}
 iterateNT :: (Vector v, VecElem v a) => Int -> (a -> a) -> a -> T v a
-iterateNT n f x = fromListT [n] $ take n $ iterate f x
+iterateNT n f x = T [1] 0 $ vFromListN n $ take n $ iterate f x
 
 {-# INLINE iotaT #-}
 iotaT :: (Vector v, VecElem v a, Num a) => Int -> T v a
 -- evaluated, as a boxed vGenerate would not
-iotaT n = fromVectorT [n] $ vGenerate' n fromIntegral
+iotaT n = T [1] 0 $ vGenerate' n fromIntegral
 
 -------
 
