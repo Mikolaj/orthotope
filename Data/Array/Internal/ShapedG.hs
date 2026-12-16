@@ -121,8 +121,13 @@ instance (Vector v, Pretty a, VecElem v a, Shape sh) => Pretty (Array sh v a) wh
 -- Data.Vector every element, those outside the view included, where the boxed
 -- modules' rnf evaluates the elements of the view alone.
 instance (NFData (v a)) => NFData (Array sh v a) where
+  -- INLINE, the argument left of the equals sign, and T's fields forced here
+  -- rather than by T's generic rnf: forwarding to that, on GHC HEAD
+  -- 10.1.20261120 (2026-12-16), Shaped convert.g, forced, ran 27 to 31
+  -- instructions a call more and boxed convertE.g 11 more, and as a lambda,
+  -- which gained convert.g alone, Storable and Unboxed convertE.g ran 7 more.
   {-# INLINE rnf #-}
-  rnf (A t) = rnf t
+  rnf (A (T ss o v)) = rnf ss `seq` rnf o `seq` rnf v
 
 -- | The number of elements in the array.
 {-# INLINE size #-}
