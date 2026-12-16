@@ -649,7 +649,7 @@ readRangeT :: ShapeL -> T v a -> Range
 readRangeT [n] (T [s] ao _) = range3T n s 1 1 1 1 ao
 readRangeT [n1, n2] (T [s1, s2] ao _) = range3T n1 s1 n2 s2 1 1 ao
 readRangeT [n1, n2, n3] (T [s1, s2, s3] ao _) = range3T n1 s1 n2 s2 n3 s3 ao
-readRangeT sh (T ats ao _) = case absAxesAndStartT [] ao ats sh of
+readRangeT sh (T ats ao _) = case reachAxesAndStartT [] ao ats sh of
   ([], lo) -> Range lo 1
   (a : axs, lo) -> case sortAxesT a [] axs of
     Axes st n (InnerFirst outer) -> go lo 0 st n outer
@@ -2155,25 +2155,22 @@ routeVectorT v route = case route of
   RRuns axes ao l -> vUnsafeFillStrided axes ao l v
   RFill axes ao l -> vUnsafeFillStrided axes ao l v
 
--- The axes of extent other than 1, their strides made absolute, onto
--- the list given in reverse of the order given, and the offset given
--- moved to the view's lowest address, in one walk over the strides
--- and the shape.  Only 'readRangeT' passes it an empty view, and
--- returns NoRange for one.  The reversal is what makes 'sortAxesT'
--- cheap: a view whose axes come outermost first reaches it innermost
--- first, and each axis goes in at the head.  Which of two axes of
--- one absolute stride and one extent comes first, the only order
--- 'byStrideRank' leaves open, 'canonicalizeSortedT' treats alike.  A
--- function returning the pair, which GHC returns in registers: as a
--- loop inside 'unorderedRouteT', going on into the sort, it cost 10 to
--- 58 instructions a call.  The account after 'unorderedRouteT' says why
--- one walk and why each of the three.
+-- The axes of extent other than 1, their strides made absolute, onto the list
+-- given in reverse of the order given, and the offset given moved to the view's
+-- lowest address, in one walk over the strides and the shape.  The reversal is
+-- what makes 'sortAxesT' cheap: a view whose axes come outermost first reaches
+-- it innermost first, and each axis goes in at the head.  Which of two axes of
+-- one absolute stride and one extent comes first, the only order 'byStrideRank'
+-- leaves open, 'canonicalizeSortedT' treats alike.  A function returning the
+-- pair, which GHC returns in registers: as a loop inside 'unorderedRouteT',
+-- going on into the sort, it cost 10 to 58 instructions a call.  The account
+-- after 'unorderedRouteT' says why one walk and why each of the three.
 --
 -- The stride of a dimension of extent 1 is forced, though no walk steps by it,
--- so that 'readRangeT' forces every stride at rank 4 or more too, as 'rnfViewT'
--- needs.  It is forced after the match on the extent: a bang on it would
--- evaluate every stride before that match, and put the second equation's heap
--- check on the path of a dimension of extent 1 too.
+-- as in 'reachAxesAndStartT', where 'readRangeT' so forces every stride at rank
+-- 4 or more too, as 'rnfViewT' needs.  It is forced after the match on the
+-- extent: a bang on it would evaluate every stride before that match, and put
+-- the second equation's heap check on the path of a dimension of extent 1 too.
 absAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
 absAxesAndStartT axes !off (st : sts) (1 : ns) =
   st `seq` absAxesAndStartT axes off sts ns
@@ -2186,6 +2183,28 @@ absAxesAndStartT axes !off (st : sts) (n : ns)
       absAxesAndStartT (Axis (negate st) n : axes) (off + (n - 1) * st) sts ns
   | otherwise = absAxesAndStartT (Axis st n : axes) off sts ns
 absAxesAndStartT axes off _ _ = (axes, off)
+
+-- 'absAxesAndStartT' for 'readRangeT', which also leaves out an axis of stride
+-- 0 and extent other than 0: it reaches no element the others do not, so the
+-- range is the same without it.  Kept, such axes go through the sort and the
+-- merge: on GHC HEAD 10.1.20261120 (2026-12-16) a boxed scalar view windowed
+-- to rank 4 and forced ran 993 instructions a call with them and 514 without.
+-- An axis of extent 0 is kept, for the walk to return NoRange at it, and every
+-- stride is forced, as there.  A positive stride meets one comparison, as
+-- there, the test for 0 sitting under the test for a negative stride, which
+-- meets two: 4 instructions a call more on a window of a view flipped at rank
+-- 2.
+reachAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
+reachAxesAndStartT axes !off (st : sts) (n : ns)
+  | n == 1 = st `seq` reachAxesAndStartT axes off sts ns
+  | st <= 0 = if st == 0
+              then if n == 0
+                   then reachAxesAndStartT (Axis 0 0 : axes) off sts ns
+                   else reachAxesAndStartT axes off sts ns
+              else reachAxesAndStartT (Axis (negate st) n : axes)
+                                      (off + (n - 1) * st) sts ns
+  | otherwise = reachAxesAndStartT (Axis st n : axes) off sts ns
+reachAxesAndStartT axes off _ _ = (axes, off)
 
 -- INLINE: on GHC HEAD 10.1.20260918 (2026-10-16), with runRank INLINE too,
 -- sortAxesT and insertAxis compare in place and rank a stride-1 tie in place;
