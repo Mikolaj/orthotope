@@ -2288,11 +2288,21 @@ insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 -- that a view reads in that order is copied by 'vForce', and any other view
 -- is filled into a new vector, as 'toVectorT' fills it.  The result is built
 -- in one place: built in each branch, it reached the array of a boxed Ranked
--- or Dynamic force through a join point, and that force's worker returned it
--- boxed.
+-- or Dynamic force through a join point, and that force's worker returned
+-- it boxed.  The size and the strides come from one walk of the shape,
+-- 'sizeStridesT''s, and the vector is filled before the strides are forced.
+-- By 'product' and 'fromVectorT', a walk each, on GHC HEAD 10.1.20261120
+-- (2026-12-16) the specialisation benchmark's forces of empty and small arrays
+-- ran 12 to 238 instructions a call more.  Against this form, with the strides
+-- forced before the fill, they ran up to 10 fewer and up to 2 more, but GHC
+-- allocated 1.5% more compiling Data.Array.Internal.Ranked, its simplifier
+-- iterating once more; with the order left to GHC, up to 8 fewer and up to 6
+-- more.
 {-# INLINE forceT #-}
 forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
-forceT sh t = fromVectorT sh $ forcedVectorT sh (product sh) t
+forceT sh t = let !(l, s) = sizeStridesT sh
+                  !v = forcedVectorT sh l t
+              in  T s 0 v
 
 -- The vector of 'forceT', of the array's shape and size, which 'updateT'
 -- updates in place.
