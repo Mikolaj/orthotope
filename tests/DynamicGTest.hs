@@ -337,20 +337,31 @@ prop_copy v =
           .&&. traverseA (\ e -> ([e], e - 1)) x
                === (l, fromList xsh (map (subtract 1) l))
 
--- prop_pad and prop_copy at views of two rows, each lying in order in the
--- vector and apart from the other, of 5, 6, 64 or 65 elements: pad, normalize,
--- force and the concatenations fill them at and past the run length from which
--- the fill copies a run whole, 5 at boxed and 64 at Unboxed and at Storable
--- Int, which the random views, of extents up to 4, rarely reach at 64.  The
--- large rows that BenchRowsTest leaves out took that arm.  Storable copies a
--- run of Word8 whole only from 512 elements, past the 256 distinct elements
--- upTo gives; and Ranked's and Shaped's operations reach the fill through the
--- same instances, so Dynamic's backends alone run this.
+-- prop_pad and prop_copy at views of rows of 5, 6, 64 or 65 elements, each
+-- lying in order in the vector: two rows apart, three overlapping windows of
+-- each of two rows, which the canonical dimensions do not merge, in a vector
+-- short enough for upTo at Word8, one row broadcast three times and two rows
+-- broadcast three times, so that the fill walks a level under the rows' own,
+-- at stride 0 at the rows' level and above it: pad, normalize, force and the
+-- concatenations fill them at and past the run length from which the fill
+-- copies a run whole, 5 at boxed and 64 at Unboxed and at Storable Int, which
+-- the random views, of extents up to 4, rarely reach at 64.  The large rows
+-- that BenchRowsTest leaves out took that arm.  Storable copies a run of Word8
+-- whole only from 512 elements, past the 256 distinct elements upTo gives; and
+-- Ranked's and Shaped's operations reach the fill through the same instances,
+-- so Dynamic's backends alone run this.
 prop_longRuns :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
                  Property
 prop_longRuns =
-  forAll (elements [ View [2, r + 2] [Slice [(0, 2), (1, r)]]
-                   | r <- [5, 6, 64, 65] ]) $ \ v ->
+  forAll (elements [ view
+                   | r <- [5, 6, 64, 65]
+                   , view <- [ View [2, r + 2] [Slice [(0, 2), (1, r)]]
+                             , View [2, r + 2] [Window [1, r]]
+                             , View [r + 2]
+                                    [Slice [(1, r)], Broadcast [1] [3, r]]
+                             , View [2, r + 2] [ Slice [(0, 2), (1, r)]
+                                               , Broadcast [1, 2] [3, 2, r] ]
+                             ] ]) $ \ v ->
   prop_pad @v @a v .&&. prop_copy @v @a v
 
 -- toVector and normalize of a non-empty view share its vector exactly where its

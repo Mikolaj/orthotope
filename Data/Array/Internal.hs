@@ -137,9 +137,10 @@ class Vector v where
   -- arguments and the contract are those of 'fillStrided', which checks the
   -- contract and says what breaking it does here.  It makes 'toVectorT' and
   -- 'toVectorListT' fast: what they do not hand out as slices of the source
-  -- they fill through it, over the view's canonical axes ('routeT'), and the
-  -- vector instances write a mutable buffer across runs, which no other method
-  -- can ('vGenerate' is stateless).
+  -- they fill through it (or, 'toVectorT' at innermost stride 1, through
+  -- 'vUnsafeFillRuns', which defaults to it), over the view's canonical axes
+  -- ('routeT'), and the vector instances write a mutable buffer across runs,
+  -- which no other method can ('vGenerate' is stateless).
   --
   -- The default lists the view's elements as 'toListT' does ('elemsT')
   -- and builds its result from that list.  The vector-backed instances
@@ -155,6 +156,13 @@ class Vector v where
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   {-# INLINABLE vUnsafeFillStrided #-}
   vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT axes ao v (:) [])
+
+  -- | 'vUnsafeFillStrided' on a view whose innermost canonical stride is 1,
+  -- with the same contract, which an instance overrides where such a view
+  -- is filled best otherwise; the default is 'vUnsafeFillStrided'.
+  vUnsafeFillRuns :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
+  {-# INLINE vUnsafeFillRuns #-}
+  vUnsafeFillRuns = vUnsafeFillStrided
 
   -- | Concatenate vectors whose lengths sum to the count given first, which
   -- every caller already has.  The contract: the count is the sum of their
@@ -1537,6 +1545,129 @@ genericUnsafeFillStrided !copyRun axes !ao l !v =
     inline genericUnsafeFillStridedInto copyRun axes ao v out 0
     return out
 
+-- The copied runs of 'genericUnsafeFillStridedInto' alone, the walk carrying
+-- its destination as a slice of the buffer given rather than as a position
+-- in it, so that a run writes at the slice's own offset and none adds the
+-- buffer's: for an instance whose fill allocates its buffer in the caller,
+-- which then knows the result's offset to be 0, while the walk, out of
+-- line, does not.  Requires @stInner == 1@ and a buffer of the view's size.
+{-# INLINABLE genericUnsafeCopyRunsInto #-}
+genericUnsafeCopyRunsInto :: forall w a s. (VG.Vector w a)
+                          => Axes -> Int -> w a -> VG.Mutable w s a -> ST s ()
+genericUnsafeCopyRunsInto (Axes _ nInner outerAxes) !ao !v !out =
+    let writeRun :: VG.Mutable w s a -> Int -> ST s ()
+        writeRun !dst !baseOff =
+          VG.unsafeCopy (VGM.unsafeTake nInner dst)
+                        (VG.unsafeSlice baseOff nInner v)
+        copies :: Int -> Int -> VG.Mutable w s a -> ST s ()
+        copies !n !blk !dst = grow blk
+          where
+            !end = n * blk
+            grow :: Int -> ST s ()
+            grow !have
+              | have >= end = return ()
+              | otherwise = do
+                  let !len = min have (end - have)
+                  VGM.unsafeCopy (VGM.unsafeSlice have len dst)
+                                 (VGM.unsafeTake len dst)
+                  grow (have + len)
+        {-# INLINE level #-}
+        level :: (VG.Mutable w s a -> Int -> ST s ())
+              -> Axis -> Int -> VG.Mutable w s a -> Int -> ST s ()
+        level body (Axis st n) !blk !dst !baseOff
+          | st == 0 = body dst baseOff >> copies n blk dst
+          | otherwise =
+              let go :: Int -> VG.Mutable w s a -> Int -> ST s ()
+                  go !k !d !boff
+                    | k <= 0    = return ()
+                    | otherwise = body d boff
+                                  >> go (k - 1) (VGM.unsafeDrop blk d)
+                                        (boff + st)
+              in  go n dst baseOff
+        buildNest :: Nest -> Int -> InnerFirst -> Nest
+        buildNest inner !blk axes = case innerFirst axes of
+          [] -> inner
+          axis@(Axis _ n) : rest ->
+            buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
+    in case innerFirst outerAxes of
+      [] -> writeRun out ao
+      axis0@(Axis _ n0) : outer ->
+        let run :: Nest -> VG.Mutable w s a -> Int -> ST s ()
+            run (Fused axis) !dst !baseOff =
+              level writeRun axis nInner dst baseOff
+            run (Level axis blk inner) !dst !baseOff =
+              level (run inner) axis blk dst baseOff
+        in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
+                out ao
+
+-- The fill of 'genericUnsafeFillStrided' for a view whose innermost stride is
+-- 1 and whose runs are shorter than the instance copies whole: its stepping
+-- walk alone, for an instance that has tested the run length already, so
+-- that the fill does not test the stride and the length again.
+{-# INLINABLE genericUnsafeFillStepRuns #-}
+genericUnsafeFillStepRuns :: forall w a. (VG.Vector w a)
+                          => Axes -> Int -> Int -> w a -> w a
+genericUnsafeFillStepRuns (Axes _ nInner outerAxes) !ao l !v =
+  assert (l > 0) $ VG.create fill
+ where
+  fill :: forall s. ST s (VG.Mutable w s a)
+  fill = do
+    out <- VGM.unsafeNew l
+    let writeRun :: Int -> Int -> ST s ()
+        writeRun !outPos !baseOff =
+          let !oEnd = outPos + nInner
+              inner :: Int -> Int -> ST s ()
+              inner !o !src
+                | o + 1 >= oEnd =
+                    if o >= oEnd then return ()
+                    else VG.unsafeIndexM v src >>= VGM.unsafeWrite out o
+                | otherwise = do
+                    VG.unsafeIndexM v src >>= VGM.unsafeWrite out o
+                    let !srcNext = src + 1
+                    VG.unsafeIndexM v srcNext >>= VGM.unsafeWrite out (o + 1)
+                    inner (o + 2) (srcNext + 1)
+          in  inner outPos baseOff
+        copies :: Int -> Int -> Int -> ST s ()
+        copies !n !blk !src = grow blk
+          where
+            !end = src + n * blk
+            grow :: Int -> ST s ()
+            grow !have
+              | src + have >= end = return ()
+              | otherwise = do
+                  let !len = min have (end - src - have)
+                  VGM.unsafeCopy (VGM.unsafeSlice (src + have) len out)
+                                 (VGM.unsafeSlice src len out)
+                  grow (have + len)
+        {-# INLINE level #-}
+        level :: (Int -> Int -> ST s ())
+              -> Axis -> Int -> Int -> Int -> ST s ()
+        level body (Axis st n) !blk !outPos !baseOff
+          | st == 0 = body outPos baseOff >> copies n blk outPos
+          | otherwise =
+              let go :: Int -> Int -> Int -> ST s ()
+                  go !k !op !boff
+                    | k <= 0    = return ()
+                    | otherwise = body op boff
+                                  >> go (k - 1) (op + blk) (boff + st)
+              in  go n outPos baseOff
+        buildNest :: Nest -> Int -> InnerFirst -> Nest
+        buildNest inner !blk axes = case innerFirst axes of
+          [] -> inner
+          axis@(Axis _ n) : rest ->
+            buildNest (Level axis blk inner) (n * blk) (InnerFirst rest)
+    case innerFirst outerAxes of
+      [] -> writeRun 0 ao
+      axis0@(Axis _ n0) : outer ->
+        let run :: Nest -> Int -> Int -> ST s ()
+            run (Fused axis) !outPos !baseOff =
+              level writeRun axis nInner outPos baseOff
+            run (Level axis blk inner) !outPos !baseOff =
+              level (run inner) axis blk outPos baseOff
+        in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
+                0 ao
+    return out
+
 -- INLINE: F1, directly fusing: it consumes its list once, by a foldr, which
 -- fold/build fuses with a producer's build where it is inlined.
 --
@@ -2182,7 +2313,7 @@ forcedVectorT sh !l t@(T _ _ v)
 routeVectorT :: (Vector v, VecElem v a) => v a -> Route -> v a
 routeVectorT v route = case route of
   RSlice ao l -> wholeOrSliceT ao l v
-  RRuns axes ao l -> vUnsafeFillStrided axes ao l v
+  RRuns axes ao l -> vUnsafeFillRuns axes ao l v
   RFill axes ao l -> vUnsafeFillStrided axes ao l v
 
 -- The axes of extent other than 1, their strides made absolute, onto the list

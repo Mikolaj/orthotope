@@ -53,6 +53,7 @@ module Data.Array.Internal.DynamicU(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Control.Exception (assert)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Vector.Unboxed as V
@@ -62,19 +63,21 @@ import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
-                            genericAny, genericConcatPadN, genericFillInto,
-                            genericFoldlStored, genericForce,
+import Data.Array.Internal (Axes(..), ReadMode(..), ShapeL, Vector(..),
+                            genericAll, genericAny, genericConcatPadN,
+                            genericFillInto, genericFoldlStored, genericForce,
                             genericFromListExactN, genericFromListN,
                             genericGenerate', genericMap, genericMapStrided,
                             genericMaximum, genericMinimum,
                             genericUnsafeConcatN, genericUnsafeConcatViewsN,
-                            genericUnsafeFillStrided, genericUnsafeUpdateOwned,
-                            genericUnsafeWithElem, genericUpdate,
-                            genericZipLoop, genericZipWith, genericZipWith3,
-                            genericZipWith3Strided, genericZipWith4,
-                            genericZipWith4Strided, genericZipWith5,
-                            genericZipWith5Strided, genericZipWithStrided)
+                            genericUnsafeCopyRunsInto,
+                            genericUnsafeFillStepRuns, genericUnsafeFillStrided,
+                            genericUnsafeUpdateOwned, genericUnsafeWithElem,
+                            genericUpdate, genericZipLoop, genericZipWith,
+                            genericZipWith3, genericZipWith3Strided,
+                            genericZipWith4, genericZipWith4Strided,
+                            genericZipWith5, genericZipWith5Strided,
+                            genericZipWithStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -230,6 +233,22 @@ instance Vector V.Vector where
   vGenerate' = genericGenerate'
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 64
+  -- Runs copied whole get their buffer allocated and frozen here, inlined into
+  -- the caller, which then knows the result's offset to be 0 and need not add
+  -- it at every index of a loop over the result; the walk, out of line, carries
+  -- its destination as a slice, so that no run adds the buffer's offset either.
+  -- Shorter runs go to the stepping walk alone, which does not test the stride
+  -- and the run length again.  On views of runs in 200000 Unboxed Doubles,
+  -- toUnorderedVectorT, summed, ran 4.14 instructions an element where 6.14,
+  -- and on small views a fill of runs shorter than 64 ran 9 to 14 instructions
+  -- a call fewer, on GHC HEAD 10.1.20261120 (2026-12-16).
+  {-# INLINE vUnsafeFillRuns #-}
+  vUnsafeFillRuns axes@(Axes st n _) !ao !l !v
+    | n >= 64 = assert (st == 1 && l > 0) $ V.create $ do
+        out <- MV.unsafeNew l
+        genericUnsafeCopyRunsInto axes ao v out
+        return out
+    | otherwise = assert (st == 1) $ genericUnsafeFillStepRuns axes ao l v
   {-# INLINE vForce #-}
   vForce = genericForce
   {-# INLINE vUnsafeUpdateOwned #-}
