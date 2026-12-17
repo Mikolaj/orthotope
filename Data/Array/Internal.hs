@@ -1262,6 +1262,15 @@ genericFoldlStored f z v = go z 0
                    | otherwise = case VG.unsafeIndexM v i of
                        Box x -> go (f acc x) (i + 1)
 
+-- The left fold of 'genericFoldlStored', walking the vector's tail rather than
+-- an index.
+{-# INLINE genericFoldlTail #-}
+genericFoldlTail :: VG.Vector w a => (b -> a -> b) -> b -> w a -> b
+genericFoldlTail f z v0 = go z v0
+  where go !acc !v | VG.null v = acc
+                   | otherwise = case VG.unsafeIndexM v 0 of
+                       Box x -> go (f acc x) (VG.unsafeTail v)
+
 -- The maximum and the minimum by 'genericFoldl1'.  No reduction here passes an
 -- empty vector; another caller's fails as vector's maximum and minimum do.
 {-# INLINE genericMaximum #-}

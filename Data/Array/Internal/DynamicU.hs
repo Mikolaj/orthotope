@@ -64,7 +64,7 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
                             genericAny, genericConcatPadN, genericFillInto,
-                            genericFoldlStored, genericForce,
+                            genericFoldlStored, genericFoldlTail, genericForce,
                             genericFromListExactN, genericFromListN,
                             genericGenerate', genericMap, genericMapStrided,
                             genericMaximum, genericMinimum,
@@ -162,21 +162,33 @@ instance Vector V.Vector where
   -- producer.
   {-# INLINE vConcat #-}
   vConcat = V.concat
-  -- vFold, vSum and vProduct fold over the indices, each element read as
-  -- stored, as vAll and vAny read it, which stands in for the SpecConstr
-  -- that -O1 leaves off: against vector's own, on GHC HEAD 10.1.20261019
-  -- (2026-10-24) the specialisation benchmark's reduce, sumA and productA ran
-  -- 8 to 10 instructions a call fewer at [3, 3], 1.4 to 1.5%, and 1 an element
-  -- fewer at [400, 500], 14%, and with -fspec-constr as many, reduce at [3, 3]
-  -- 2 more.
+  -- vFold and vProduct fold over the indices, each element read as stored, as
+  -- vAll and vAny read it, which stands in for the SpecConstr that -O1 leaves
+  -- off: against vector's own, on GHC HEAD 10.1.20261019 (2026-10-24) the
+  -- specialisation benchmark's reduce, sumA and productA, vSum then folded so
+  -- too, ran 8 to 10 instructions a call fewer at [3, 3], 1.4 to 1.5%, and 1 an
+  -- element fewer at [400, 500], 14%, and with -fspec-constr as many, reduce at
+  -- [3, 3] 2 more.
   {-# INLINE vFold #-}
   vFold = genericFoldlStored
   {-# INLINE vSlice #-}
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
   vUnsafeSlice = V.unsafeSlice
+  -- vSum walks the vector's tail ('genericFoldlTail'), which adds no offset
+  -- to an index at each element: folded over the indices and inlined into the
+  -- walk of a view's runs, the sum of offset and index took a register that the
+  -- NCG spilled and reloaded at every element, and on GHC HEAD 10.1.20261120
+  -- (2026-12-17) Unboxed sumA of 200 runs of 1000 Word8s ran 1.60 times the
+  -- instructions and 1.79 times the cycles in a lab.  vProduct still folds
+  -- over the indices: walking the tail too, the specialisation benchmark's
+  -- productA of a large view ran fewer instructions but took as many cycles
+  -- at each element measured, Double, Word8 and Int16, on Zen 3 and the same
+  -- GHC (2026-12-18), and on GHC 9.12.4 the walk allocates more.  vFold, vAll
+  -- and vAny walking the tail ran reduce of Unboxed Doubles up to 7.8% more
+  -- instructions and allSameA of Bools 6.3%.
   {-# INLINABLE vSum #-}
-  vSum = genericFoldlStored (+) 0
+  vSum = genericFoldlTail (+) 0
   {-# INLINABLE vProduct #-}
   vProduct = genericFoldlStored (*) 1
   -- INLINE: see the header of Data.Array.Internal, where these two are measured
