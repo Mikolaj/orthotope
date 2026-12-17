@@ -791,6 +791,31 @@ test = testGroup "Dynamic" $
       toVector_8 =
         assertEqual "8" (V.fromList [4,3,2,1,8,7,6,5,12,11,10,9,16,15,14,13,20,19,18,17,24,23,22,21])
                     (toVector $ rev [2] a5)                             -- non-normal dim 2
+      -- A window over a vector has two axes of stride 1, and 'runRank' picks
+      -- one as the run of the unordered route.  On the shelf and on the climb
+      -- it is the shorter of the two, and on the plateau the longer, whichever
+      -- is the outer axis.  It picks a run on the plateau over one on the
+      -- climb.
+      runRank_1 = assertEqual "1" [Just 40, Just 41, Just 100, Just 101,
+                                   Just 21, Just 20, Just 20]
+                    [ runOf (window [40] (fromList [80] [1 .. 80 :: Int]))
+                    , runOf (window [50] (fromList [90] [1 .. 90 :: Int]))
+                    , runOf (window [100] (fromList [200] [1 .. 200 :: Int]))
+                    , runOf (window [150] (fromList [250] [1 .. 250 :: Int]))
+                    , runOf (window [10] (fromList [30] [1 .. 30 :: Int]))
+                    , runOf (window [20] (fromList [30] [1 .. 30 :: Int]))
+                    , runOf (window [20] (fromList [130] [1 .. 130 :: Int])) ]
+        where runOf (DI.A (DG.A sh t)) =
+                case I.unorderedRouteT sh (product sh) t of
+                I.RRuns (I.Axes _ n _) _ _ -> Just n
+                _ -> Nothing
+      -- The unordered route of a transposed dense array is one slice.
+      unorderedRoute_1 = assertEqual "1" True
+        (case transpose [1, 0] (fromList [2, 3] [1 .. 6 :: Int]) of
+           DI.A (DG.A sh t) -> case I.unorderedRouteT sh (product sh) t of
+             I.RSlice _ _ -> True
+             _ -> False)
+
       -- Calls of every wrapper the module under test exports, in the order of
       -- its export list, each against its value.
       wrappers_1 = do
@@ -1042,6 +1067,8 @@ test = testGroup "Dynamic" $
         , testCase "toVector_6" toVector_6
         , testCase "toVector_7" toVector_7
         , testCase "toVector_8" toVector_8
+        , testCase "runRank_1" runRank_1
+        , testCase "unorderedRoute_1" unorderedRoute_1
         , testCase "wrappers_1" wrappers_1
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq

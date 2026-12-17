@@ -787,10 +787,10 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao !l !v =
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
 data Nest = Fused !Axis | Level !Axis !Int !Nest
 
--- | The route of a canonicalized non-empty view: what its consumer does
--- with it.  'toVectorListT' and 'toVectorT' dispatch on it.  A view of no
--- elements (@product sh == 0@) has no route, and each returns its result before
--- computing one.
+-- | The route of a canonicalized non-empty view: what its consumer does with
+-- it.  Consumers of a view in this module dispatch on it, some with the axes of
+-- the view reordered.  A view of no elements (@product sh == 0@) has no route,
+-- and each consumer returns its result before computing one.
 --
 -- The three constructors are: slice the view, walk its runs as slices, or fill
 -- a vector from it.  Each has the offset at which it starts and the count of
@@ -831,8 +831,8 @@ data Route
 -- | An axis as its stride and extent.
 data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
 
--- | Axes innermost first, the order in which every consumer of a view's axes
--- reads them.
+-- | Axes innermost first, the order in which 'routeT' and 'unorderedRouteT'
+-- return them and every consumer of a canonical view reads them.
 newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
 
 -- | The axes of a non-empty view: the innermost stride and extent, then the
@@ -898,10 +898,11 @@ canonicalizeT (st : sts) (n : ns) (Axes stHead nHead irest@(InnerFirst rest))
       canonicalizeT sts ns (Axes st n (InnerFirst (Axis stHead nHead : rest)))
 canonicalizeT _ _ axes = axes
 
--- The route of a view given as its canonical axes, at a start offset and with
--- an element count.  'routeT' calls this for the view as it is, at the end of
--- its merge loop.  'routeT' returns a view with no canonical axis, which has
--- one element, as one slice without this.
+-- The route of a view given as its canonical axes, at a start offset and
+-- with an element count.  'routeT' calls this for the view as it is and
+-- 'unorderedRouteT' for the view with its axes reordered, each at the end of
+-- its merge loop.  Each returns a view with no canonical axis, which has one
+-- element, as one slice without this.
 --
 -- The route depends only on the canonical axes ('routeT'), and not on the
 -- stride of a dimension of extent 1 or on dimensions that a reshape appended.
@@ -1192,6 +1193,202 @@ routeVectorT v route = case route of
   RRuns axes ao l -> vUnsafeFillStrided axes ao l v
   RFill axes ao l -> vUnsafeFillStrided axes ao l v
 
+-- Puts the axes of extent above 1 onto the given list in reverse, with their
+-- strides made absolute, and moves the given offset to the view's lowest
+-- address, in one walk over the strides and the shape.  The caller has
+-- checked that the view is non-empty, so no extent is 0.  The reversal makes
+-- 'sortAxesT' cheap: if the axes of a view come outermost first, they reach
+-- it innermost first, and each goes in at the head.  'byStrideRank' leaves
+-- open only the order of two axes of one absolute stride and one extent, and
+-- 'canonicalizeSortedT' treats those alike.  GHC returns the pair in registers.
+-- As a loop inside 'unorderedRouteT' that continues into the sort, this cost
+-- 10 to 58 instructions a call.  The account after 'unorderedRouteT' says why
+-- there is one walk and why it does each of the three things.
+absAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
+absAxesAndStartT axes !off (_ : sts) (1 : ns) =
+  absAxesAndStartT axes off sts ns
+-- -Wredundant-bang-patterns reports the bang on off below, but without
+-- it this equation gets a separate match group, which matches both
+-- lists again and builds the Axis of a non-negative stride lazily
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27862).
+absAxesAndStartT axes !off (st : sts) (n : ns)
+  | st < 0 =
+      absAxesAndStartT (Axis (negate st) n : axes) (off + (n - 1) * st) sts ns
+  | otherwise = absAxesAndStartT (Axis st n : axes) off sts ns
+absAxesAndStartT axes off _ _ = (axes, off)
+
+-- By absolute stride, descending.  On a tie at stride 1 the length that
+-- 'runRank' prefers comes last, so that it is the run, and on any other tie the
+-- smaller extent comes first.
+byStrideRank :: Axis -> Axis -> Ordering
+byStrideRank (Axis s1 n1) (Axis s2 n2) = case compare s2 s1 of
+  EQ | s1 == 1 -> runRank n2 n1
+     | otherwise -> compare n1 n2
+  o -> o
+
+-- The corners of the curve of a reducing consumer's cost per element against
+-- the run length, measured on one machine: where the plateau begins, where it
+-- ends, and where the shelf ends, past which a run costs more than a run of 3.
+runLo, runHi, runFar :: Int
+runLo = 5
+runHi = 32
+runFar = 96
+
+-- Which of two run lengths is faster for a reducing consumer, LT if the first
+-- is.  The tiers, the fastest first, are the plateau, the shelf above it, runs
+-- of 3 and 4, the climb past the shelf, and runs of 2 and 1.  Within a tier,
+-- the longer is faster on the plateau and among the short runs, where the cost
+-- falls or is flat, and the shorter on the shelf and on the climb, where it
+-- rises.
+{-# INLINE runRank #-}
+runRank :: Int -> Int -> Ordering
+runRank !a !b = case compare ta tb of
+  EQ | ta == 1 || ta == 3 -> compare a b
+     | otherwise -> compare b a
+  o -> o
+  where
+    !ta = tier a
+    !tb = tier b
+    tier :: Int -> Int
+    tier n
+      | n <= 2 = 4
+      | n < runLo = 2
+      | n <= runHi = 0
+      | n <= runFar = 1
+      | otherwise = 3
+
+-- The route of a non-empty view with its axes reordered, from the offset at
+-- which the reordered view starts, for a consumer that does not depend on the
+-- order.  'toUnorderedVectorT' dispatches on it.  The account below gives the
+-- reason for each piece.
+{-# INLINE unorderedRouteT #-}
+unorderedRouteT :: ShapeL -> Int -> T v a -> Route
+unorderedRouteT sh !l (T ats ao _) = case axes of
+  a : axs -> routeOfT off l (sortAxesT a [] axs)
+  [] -> RSlice off l
+  where
+    (axes, !off) = absAxesAndStartT [] ao ats sh
+
+-- The sort of a view's axes into the order of 'byStrideRank', by insertion.
+-- The outermost axis so far is an argument beside the list of the others.  If
+-- the list to sort is already in reverse order, each axis takes one comparison.
+-- At the end the merge loop starts with the outermost axis as its first,
+-- so the sorted axes are never one list.  Both loops are out of line, as
+-- 'canonicalizeT' is, and return 'Axes', which worker/wrapper returns unboxed.
+--
+-- Compared with 'sortBy', a merge sort that calls the comparator through a
+-- closure, and a merge loop local to the route, this ran 22 to 1250 fewer
+-- instructions a call on every view measured and allocated up to 856 fewer
+-- bytes.  Returning the sorted list for the route to take apart cost 40 to 249
+-- instructions and 22 to 97 bytes on every view.  Inserting during the walk,
+-- which meets the axes outermost first and puts each at the end, ran 111 to 697
+-- more instructions than 'sortBy' on views of rank 5 to 7.
+sortAxesT :: Axis -> [Axis] -> [Axis] -> Axes
+sortAxesT h !rest (x : xs)
+  | GT <- byStrideRank x h = sortAxesT h (insertAxis x rest) xs
+  | otherwise = sortAxesT x (h : rest) xs
+sortAxesT (Axis st n) rest [] =
+  canonicalizeSortedT rest (Axes st n (InnerFirst []))
+
+insertAxis :: Axis -> [Axis] -> [Axis]
+insertAxis x (y : ys)
+  | GT <- byStrideRank x y = let !r = insertAxis x ys in y : r
+insertAxis x ys = x : ys
+
+-- The merge loop of 'sortAxesT', in the sorted order, with its 'Axes' last as
+-- in 'canonicalizeT'.  It may reorder the axes at its end, because the result
+-- has to keep only the multiset of the elements: it moves an innermost axis of
+-- stride 0 just outside the axis next to it.  With the move in the route, after
+-- the loop, views with a zero stride ran 6 to 10 fewer instructions a call and
+-- views without one 3 to 9 more.
+canonicalizeSortedT :: [Axis] -> Axes -> Axes
+canonicalizeSortedT (Axis st n : ps)
+                    (Axes stHead nHead irest@(InnerFirst rest))
+  | stHead == n * st = canonicalizeSortedT ps (Axes st (nHead * n) irest)
+  | otherwise =
+      canonicalizeSortedT ps (Axes st n (InnerFirst (Axis stHead nHead : rest)))
+canonicalizeSortedT [] (Axes 0 nHead (InnerFirst (Axis st1 n1 : outer))) =
+  Axes st1 n1 (InnerFirst (Axis 0 nHead : outer))
+canonicalizeSortedT [] axes = axes
+
+-- The dispatch of 'unorderedRouteT', piece by piece.
+--
+-- Overview.  A consumer that folds with a commutative and associative operation
+-- needs the view's elements as a multiset, in any order.  The axes may then be
+-- reordered, a reversed axis may be walked forwards, and the only question is
+-- which slices of the vector together have each element as often as the view
+-- has it.  The answer is to sort the axes by stride, merge the axes that are
+-- walked as one, move a broadcast axis outside the run, and get the route from
+-- the result: one slice, runs, or a fill.  The passes are ordered so that each
+-- handles as few axes as it can, and they are described in that order.
+--
+-- Why one walk first.  Three things come from the shape and the strides
+-- as given: which axes have extent 1, the absolute value of each stride,
+-- and the start offset (below).  Each is a pass over the two lists, and
+-- 'absAxesAndStartT' makes all three in one.  It returns the axes that matter,
+-- their strides made absolute, and the start offset.
+--
+-- Why drop the axes of extent 1 before the sort.  Such an axis has only
+-- one index, so its stride says nothing about which elements are read, and
+-- canonicalization drops it whatever its stride.  Dropping it before the sort
+-- leaves fewer axes to sort.  It also avoids a tie if such an axis has the
+-- stride of another one, as the channel axis of a one-channel convolution patch
+-- has the stride of the output axis.  'sortBy', used before 'sortAxesT', took
+-- several hundred instructions to reorder five axes at such a tie.  A zero
+-- stride on such an axis goes too, so no later test has to consider it.
+--
+-- Why abs.  A negative stride walks the same elements backwards that a positive
+-- one walks forwards.  The order does not matter here, so only the magnitude
+-- says which elements are read.  The sign is used once, in the same walk, to
+-- find the lowest address.
+--
+-- Why start.  The slices, or the fill, must begin at the lowest address of
+-- the block.  The offset ao is the address of index (0, ..., 0), which is the
+-- lowest only if no stride is negative.  An axis with a negative stride has
+-- its lowest address at its last index and contributes (extent - 1) * stride,
+-- a negative amount.  The start is therefore ao plus those amounts, one per
+-- reversed axis.  The walk adds each when it makes the stride absolute, because
+-- the sign is not available later.
+--
+-- Why sort, then merge.  Reordering the axes does not change which elements
+-- the view reads, so the axes are sorted into the order of 'byStrideRank',
+-- outermost first.  The merge loop then merges each adjacent pair whose outer
+-- stride is the inner stride times the inner extent.  One block of the vector
+-- therefore merges to a single axis of stride 1, whatever the order of its axes
+-- was, and 'routeOfT' returns one slice for it without a list of strides.  The
+-- innermost axis left is the run, and 'runRank' chooses it only on a tie at
+-- stride 1.
+--
+-- If a view reads some element twice, another order can merge a pair
+-- that the sort keeps apart or merge an axis with another neighbour.  Of
+-- two axes tied at the stride that the run has reached, the longer joins
+-- it, even in a k x 1 or a channels-last window, where 'runRank' prefers
+-- the other.  Why no other order is tried, and the tie that stays open:
+-- https://github.com/Mikolaj/orthotope/blob/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/README.md#dead-ideas
+--
+-- Why the zero-stride axis moves just outside the run, and why after the merge.
+-- A broadcast axis, of stride 0, reads the same elements at every index.  The
+-- sort puts it innermost, and there it makes the route a fill, which copies
+-- each element as many times as the broadcast repeats it.  Moved outside an
+-- axis of stride 1, it makes the route runs.  The walk of the runs then repeats
+-- one slice as many times and copies nothing.  Moved outside an axis of another
+-- stride, it leaves the route a fill, which then fills that axis once and
+-- copies it whole.  On GHC HEAD 10.1.20261120 (2026-12-17), maximumA of a
+-- scaled view broadcast to rank 5 ran 1.5 to 1.6 times the instructions with
+-- the broadcast innermost.  After the merge, the move only has to look at the
+-- two innermost axes.  A zero stride merges only with another zero stride, so
+-- there is at most one such axis, and it is the innermost.  The axis that it
+-- moves over is the next.  The merge loop does this at its end.
+--
+-- For the zero-stride axis, neither the place just outside the run nor the
+-- outermost one is always better.  A cons just outside the run saves the
+-- append, 26 to 36 instructions a call if the move passes no axis.  It also
+-- makes the extent of the broadcast the one after which the odometer turns
+-- over.  At a broadcast of 2 that took 1.58 times the instructions and 30 KB a
+-- call more, and at a broadcast of 52 it took 0.46 times and 62 KB less, both
+-- on views of 4992 elements.  Placing the axis there only if its extent exceeds
+-- that of the axis it displaces would combine the two; this is untried.
+
 -- Convert to a list of vectors containing altogether the right elements,
 -- but not necessarily in the right order.
 -- This is used for reduction with commutative&associative operations.
@@ -1236,11 +1433,16 @@ unorderedFoldT inWalk outOfLine nil sh a@(T ats ao v)
   where (ats', sh') = unzip $ sortBy (flip compare) $ zip ats sh
         l : ts' = getStridesT sh'
 
+-- Convert to one vector holding all the elements, not necessarily in the
+-- right order.  It dispatches on 'unorderedRouteT' and builds the vector as
+-- 'toVectorT' does.  A view of runs is filled, a repeated block once and then
+-- copied by doubling.
 {-# INLINE toUnorderedVectorT #-}
 toUnorderedVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
-toUnorderedVectorT sh a = case toUnorderedVectorListT sh a of
-  [v] -> v
-  l -> vConcat l
+toUnorderedVectorT sh a@(T _ _ v)
+  | l == 0 = vEmpty
+  | otherwise = routeVectorT v (unorderedRouteT sh l a)
+  where !l = product sh
 
 -- Convert from a vector.
 {-# INLINE fromVectorT #-}
