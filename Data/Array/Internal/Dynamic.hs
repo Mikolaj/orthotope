@@ -234,6 +234,8 @@ instance Vector V.Vector where
   -- HEAD 10.1.20261120 (2026-12-15).
   {-# INLINE vUnsafeWithElemEq #-}
   vUnsafeWithElemEq v i k = genericUnsafeWithElem v i $ \ x -> x == x && k x
+  {-# INLINE vLazyElems #-}
+  vLazyElems _ = True
   -- A loop of its own over the vector's array, rnfArrayFrom, which
   -- takes its registers from its arguments.  Vector's loop, compiled
   -- inside the array's rnf under the default, took them from the

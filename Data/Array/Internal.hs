@@ -194,6 +194,14 @@ class Vector v where
   {-# INLINE vUnsafeWithElemEq #-}
   vUnsafeWithElemEq = vUnsafeWithElem
 
+  -- | Whether reading an element can evaluate it, as at a boxed vector, whose
+  -- elements are stored unevaluated: the order-free reductions then fold each
+  -- run of a view of long runs out of line ('runOutOfLineT').  The default,
+  -- False, serves the other instances.
+  vLazyElems :: v a -> Bool
+  {-# INLINE vLazyElems #-}
+  vLazyElems _ = False
+
   -- | The n elements from lo reduced to normal form, a slice in bounds, which
   -- the instance need not check, for a view that one slice of the vector
   -- serves: the default is the 'rnf' of 'vUnsafeSlice', and the boxed vector
@@ -2882,7 +2890,7 @@ traverseT sh f a = fmap (fromListT sh) (traverse f (toListT sh a))
 -- gives allSame's answer as long as an element unequal to itself, as NaN
 -- is, is unequal to all others.
 {-# INLINABLE allSameT #-}
-allSameT :: (Vector v, VecElem v a, Eq a) => ShapeL -> T v a -> Bool
+allSameT :: forall v a. (Vector v, VecElem v a, Eq a) => ShapeL -> T v a -> Bool
 allSameT sh t@(T _ ao v)
   | l <= 1 = True
   -- A broadcast compares its element with itself, as allSame of its list
@@ -2900,9 +2908,21 @@ allSameT sh t@(T _ ao v)
     -- at a boxed one, for == alone to evaluate, which the boxed instance has
     -- it do once, before the fold.
     vUnsafeWithElemEq v ao $ \ x ->
-      routeFoldT v (cellsRouteT sh l t) (\ s r -> vAll (x ==) s && r)
-                 (\ y r -> x == y && r) True
+      let {-# INLINE fold #-}
+          fold route = routeFoldT v route (\ s r -> vAll (x ==) s && r)
+                                  (\ y r -> x == y && r) True
+      in  case cellsRouteT sh l t of
+            RSlice o n -> fold (RSlice o n)
+            RRuns axes o l'
+              | runOutOfLineT v axes ->
+                runSlicesT axes o v (\ s r -> sameSlice x s && r) True
+              | otherwise -> fold (RRuns axes o l')
+            RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
+        -- Out of line, as 'runOutOfLineT' says.
+        {-# NOINLINE sameSlice #-}
+        sameSlice :: a -> v a -> Bool
+        sameSlice !x s = vAll (x ==) s
 
 newtype Rect = Rect { unRect :: [String] }  -- A rectangle of text
 
@@ -3117,6 +3137,28 @@ applyN n f = go n
   where go !j !x | j <= 0 = x
                  | otherwise = go (j - 1) (f x)
 
+-- Whether the order-free reductions fold each run of a view of runs out of
+-- line, by a local NOINLINE function ('foldSlice', 'anySlice', 'allSlice',
+-- 'sameSlice').  It captures no vector, so that it floats to the top level
+-- specialised and allocates nothing: one capturing the vector is a closure
+-- allocated at each call, and boxed sumA of a view of runs allocated 280 bytes
+-- a call where 256.  Its signature names the enclosing function's @v@ and @a@:
+-- this module is Haskell2010, and a generalised local function abstracts over
+-- the dictionaries and floats out unspecialised.  The figures here are on GHC
+-- HEAD 10.1.20261120, 2026-12-17.  Folded inline, the element loop of a boxed
+-- run shares registers with the walk of the runs and spills; out of line, sumA
+-- and productA of large boxed views of runs ran 8.7 to 8.9% fewer instructions
+-- a call, anyA 7.9 to 8.0%, allA 7.3 to 7.4% and allSameA 14%.  A Storable or
+-- Unboxed run loses out of line, by 0.5% at long runs and 46 instructions a
+-- call at [3, 3] in a lab, hence 'vLazyElems'.  Short runs stay inline, where a
+-- call a run cost small boxed views of runs 4 to 8% more instructions; the test
+-- costs them two instructions a call, and a fold that stops in its first run
+-- pays for the call, allSameA of a view of seven windows 15 instructions a call
+-- more.  The threshold is not measured between runs of 3 and of 500.
+{-# INLINE runOutOfLineT #-}
+runOutOfLineT :: Vector v => v a -> Axes -> Bool
+runOutOfLineT v (Axes _ n _) = vLazyElems v && n >= 32
+
 -- Note: assumes + is commutative&associative.  A strict left fold from 0 over
 -- the parts, as 'sum' of their list folds: each slice's sum, and on 'RFill'
 -- each element.  A run a broadcast repeats in a row, the axis of stride 0 the
@@ -3144,7 +3186,7 @@ productT sh t = foldNumT (*) vProduct 1 sh t
 -- The fold of 'sumT' and 'productT', by the function, its reduction of
 -- a vector and its value on no elements.
 {-# INLINE foldNumT #-}
-foldNumT :: (Vector v, VecElem v a) =>
+foldNumT :: forall v a. (Vector v, VecElem v a) =>
             (a -> a -> a) -> (v a -> a) -> a -> ShapeL -> T v a -> a
 foldNumT op vop z sh t@(T _ _ v)
   | l == 0 = z
@@ -3152,10 +3194,17 @@ foldNumT op vop z sh t@(T _ _ v)
       RRuns (Axes 1 m (InnerFirst (Axis 0 n : outer))) o _ ->
         runSlicesT (Axes 1 m (InnerFirst outer)) o v
           (\ s k !acc -> let !y = vop s in k (applyN n (`op` y) acc)) id z
-      RRuns axes o l' -> fold (RRuns axes o l')
+      RRuns axes o l'
+        | runOutOfLineT v axes ->
+          runSlicesT axes o v (\ s k !acc -> k (foldSlice acc s)) id z
+        | otherwise -> fold (RRuns axes o l')
       RSlice o l' -> fold (RSlice o l')
       RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
+        -- Out of line, as 'runOutOfLineT' says.
+        {-# NOINLINE foldSlice #-}
+        foldSlice :: a -> v a -> a
+        foldSlice !acc s = acc `op` vop s
         {-# INLINE fold #-}
         fold route = routeFoldT v route
           (\ s k !acc -> k (acc `op` vop s)) (\ x k !acc -> k (acc `op` x)) id z
@@ -3215,25 +3264,47 @@ extremumT name op vop sh t@(T _ _ v)
 -- registers allocated otherwise, the walk's Core unchanged.  Boxed views get
 -- that arm's gain from the bangs on the boxed instance's vAny and vAll.
 {-# INLINE anyT #-}
-anyT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
+anyT :: forall v a. (Vector v, VecElem v a)
+     => ShapeL -> (a -> Bool) -> T v a -> Bool
 anyT sh p t@(T _ _ v)
   | l == 0 = False
   | otherwise = case cellsRouteT sh l t of
       RSlice ao n -> vAny p (wholeOrSliceT ao n v)
-      route -> routeFoldT v route (\ s r -> vAny p s || r) (\ x r -> p x || r)
-                          False
+      RRuns axes o l'
+        | runOutOfLineT v axes ->
+          runSlicesT axes o v (\ s r -> anySlice s || r) False
+        | otherwise -> fold (RRuns axes o l')
+      RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
+        {-# INLINE fold #-}
+        fold route = routeFoldT v route (\ s r -> vAny p s || r)
+                                (\ x r -> p x || r) False
+        -- Out of line, as 'runOutOfLineT' says.
+        {-# NOINLINE anySlice #-}
+        anySlice :: v a -> Bool
+        anySlice s = vAny p s
 
 -- Folded as 'anyT' folds.
 {-# INLINE allT #-}
-allT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
+allT :: forall v a. (Vector v, VecElem v a)
+     => ShapeL -> (a -> Bool) -> T v a -> Bool
 allT sh p t@(T _ _ v)
   | l == 0 = True
   | otherwise = case cellsRouteT sh l t of
       RSlice ao n -> vAll p (wholeOrSliceT ao n v)
-      route -> routeFoldT v route (\ s r -> vAll p s && r) (\ x r -> p x && r)
-                          True
+      RRuns axes o l'
+        | runOutOfLineT v axes ->
+          runSlicesT axes o v (\ s r -> allSlice s && r) True
+        | otherwise -> fold (RRuns axes o l')
+      RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
+        {-# INLINE fold #-}
+        fold route = routeFoldT v route (\ s r -> vAll p s && r)
+                                (\ x r -> p x && r) True
+        -- Out of line, as 'runOutOfLineT' says.
+        {-# NOINLINE allSlice #-}
+        allSlice :: v a -> Bool
+        allSlice s = vAll p s
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a map, which
 -- fold/build fuses with a producer's build where it is inlined.
