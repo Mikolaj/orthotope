@@ -1827,7 +1827,12 @@ newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
 -- every consumer taking it apart, and as the head of the list itself,
 -- t'InnerFirst' in place of this type, it cost a built t'Axis' and cons a
 -- call, 35 to 48 bytes, and more instructions in all but one case.
-data Axes = Axes !Int !Int InnerFirst
+--
+-- The list is strict too, so that every consumer takes it evaluated: lazy,
+-- each one evaluated it again, and strict, the specialisation benchmark ran up
+-- to 5.5% fewer instructions a call on small arrays, on GHC HEAD 10.1.20261120
+-- (2026-12-17).
+data Axes = Axes !Int !Int !InnerFirst
 
 -- INLINE: Route, A3: it returns the Route its callers take apart.
 --
@@ -2023,9 +2028,19 @@ offsetsT (Axis sk dk) above !start step nil =
                   OdoDone -> nil
                   next@(OdoLevel oNext _ _ _) -> block oNext next
         in  go 0 o
-  in  block start
-            (foldr (\axis@(Axis _ d) outer -> OdoLevel start d axis outer)
-                   OdoDone above)
+  in  block start (odometerT start above)
+
+-- The first state of the odometer of 'offsetsT', every level at the start.
+-- Top-level, so that it takes the start as an argument: as a 'foldr' in
+-- 'offsetsT', it was a closure of the start, allocated before the walk, and
+-- with the strict list of 'Axes' its heap check, merged into the route's
+-- dispatch, loaded there what the other routes keep in the stack frame: 4
+-- instructions a call more on sumA of a view of one axis, and 16 bytes a walk,
+-- on GHC HEAD 10.1.20261120 (2026-12-17).
+odometerT :: Int -> [Axis] -> Odometer
+odometerT !_ [] = OdoDone
+odometerT start (axis@(Axis _ d) : above) =
+  OdoLevel start d axis (odometerT start above)
 
 -- The offsets 'offsetsT' walks under the outer axes, innermost first, the
 -- start alone where there is no outer axis: the walk of 'runSlicesT', of
@@ -2046,7 +2061,7 @@ outerOffsetsT outer start step nil = case outer of
 -- so that a level and its cell are one object: a list cell cannot unpack a
 -- strict record, so a list of level records took two objects and a pointer hop
 -- a level, and two fifths more allocation on windows over an array.  The tail's
--- bang makes the initial 'foldr' build the odometer whole; without it that
+-- bang makes 'odometerT' build the odometer whole; without it that
 -- leaves a thunk a level, 64 to 121 bytes an iteration on windows and under a
 -- tenth of a percent in instructions.
 data Odometer = OdoLevel !Int !Int !Axis !Odometer | OdoDone
