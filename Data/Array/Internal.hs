@@ -2931,10 +2931,14 @@ allSameT sh t@(T _ ao v)
               | otherwise -> fold (RRuns axes o l')
             RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
-        -- Out of line, as 'runOutOfLineT' says.
+        -- Out of line, as 'runOutOfLineT' says.  The element is compared
+        -- with itself before the loop, as the boxed 'vUnsafeWithElemEq' does:
+        -- a bang would evaluate it where == does not, and with neither
+        -- the loop evaluates it at every comparison.  The bang passes the slice
+        -- unboxed, which, being used only after the &&, it would not be.
         {-# NOINLINE sameSlice #-}
         sameSlice :: a -> v a -> Bool
-        sameSlice !x s = vAll (x ==) s
+        sameSlice x !s = x == x && vAll (x ==) s
 
 newtype Rect = Rect { unRect :: [String] }  -- A rectangle of text
 

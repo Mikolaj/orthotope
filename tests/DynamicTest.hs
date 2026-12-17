@@ -618,6 +618,14 @@ test = testGroup "Dynamic" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
+      -- No element is evaluated but by ==, here on views of runs of 32, long
+      -- enough to be folded out of line, which the views of prop_allSameALazy
+      -- seldom have.
+      allSameA_3 = assertEqual "3" [True, True]
+                                   (map (\ a -> allSameA a)
+                                      [ slice [(0,2),(1,32)] u
+                                      , window [32] (index u 1) ])
+        where u = fromList [2,33] (replicate 66 (undefined :: L))
       -- Test fast toVector
       toVector_3 =
         assertEqual "3" (V.fromList [1..24]) (toVector a5)                  -- full vector
@@ -878,6 +886,7 @@ test = testGroup "Dynamic" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
+        , testCase "allSameA_3" allSameA_3
         , testCase "toVector_3" toVector_3
         , testCase "toVector_4" toVector_4
         , testCase "toVector_5" toVector_5
