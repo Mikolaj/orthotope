@@ -2005,7 +2005,12 @@ elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
 --
 -- 'go' walks the counter axis with a counter and a cursor, and 'block'
 -- holds the levels above it, an 'Odometer' stepped only when the
--- counter runs out.  One flat loop, and not a fold per level with
+-- counter runs out.  The counter counts down, so that the extent is not live
+-- across the loop and a consumer's fold of a run inlined into it has one
+-- register more: counting up, on GHC HEAD 10.1.20261120 (2026-12-17), the NCG
+-- spilled a value and reloaded it at every element where the run's elements sit
+-- in general registers, and Storable sumA of 200 runs of 1000 Word8s ran 1.40
+-- times the instructions.  One flat loop, and not a fold per level with
 -- the rest of the list passed down as a continuation: fused with a
 -- consumer's fold, the level form met at every level's exit a
 -- continuation it could not see and passed the accumulator to it lazily
@@ -2037,12 +2042,12 @@ offsetsT (Axis sk dk) above !start step nil =
   let block :: Int -> Odometer -> b
       block o outer =
         let go :: Int -> Int -> b
-            go !i !p
-              | i < dk = step p (go (i + 1) (p + sk))
+            go !c !p
+              | c > 0 = step p (go (c - 1) (p + sk))
               | otherwise = case stepOdometer outer of
                   OdoDone -> nil
                   next@(OdoLevel oNext _ _ _) -> block oNext next
-        in  go 0 o
+        in  go dk o
   in  block start (odometerT start above)
 
 -- The first state of the odometer of 'offsetsT', every level at the start.
