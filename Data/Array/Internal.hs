@@ -733,9 +733,9 @@ data Nest = Fused !Axis | Level !Axis !Int !Nest
 
 -- | The route a non-empty view takes once canonicalized: what its consumer does
 -- with it, which is what 'toVectorListT' and 'toVectorT' and, on the view with
--- its axes reordered, 'toUnorderedVectorListT', 'unorderedPartsT' and
--- 'unorderedFoldT' dispatch on.  A view of no elements (@product sh == 0@) has
--- no route: each answers it before computing one.
+-- its axes reordered, 'toUnorderedVectorListT', 'toUnorderedVectorT',
+-- 'unorderedPartsT' and 'unorderedFoldT' dispatch on.  A view of no elements
+-- (@product sh == 0@) has no route: each answers it before computing one.
 --
 -- Three constructors: slice the view, walk its runs as slices, or fill a vector
 -- from it.  Every route carries the offset it starts at and the count of
@@ -1244,8 +1244,8 @@ runRank !a !b = case compare ta tb of
 
 -- The route of a non-empty view with its axes reordered for a consumer
 -- that owes no order, from the offset the reordered view starts at:
--- what 'toUnorderedVectorListT', 'unorderedPartsT' and 'unorderedFoldT'
--- dispatch on.  The account below says why each piece.
+-- what 'toUnorderedVectorListT', 'toUnorderedVectorT', 'unorderedPartsT'
+-- and 'unorderedFoldT' dispatch on.  The account below says why each piece.
 {-# INLINE unorderedRouteT #-}
 unorderedRouteT :: ShapeL -> Int -> T v a -> Route
 unorderedRouteT sh !l (T ats ao _) = case axes of
@@ -1469,11 +1469,17 @@ unorderedFoldT inWalk outOfLine nil sh a@(T _ _ v)
       route -> routeSlicesT v route outOfLine nil
   where !l = product sh
 
+-- Convert to one vector holding all the elements, not necessarily in
+-- the right order.  Dispatches as 'toUnorderedVectorListT' does and
+-- takes the vector as 'toVectorT' does: a view of runs is filled, a
+-- repeated block once and then copied by doubling, where the list would
+-- hand one slice per repeat to a concatenation.
 {-# INLINE toUnorderedVectorT #-}
 toUnorderedVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
-toUnorderedVectorT sh a = case toUnorderedVectorListT sh a of
-  [v] -> v
-  l -> vConcat l
+toUnorderedVectorT sh a@(T _ _ v)
+  | l == 0 = vEmpty
+  | otherwise = routeVectorT v (unorderedRouteT sh l a)
+  where !l = product sh
 
 -- Convert from a vector.
 {-# INLINE fromVectorT #-}
