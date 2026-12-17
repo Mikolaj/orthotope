@@ -373,8 +373,7 @@ fillIntoS !ax !ao _ !v !out !p
   -- vector (https://github.com/haskell/vector/issues/570), which the store
   -- forces at once where the caller specialises the fill, and which is built
   -- an element where it does not.
-  | otherwise =
-      genericUnsafeFillStridedInto (512 `quot` max 1 sz) ax ao v out p
+  | otherwise = genericUnsafeFillStridedInto 16 ax ao v out p
   where sz = sizeOf (undefined :: a)
         aligned = alignment (undefined :: a) `rem` sz == 0
 
@@ -396,22 +395,22 @@ sameSizeM v = case MV.unsafeToForeignPtr0 v of
 {-# INLINE intoWord8 #-}
 intoWord8 :: Axes -> Int -> V.Vector Word8 -> MV.MVector s Word8 -> Int
           -> ST s ()
-intoWord8 = genericUnsafeFillStridedInto 512
+intoWord8 = genericUnsafeFillStridedInto 16
 
 {-# INLINE intoWord16 #-}
 intoWord16 :: Axes -> Int -> V.Vector Word16 -> MV.MVector s Word16 -> Int
            -> ST s ()
-intoWord16 = genericUnsafeFillStridedInto 256
+intoWord16 = genericUnsafeFillStridedInto 16
 
 {-# INLINE intoWord32 #-}
 intoWord32 :: Axes -> Int -> V.Vector Word32 -> MV.MVector s Word32 -> Int
            -> ST s ()
-intoWord32 = genericUnsafeFillStridedInto 128
+intoWord32 = genericUnsafeFillStridedInto 16
 
 {-# INLINE intoBits64 #-}
 intoBits64 :: Axes -> Int -> V.Vector Bits64 -> MV.MVector s Bits64 -> Int
            -> ST s ()
-intoBits64 = genericUnsafeFillStridedInto 64
+intoBits64 = genericUnsafeFillStridedInto 16
 
 #if defined(x86_64_HOST_ARCH) || defined(aarch64_HOST_ARCH)
 type Bits64 = Double

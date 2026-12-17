@@ -1313,21 +1313,28 @@ genericAny q v = go 0
 -- A run at stride 1 of @copyRun@ elements or more is copied whole, by one
 -- 'VG.unsafeCopy' a run.  The copy rides on the stride-1 branch below, which
 -- already re-derives 'RRuns' from the axes; that hack is what lets each
--- instance pick @copyRun@ and tune the copy per kind of vector.  A boxed
--- element's store pays GHC's write barrier, a store to the array's header, a
--- card marked and a test for the nonmoving collector, which the copy pays once
--- a run.  Boxed vectors copy runs of 5 elements or more: on 200000 elements
--- the copy is 1.2 times faster than the stepping loop on runs of 6 and 3.4
--- times on runs of 1000 or more, and level with it on runs of 4.  Storable and
--- Unboxed stores pay no barrier.  Storable vectors copy runs of as many whole
--- elements as fit in 512 bytes, or more, and Unboxed ones, whose element size
--- the class does not give, runs of 64 elements: well past where a copy's cost a
--- run is paid off, rather than where this machine's figures would put the cut.
--- On views of 20000 to 100000000 Doubles a copy of every run took 0.6 to 1.6
--- of the stepping loop's time at both kinds: faster on runs of 64 to 4096 in
--- views of 20000 and 200000 and on runs past glibc's non-temporal threshold of
--- 24 MiB, slower on runs of 5 and up to 10% slower on runs of 4096 to 1048576
--- in views of 10000000 to 100000000 Doubles.  Measured on Zen 3.
+-- instance pick @copyRun@ and tune the copy per kind of vector.  A copy is
+-- a call that moves a run's bytes many at a time, so it costs about as much
+-- a run at any length up to some hundreds of bytes, and a step moves one
+-- element of whatever size, so it costs by the element: the cut is a count
+-- of elements.  A boxed element's store pays GHC's write barrier besides, a
+-- store to the array's header, a card marked and a test for the nonmoving
+-- collector, which the copy pays once a run; Storable and Unboxed stores pay
+-- no barrier.  Boxed vectors copy runs of 5 elements or more: on GHC HEAD
+-- 10.1.20260918 (2026-10-05), on 200000 elements, the copy was 1.2 times faster
+-- than the stepping loop on runs of 6 and 3.4 times on runs of 1000 or more,
+-- and level with it on runs of 4.  Storable and Unboxed vectors copy runs of 16
+-- elements or more: on GHC HEAD 10.1.20261120 (2026-12-17), in views of 200000
+-- elements and of 8 runs, a copy of every run of 16 to 63 elements (16 to 24
+-- at Complex Doubles) took 0.11 to 0.91 of the stepping loop's time, and at
+-- 8-byte Storable elements 0.85 to 0.99 of it, but as long on runs of 16 and
+-- 20 in views of 200000.  On longer runs of Doubles on the same compiler, in
+-- views of 20000 and 200000, a copy of every run was faster than the loop on
+-- runs of 64 to 256 and as fast or up to 37% slower on runs of 384 to 4096, the
+-- loss being glibc's `rep movsb`, which its memcpy uses from 2112 bytes; on GHC
+-- HEAD 10.1.20260918 (2026-10-05), in views of 10000000 to 100000000 Doubles,
+-- it was up to 10% slower on runs of 4096 to 1048576 and faster past glibc's
+-- non-temporal threshold of 24 MiB.  Measured on Zen 3.
 --
 -- The count must be positive, as 'genericUnsafeFillStrided' asserts: a
 -- zero-stride innermost run reads its one element, and a zero-stride level

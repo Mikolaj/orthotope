@@ -410,8 +410,7 @@ test = testGroup "DynamicS" $
         assertThrowsIn "below" "fillStrided"
                        (I.fillStrided (I.Axes (-1) 3 (I.InnerFirst [])) 1 3 v)
 
-      -- Rows of 600 Word8s, 600 bytes, reach the fill's whole-run copy, which
-      -- starts at 512 bytes and which the random views reach only at wider
+      -- Rows of 600 Word8s reach the fill's whole-run copy, which starts at 16
       -- elements.
       wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
                                     | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]

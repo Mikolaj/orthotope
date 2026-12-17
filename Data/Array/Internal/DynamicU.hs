@@ -229,17 +229,17 @@ instance Vector V.Vector where
   {-# INLINE vGenerate' #-}
   vGenerate' = genericGenerate'
   {-# INLINE vUnsafeFillStrided #-}
-  vUnsafeFillStrided = genericUnsafeFillStrided 64
+  vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vForce #-}
   vForce = genericForce
   {-# INLINE vUnsafeUpdateOwned #-}
   vUnsafeUpdateOwned = genericUnsafeUpdateOwned
   {-# INLINE vUnsafeConcatViewsN #-}
-  vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 64)
+  vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 16)
   {-# INLINE vMapStrided #-}
   vMapStrided = genericMapStrided ReadAsStored
   {-# INLINE vConcatPadN #-}
-  vConcatPadN = genericConcatPadN (genericFillInto 64)
+  vConcatPadN = genericConcatPadN (genericFillInto 16)
   {-# INLINE vZipWithStrided #-}
   vZipWithStrided = genericZipWithStrided ReadAsStored
   {-# INLINE vZipWith3Strided #-}
