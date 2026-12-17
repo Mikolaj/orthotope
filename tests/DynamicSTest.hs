@@ -357,8 +357,7 @@ test = testGroup "DynamicS" $
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
 
-      -- A strided view of elements of size 0, the size the fill's run length
-      -- is computed from.
+      -- A strided view of elements of size 0.
       unit_1 = let u = fromList [2,3] (replicate 6 ()) :: Array ()
                in  assertEqual "1" 6 (V.length (toVector (transpose [1,0] u)))
 
