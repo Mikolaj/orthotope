@@ -1051,7 +1051,6 @@ stepOdometer (OdoLevel o c axis@(Axis s d) outer)
 --
 -- An invariant: the returned list has no empty vectors, and that of an empty
 -- array is empty.
--- The minimum/maximum operations rely on this invariant.
 --
 -- The list is lazy: a consumer folds it slice by slice and holds only what it
 -- has reached.  A table of the runs' offsets would do all its work before the
@@ -1259,8 +1258,8 @@ runRank !a !b = case compare ta tb of
 
 -- The route of a non-empty view with its axes reordered, from the offset at
 -- which the reordered view starts, for a consumer that does not depend on the
--- order.  'toUnorderedVectorT' dispatches on it.  The account below gives the
--- reason for each piece.
+-- order.  'toUnorderedVectorT' and 'extremumT' dispatch on it.  The account
+-- below gives the reason for each piece.
 {-# INLINE unorderedRouteT #-}
 unorderedRouteT :: ShapeL -> Int -> T v a -> Route
 unorderedRouteT sh !l (T ats ao _) = case axes of
@@ -1839,21 +1838,38 @@ sumT sh = sum . map vSum . toUnorderedVectorListT sh
 productT :: (Vector v, VecElem v a, Num a) => ShapeL -> T v a -> a
 productT sh = product . map vProduct . toUnorderedVectorListT sh
 
--- Note: assumes max is commutative&associative.
+-- Note: assumes max is commutative&associative.  The maxima of the runs of a
+-- view are folded in the order in which 'maximum' folds their list, without
+-- building it.  The first run is recognized by a flag that the walk carries.
+-- The element at the offset only starts the accumulator, which the first
+-- maximum replaces, so it is evaluated but never compared.  A view that is one
+-- vector, a slice or a fill, is reduced as that vector.
 {-# INLINE maximumT #-}
 maximumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
-maximumT sh t
-  | l == 0 = error "maximumT: violated contract: empty view"
-  | otherwise = maximum $ map vMaximum $ toUnorderedVectorListT sh t
-  where !l = product sh
+maximumT sh t = extremumT "maximumT" max vMaximum sh t
 
--- Note: assumes min is commutative&associative.
+-- Note: assumes min is commutative&associative.  Folded as 'maximumT' folds.
 {-# INLINE minimumT #-}
 minimumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
-minimumT sh t
-  | l == 0 = error "minimumT: violated contract: empty view"
-  | otherwise = minimum $ map vMinimum $ toUnorderedVectorListT sh t
+minimumT sh t = extremumT "minimumT" min vMinimum sh t
+
+-- The fold of 'maximumT' and 'minimumT', given the function, its reduction of a
+-- vector and the name for the error.
+{-# INLINE extremumT #-}
+extremumT :: (Vector v, VecElem v a) =>
+             String -> (a -> a -> a) -> (v a -> a) -> ShapeL -> T v a -> a
+extremumT name op vop sh t@(T _ _ v)
+  | l == 0 = error $ name ++ ": violated contract: empty view"
+  | otherwise = case unorderedRouteT sh l t of
+      RSlice o n -> vop (wholeOrSliceT o n v)
+      RFill axes o n -> vop (vUnsafeFillStrided axes o n v)
+      RRuns axes o _ -> let !x0 = vIndex v o
+                        in  runSlicesT axes o v step (\ _ acc -> acc) False x0
   where !l = product sh
+        {-# INLINE step #-}
+        step s k = \ started !acc -> let !m = vop s
+                                     in  k True
+                                           (if started then op acc m else m)
 
 -- Note: assumes || is commutative, which is false if the predicate fails.
 {-# INLINE anyT #-}
