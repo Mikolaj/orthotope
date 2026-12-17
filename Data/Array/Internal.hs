@@ -2051,12 +2051,36 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 -- which leaves forcing it to the consumer at a boxed vector and forces it where
 -- the instance's elements cannot be undefined.  The vector is banged as in
 -- 'runSlicesT'.
+--
+-- Under one outer axis or none the walk is a loop of rows, each a loop of
+-- its elements, and no odometer: 'offsetsT' steps the odometer out of line
+-- at the end of every row and allocates a level of it for every row.  On
+-- GHC HEAD 10.1.20261120 (2026-12-17), Storable sumA of the specialisation
+-- benchmark's large view of rows of 2 elements at stride 2 (sumA.stride2) ran
+-- 30398 instructions a call and allocated 20256 bytes, and the loop of rows
+-- 10483 and 256.  Both arms call 'rowsUnder', a join point holding the one
+-- loop: bound above the case, the loop was a function allocated at every walk
+-- of a consumer that does not return the fold, as 'reduceT' does not, and a
+-- loop in each arm compiled the walk three times in every polymorphic consumer.
 {-# INLINE elemsT #-}
 elemsT :: forall v a b. (Vector v, VecElem v a)
        => Axes -> Int -> v a -> (a -> b -> b) -> b -> b
 elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
-  offsetsT (Axis t n) outerAxes start
-           (\p rest -> vUnsafeWithElem v p (`cons` rest)) nil
+  case outerAxes of
+    [] -> rowsUnder 0 1
+    [Axis so d] -> rowsUnder so d
+    _ -> offsetsT (Axis t n) outerAxes start
+                  (\p rest -> vUnsafeWithElem v p (`cons` rest)) nil
+  where
+    rowsUnder !so !d =
+      let rows !s !j !o
+            | j > 0 =
+                let go !i !p
+                      | i > 0 = vUnsafeWithElem v p (`cons` go (i - 1) (p + t))
+                      | otherwise = rows s (j - 1) (o + s)
+                in  go n o
+            | otherwise = nil
+      in  rows so d start
 
 -- The offsets of a counter axis's positions under the axes outside it,
 -- in row-major order, each handed to the step as the walk reaches it:

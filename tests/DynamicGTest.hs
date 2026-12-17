@@ -21,10 +21,11 @@
 -- first three alone and prop_fromListMax at the list alone: over random
 -- views, but for prop_fromVector, prop_rotate, prop_vZipWith, which zips the
 -- instances' vectors, prop_arbitrary, over the Arbitrary instance's arrays,
--- prop_longRuns, over fixed views of long rows, and prop_fromListMax, over a
--- short list; with Int elements, and Word8 ones at Storable and Unboxed, but
--- for prop_allSameA, whose elements are Doubles.  The list instance runs the
--- generic code with the lists' own methods.
+-- prop_longRuns, over fixed views of long rows, prop_shortRows, over views of
+-- short rows, and prop_fromListMax, over a short list; with Int elements, and
+-- Word8 ones at Storable and Unboxed, but for prop_allSameA, whose elements
+-- are Doubles.  The list instance runs the generic code with the lists' own
+-- methods.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -95,6 +96,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_copy" (prop_copy @v @a)
   ] ++
   [ testPropertyN "prop_longRuns" (prop_longRuns @v @a) | vectorInstance ] ++
+  [ testPropertyN "prop_shortRows" (prop_shortRows @v @a nan) ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
   | not vectorInstance ] ++
@@ -376,6 +378,28 @@ prop_longRuns =
                                                , Broadcast [1, 2] [3, 2, r] ]
                              ] ]) $ \ v ->
   prop_pad @v @a v .&&. prop_copy @v @a v
+
+-- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
+-- views of 2 to 4 rows of 2 to 17 elements under one outer axis, which the
+-- element walk ('I.elemsT') takes a row at a time: the rows at strides 1, 2,
+-- -1, -2 and 0, and rows at stride 2 at stride 0, broadcast, where the random
+-- views, of extents up to 4, have rows of 4 elements at most.
+prop_shortRows :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
+                               , Elem a ) =>
+                  Bool -> Property
+prop_shortRows nan =
+  forAll (choose (2, 4)) $ \ d ->
+  forAll (choose (2, 17)) $ \ r ->
+  forAll (elements
+            [ View [d, r + 2] [Slice [(0, d), (1, r)]]
+            , View [d, 2 * r + 2] [Stride [1, 2], Slice [(0, d), (0, r)]]
+            , View [d, r + 1] [Slice [(0, d), (1, r)], Rev [1]]
+            , View [d, 2 * r + 2]
+                   [Stride [1, 2], Rev [1], Slice [(0, d), (0, r)]]
+            , View [d] [Broadcast [0] [d, r]]
+            , View [2 * r] [Stride [2], Broadcast [1] [d, r]] ]) $ \ v ->
+  prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
+  .&&. (if nan then prop_allSameA @v v else property True)
 
 -- toVector and normalize of a non-empty view share its vector exactly where its
 -- elements lie one after another in order in it, whatever the strides of its
