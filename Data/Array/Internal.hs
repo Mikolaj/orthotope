@@ -387,20 +387,20 @@ getStridesT = scanr (*) 1
 -- Convert an array to a list of its elements in row-major order.
 -- The first argument is the array shape.
 --
--- Dispatches on 'routeT' as 'toVectorListT' does.  An 'RSlice' lists its slice,
--- and an 'RRuns' lists the slice of each run when 'runSlicesT' reaches it.  An
--- 'RFill' lists its elements one by one ('elemsT'), because a fill followed by
--- 'vToList' would materialize the whole array before the first element.  The
--- list is therefore lazy on every route: a consumer that stops early walks
--- only a prefix.  It is a 'build', which fuses with a consumer where it is
--- inlined.  Listing runs by 'elemsT' too would step the odometer once a run,
--- which on short runs costs more than a slice header: on GHC HEAD 10.1.20261120
--- (2026-12-20), a fused 'sum' over runs of two Storable Doubles took 2.5 times
--- the cycles.  An 'RSlice' is sliced even if the slice is the whole vector,
--- as in 'nonEmptyVectorT'.  With 'wholeOrSliceT', a fused consumer's loop is
--- compiled for each of its two outcomes.  On the same compiler, Shaped's boxed
--- foldr of [3, 3] then ran 9 more instructions a call, though the sum of a
--- large boxed list ran 1 fewer an element, in the same number of cycles.
+-- Dispatches on 'routeT' as 'toVectorListT' does.  An 'RSlice' lists its
+-- slice, and an 'RRuns' lists the slice of each run when 'runSlicesT' reaches
+-- it.  An 'RFill' lists its elements one by one ('elemsT'), because a fill
+-- followed by 'vToList' would materialize the whole array before the first
+-- element.  The list is therefore lazy on every route: a consumer that stops
+-- early walks only a prefix.  It is a 'build', which fuses with a consumer
+-- where it is inlined.  Listing runs by 'elemsT' too costs more: on GHC HEAD
+-- 10.1.20261120 (2026-12-20), a fused 'sum' over runs of 2 to 8 Doubles ran
+-- 1.1 to 1.4 times the instructions.  An 'RSlice' is sliced even if the slice
+-- is the whole vector, as in 'nonEmptyVectorT'.  With 'wholeOrSliceT', a fused
+-- consumer's loop is compiled for each of its two outcomes.  On the same
+-- compiler, Shaped's boxed foldr of [3, 3] then ran 9 more instructions a call,
+-- though the sum of a large boxed list ran 1 fewer an element, in the same
+-- number of cycles.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
 toListT sh a@(T _ _ v)
@@ -971,16 +971,73 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
   outerOffsetsT outerAxes start (\p rest -> cons (vUnsafeSlice p n v) rest) nil
 
 -- The elements of a non-empty canonical view in row-major order, as the cons
--- and nil of a 'build', by 'offsetsT' with the innermost axis as its counter.
--- Each element is read by 'vUnsafeWithElem', so that at the vector instances no
--- element keeps the vector alive, and only the consumer forces the elements of
--- a boxed vector.  The vector has a bang as in 'runSlicesT'.
+-- and nil of a 'build'.  Each element is read by 'vUnsafeWithElem', so that
+-- at the vector instances no element keeps the vector alive, and only the
+-- consumer forces the elements of a boxed vector.  The vector has a bang as in
+-- 'runSlicesT'.
+--
+-- The walk is a loop over rows, each a loop over its elements.  Under two or
+-- more outer axes, the odometer is stepped when the innermost of them runs
+-- out.  With the innermost axis as the counter of 'offsetsT', the odometer
+-- would be stepped at the end of every row, out of line, and would allocate
+-- one of its levels each time.  On GHC HEAD 10.1.20261120 (2026-12-20), the
+-- specialisation benchmark's Storable toList of a small transposed array then
+-- ran 601 instructions a call and allocated 256 bytes, instead of 442 and 136.
+-- On a large view in windows of two (toList.stride2.rank3), with two outer
+-- axes, it ran 86930 and allocated 60064, instead of 50169 and 20144.
+--
+-- The arms of one outer axis and of none both call 'rowsUnder', a join point
+-- with the one loop.  Bound above the case, the loop was a function, which
+-- foldrA and traverseA of small views of two outer axes allocated without
+-- calling it.  With a loop in each arm, GHC took 2% more instructions to
+-- compile Data.Array.Internal.Dynamic, and toList of small views of one row ran
+-- up to 34% more.  The arms match the list of outer axes before the axis at its
+-- head.  With the fields of that axis matched first, small views of one outer
+-- axis or none ran up to 5 more instructions a call.
+--
+-- The odometer deliberately has no bang in 'rows', so that a consumer that
+-- stops in the first block of rows leaves it unevaluated.  With the bang,
+-- 'null' of small boxed views of two or three outer axes ran 11 to 18% more
+-- instructions.  Without it, a lazy consumer, such as 'traverseT', allocates a
+-- thunk of 32 bytes a walk for the odometer.
+--
+-- Four other forms, on the same compiler, were not kept.  One loop for every
+-- view, with the odometer 'OdoDone' under one outer axis or none, ran up to 25%
+-- more instructions in toList of small views of one row.  Without a separate
+-- arm for one outer axis, those ran up to 37% more.  With the odometer held by
+-- a closure made for each block of rows instead of passed to 'rows', foldrA of
+-- small views of two or three outer axes ran up to 8% more.  Loops that test
+-- the next index instead, which works because no extent is 0, allocated up to
+-- 33 more bytes an element in foldrA of a large transposed array, or ran up to
+-- 8% more instructions there.
 {-# INLINE elemsT #-}
 elemsT :: forall v a b. (Vector v, VecElem v a)
        => Axes -> Int -> v a -> (a -> b -> b) -> b -> b
 elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
-  offsetsT (Axis t n) outerAxes start
-           (\p rest -> vUnsafeWithElem v p (`cons` rest)) nil
+  case outerAxes of
+    [] -> rowsUnder 0 1
+    [axis] | Axis so d <- axis -> rowsUnder so d
+    axis : above | Axis so d <- axis ->
+      let rows !j !o outer
+            | j > 0 =
+                let go !i !p
+                      | i > 0 = vUnsafeWithElem v p (`cons` go (i - 1) (p + t))
+                      | otherwise = rows (j - 1) (o + so) outer
+                in  go n o
+            | otherwise = case stepOdometer outer of
+                OdoDone -> nil
+                next@(OdoLevel oNext _ _ _) -> rows d oNext next
+      in  rows d start (odometerT start above)
+  where
+    rowsUnder !so !d =
+      let rows !s !j !o
+            | j > 0 =
+                let go !i !p
+                      | i > 0 = vUnsafeWithElem v p (`cons` go (i - 1) (p + t))
+                      | otherwise = rows s (j - 1) (o + s)
+                in  go n o
+            | otherwise = nil
+      in  rows so d start
 
 -- The offsets of the positions of a counter axis under the axes outside it,
 -- in row-major order, each passed to the step when the walk reaches it.  The
@@ -1042,17 +1099,17 @@ outerOffsetsT outer start step nil = case outer of
   [] -> step start nil
   axis : above -> offsetsT axis above start step nil
 
--- The outer levels of the odometer of 'offsetsT', innermost first.  Each has
--- an offset, the number of indices left and an 'Axis' from the canonical list.
--- Every state of the level shares that 'Axis', so that a step allocates only
--- the level.  With the stride and the extent copied into the level, a step
--- allocated one word more, and windows over an array a fifth more.  This is
--- a strict list in which a level and its cell are one object.  A list cell
--- cannot unpack a strict record, so a list of level records took two objects
--- and one more pointer to follow per level, and windows over an array allocated
--- two fifths more.  The bang on the tail makes 'odometerT' build all of the
--- odometer.  Without it a thunk a level is left, which costs 64 to 121 bytes an
--- iteration on windows and less than 0.1% in instructions.
+-- The outer levels of the odometer of 'offsetsT' and 'elemsT', innermost
+-- first.  Each has an offset, the number of indices left and an 'Axis' from
+-- the canonical list.  Every state of the level shares that 'Axis', so that a
+-- step allocates only the level.  With the stride and the extent copied into
+-- the level, a step allocated one word more, and windows over an array a fifth
+-- more.  This is a strict list in which a level and its cell are one object.  A
+-- list cell cannot unpack a strict record, so a list of level records took two
+-- objects and one more pointer to follow per level, and windows over an array
+-- allocated two fifths more.  The bang on the tail makes 'odometerT' build all
+-- of the odometer.  Without it a thunk a level is left, which costs 64 to 121
+-- bytes an iteration on windows and less than 0.1% in instructions.
 data Odometer = OdoLevel !Int !Int !Axis !Odometer | OdoDone
 
 -- The next state of the odometer, or 'OdoDone' after the last.
@@ -1723,15 +1780,16 @@ reduceT sh f z a = scalarT $! foldl' foldSlice z (toVectorListT sh a)
         foldSlice acc x = vFold f acc x
 
 -- Right fold via toListT.  If f is strict in its second argument, as (+) is,
--- the stack grows by a frame an element on an 'RSlice' and on an 'RFill'.  On
--- 'RRuns' the last runs are folded first, so the stack grows by a frame a
--- run plus a frame for each element of one run.  On GHC HEAD 10.1.20261120
--- (2026-12-20), foldr (+) 0 of [400, 500] Doubles allocated 16.5 bytes an
--- element on a dense view and 0.08 on a view of runs.  Since foldr f z (xs ++
--- ys) == foldr f (foldr f z ys) xs, the slice and the walk could be cut into
--- blocks and the last block folded first, which would bound the stack as on
--- 'RRuns'.  That is left out to limit complication, until the depth becomes a
--- bottleneck for anybody.
+-- the stack grows by a frame an element on an 'RSlice' and on an 'RFill' with
+-- no outer axis.  On 'RRuns' and on an 'RFill' with outer axes, the last runs
+-- and rows are folded first, so the stack grows by a frame a run or a row plus
+-- a frame for each element of one.  On GHC HEAD 10.1.20261120 (2026-12-20),
+-- foldr (+) 0 of [400, 500] Doubles allocated 16.5 bytes an element on a dense
+-- view, 0.08 on a view of runs and 0.1 on a transposed one.  Since foldr f z
+-- (xs ++ ys) == foldr f (foldr f z ys) xs, the slice and the one row could
+-- be cut into blocks and the last block folded first, which would bound the
+-- stack as on 'RRuns'.  That is left out to limit complication, until the depth
+-- becomes a bottleneck for anybody.
 {-# INLINE foldrT #-}
 foldrT
   :: (Vector v, VecElem v a) => ShapeL -> (a -> b -> b) -> b -> T v a -> b
