@@ -231,7 +231,10 @@ normalize a@(A t) = A $ normalizeT (shapeL a) t
 {-# INLINE force #-}
 force :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
          Array sh v a -> Array sh v a
-force a@(A t) = A $ forceT (shapeL a) t
+force a@(A t) = A $
+  -- 'forceT' with the strides forced before the fill, as its comment says.
+  case sizeStridesT sh of (l, !s) -> T s 0 (forcedVectorT sh l t)
+  where sh = shapeL a
 
 -- | Change the shape of an array.  Type error if the arrays have different number of elements.
 -- O(n) or O(1) time.

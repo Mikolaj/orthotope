@@ -2203,11 +2203,14 @@ insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 -- 'sizeStridesT''s, and the vector is filled before the strides are forced.
 -- By 'product' and 'fromVectorT', a walk each, on GHC HEAD 10.1.20261120
 -- (2026-12-16) the specialisation benchmark's forces of empty and small arrays
--- ran 12 to 238 instructions a call more.  Against this form, with the strides
--- forced before the fill, they ran up to 10 fewer and up to 2 more, but GHC
--- allocated 1.5% more compiling Data.Array.Internal.Ranked, its simplifier
--- iterating once more; with the order left to GHC, up to 8 fewer and up to 6
--- more.
+-- ran 12 to 238 instructions a call more.  With the strides forced before the
+-- fill, GHC allocated 1.5% more compiling Data.Array.Internal.Ranked, its
+-- simplifier iterating once more, so RankedG's force takes this form, and
+-- DynamicG's and ShapedG's that one, built of this one's parts: on GHC HEAD
+-- 10.1.20261120 (2026-12-17) the specialisation benchmark's Dynamic and Shaped
+-- forces ran 2 to 10 instructions a call fewer by it, but Shaped's forced empty
+-- ones 1 more.  With the order left to GHC, the forces ran up to 8 fewer and up
+-- to 6 more.
 {-# INLINE forceT #-}
 forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
 forceT sh t = let !(l, s) = sizeStridesT sh

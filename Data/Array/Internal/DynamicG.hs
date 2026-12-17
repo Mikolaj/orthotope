@@ -242,7 +242,9 @@ normalize (A sh t) = A sh $ normalizeT sh t
 -- O(n) time.
 {-# INLINE force #-}
 force :: (Vector v, VecElem v a) => Array v a -> Array v a
-force (A sh t) = A sh $ forceT sh t
+force (A sh t) = A sh $
+  -- 'forceT' with the strides forced before the fill, as its comment says.
+  case sizeStridesT sh of (l, !s) -> T s 0 (forcedVectorT sh l t)
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
