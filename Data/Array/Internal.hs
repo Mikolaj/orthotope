@@ -1885,8 +1885,8 @@ canonicalizeT _ _ axes = axes
 -- Decided on the canonical axes alone ('routeT'), so a unit
 -- dimension's arbitrary stride and a reshape's appended dimensions do
 -- not decide it, and the underlying vector never does: whether a slice
--- is the whole vector is 'wholeOrSliceT''s to see, where the vector is
--- handed out.
+-- is the whole vector is seen where the vector is handed out
+-- ('wholeOrSliceT', 'routeSlicesT').
 --
 -- The uniform run length of a canonical view is the innermost extent
 -- where the innermost stride is 1, and one element otherwise, and the
@@ -2089,11 +2089,22 @@ sliceOfT sh l t@(T _ _ v) = case routeT sh l t of
 -- The slices a route stands for, as the cons and nil of a 'build': one
 -- slice of the vector, one slice per run, or the view filled as one
 -- vector where the uniform run length is one element.
+--
+-- The whole vector has an arm of its own, the consumer being inlined into
+-- each arm.  'wholeOrSliceT' would meet both outcomes in one join point
+-- before the consumer, whose loop then reads the vector's fields as that join
+-- point's parameters, and a boxed element's evaluation stores them into the
+-- stack frame at every element: on GHC HEAD 10.1.20261120 (2026-12-17),
+-- allSameA of [400, 500] equal boxed Doubles ran 15 instructions an element
+-- that way where 12 with the arm, and toUnorderedVectorListT of a view of one
+-- slice allocated 64 bytes a call more.
 {-# INLINE routeSlicesT #-}
 routeSlicesT :: (Vector v, VecElem v a)
              => v a -> Route -> (v a -> b -> b) -> b -> b
 routeSlicesT v route cons nil = case route of
-  RSlice ao l -> cons (wholeOrSliceT ao l v) nil
+  RSlice ao l
+    | ao == 0 && vLength v == l -> cons v nil
+    | otherwise -> cons (vUnsafeSlice ao l v) nil
   RRuns axes ao _ -> runSlicesT axes ao v cons nil
   RFill axes ao l ->
     -- No slice can be taken.  Fill the result through 'vUnsafeFillStrided',
@@ -3165,13 +3176,20 @@ extremumT name op vop sh t@(T _ _ v)
                                            (if started then op acc m else m)
 
 -- The parts in turn, stopping at the first that decides: a slice, or on
--- 'RFill' an element.
+-- 'RFill' an element.  The one slice is taken through 'wholeOrSliceT' and not
+-- through 'routeSlicesT', whose arm for the whole vector, on GHC HEAD
+-- 10.1.20261120 (2026-12-17), had anyA and allA of a Storable [3, 3] view
+-- that takes 'RFill' run 2 instructions a call more, the element walk's
+-- registers allocated otherwise, the walk's Core unchanged.  Boxed views get
+-- that arm's gain from the bangs on the boxed instance's vAny and vAll.
 {-# INLINE anyT #-}
 anyT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
 anyT sh p t@(T _ _ v)
   | l == 0 = False
-  | otherwise = routeFoldT v (cellsRouteT sh l t) (\ s r -> vAny p s || r)
-                           (\ x r -> p x || r) False
+  | otherwise = case cellsRouteT sh l t of
+      RSlice ao n -> vAny p (wholeOrSliceT ao n v)
+      route -> routeFoldT v route (\ s r -> vAny p s || r) (\ x r -> p x || r)
+                          False
   where !l = product sh
 
 -- Folded as 'anyT' folds.
@@ -3179,8 +3197,10 @@ anyT sh p t@(T _ _ v)
 allT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
 allT sh p t@(T _ _ v)
   | l == 0 = True
-  | otherwise = routeFoldT v (cellsRouteT sh l t) (\ s r -> vAll p s && r)
-                           (\ x r -> p x && r) True
+  | otherwise = case cellsRouteT sh l t of
+      RSlice ao n -> vAll p (wholeOrSliceT ao n v)
+      route -> routeFoldT v route (\ s r -> vAll p s && r) (\ x r -> p x && r)
+                          True
   where !l = product sh
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a map, which
