@@ -196,8 +196,9 @@ class Vector v where
 
   -- | Whether reading an element can evaluate it, as at a boxed vector, whose
   -- elements are stored unevaluated: the order-free reductions then fold each
-  -- run of a view of long runs out of line ('runOutOfLineT').  The default,
-  -- False, serves the other instances.
+  -- run of a view of long runs out of line ('runOutOfLineT'), and 'compareT'
+  -- tests whether a part is one element.  The default, False, serves the other
+  -- instances.
   vLazyElems :: v a -> Bool
   {-# INLINE vLazyElems #-}
   vLazyElems _ = False
@@ -499,7 +500,7 @@ sumOverflows ss = sumExtents ss < 0
 equalT :: (Vector v, VecElem v a, Eq a)
        => ShapeL -> ShapeL -> T v a -> T v a -> Bool
 equalT s s' x@(T _ _ vx) y@(T _ _ vy) =
-  shapesRangeT False (foldPartsT (&&) True eqWithT s x y)
+  shapesRangeT False (foldPartsT (&&) True (==) eqWithT s x y)
                (\lo n -> eqWithT vx vy lo (lo + offset y - offset x) n)
                s s' x y
 
@@ -510,20 +511,27 @@ equalShapeT :: (Vector v, VecElem v a, Eq a)
 equalShapeT s x@(T _ _ vx) y@(T _ _ vy)
   | Range lo n <- stridesRangeT s x y =
       eqWithT vx vy lo (lo + offset y - offset x) n
-  | otherwise = foldPartsT (&&) True eqWithT s x y
+  | otherwise = foldPartsT (&&) True (==) eqWithT s x y
 
--- Whether k elements of u from ox and of w from oy are equal.
+-- Whether k elements of u from ox and of w from oy are equal.  The loops
+-- here and in 'compareT' read two slices from 0, which fold ox and oy into
+-- the vectors' own offsets, and 'foldPartsT' compares the parts of one
+-- element, each part of a walk element by element, without a loop.  On GHC
+-- HEAD 10.1.20261120 (2026-12-17), against a loop reading u and w from ox and
+-- oy for every part, == of views of 200000 boxed Doubles ran 0.56 times the
+-- instructions in runs of 1000 and 0.43 times element by element, transposed.
 {-# INLINE eqWithT #-}
 eqWithT :: (Vector v, VecElem v a, Eq a)
         => v a -> v a -> Int -> Int -> Int -> Bool
-eqWithT u w !ox !oy !k = loop u w 0
+eqWithT u w !ox !oy !k = loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
   where loop !u' !w' !i = i >= k
-          || (vUnsafeIndex u' (ox + i) == vUnsafeIndex w' (oy + i)
+          || (vUnsafeIndex u' i == vUnsafeIndex w' i
               && loop u' w' (i + 1))
 
 -- Fold two arrays of the shape given part by part, in the order of their views:
 -- c combines what goWith u w p q n makes of each pair of parts, n elements of u
--- from p and of w from q, e being the result where there are none.  Two views
+-- from p and of w from q, or elemWith of the two elements where a part is one
+-- element, e being the result where there are none.  Two views
 -- of the same strides read their vectors alike, from offsets that may differ,
 -- and fold without the broadcast dimensions, if any, which repeat what the rest
 -- holds, part by part along the route ('routePartsT'), a part being a run or,
@@ -539,25 +547,28 @@ eqWithT u w !ox !oy !k = loop u w 0
 -- Unboxed ones, though 0.96 times at boxed ones.
 {-# INLINE foldPartsT #-}
 foldPartsT :: (Vector v, VecElem v a)
-           => (r -> r -> r) -> r -> (v a -> v a -> Int -> Int -> Int -> r)
+           => (r -> r -> r) -> r -> (a -> a -> r)
+           -> (v a -> v a -> Int -> Int -> Int -> r)
            -> ShapeL -> T v a -> T v a -> r
-foldPartsT c e goWith s x@(T _ _ vx) y@(T _ _ vy)
+foldPartsT c e elemWith goWith s x@(T _ _ vx) y@(T _ _ vy)
   | l == 0 = e
   | strides x == strides y =
       if 0 `notElem` strides x
-      then routePartsT (routeT s l x) part e
+      then routePartsT (routeT s l x) part elemPart e
       else let (_, rs, x') = dropBroadcastT s x
-           in  routePartsT (routeT rs (product rs) x') part e
+           in  routePartsT (routeT rs (product rs) x') part elemPart e
   | otherwise = case (routeT s l x, routeT s l y) of
       (RSlice ox _, RSlice oy _) -> go ox oy l
       (RSlice ox _, ry) ->
         routePartsT ry (\p n rest !q -> go q p n `c` rest (q + n))
+                    (\p rest !q -> elemAt vx vy q p `c` rest (q + 1))
                     (\ !_ -> e) ox
       (rx, ry) ->
         -- One walk of x's parts, against y's slice or y normalized.
         let against !vz !oz =
               routePartsT rx
                           (\p n rest !q -> goWith vx vz p q n `c` rest (q + n))
+                          (\p rest !q -> elemAt vx vz p q `c` rest (q + 1))
                           (\ !_ -> e) oz
         in  case ry of
               RSlice oy _ -> against vy oy
@@ -567,6 +578,8 @@ foldPartsT c e goWith s x@(T _ _ vx) y@(T _ _ vy)
     !d = offset y - offset x
     go = goWith vx vy
     part p n rest = go p (p + d) n `c` rest
+    elemPart p rest = elemAt vx vy p (p + d) `c` rest
+    elemAt u w p q = elemWith (vUnsafeIndex u p) (vUnsafeIndex w q)
 
 -- INLINE: on GHC HEAD (2026-10-10), made INLINABLE as 'equalT' is,
 -- eta-expanded or not, it ran compare of a transposed [400, 500] view of
@@ -584,13 +597,26 @@ foldPartsT c e goWith s x@(T _ _ vx) y@(T _ _ vy)
 {-# INLINE compareT #-}
 compareT :: (Vector v, VecElem v a, Ord a)
             => ShapeL -> T v a -> T v a -> Ordering
-compareT = foldPartsT (Prelude.<>) EQ cmpWith
-  where cmpWith u w !ox !oy !k = loop u w 0
+compareT = foldPartsT (Prelude.<>) EQ compare cmpLazyOr
+  where cmpLazyOr u | vLazyElems u = cmpLazy u
+                    | otherwise = cmpWith u
+        -- At a boxed vector, cmpLazy tests whether a part is one element.  On
+        -- GHC HEAD 10.1.20261120 (2026-12-18), the test takes compare of views
+        -- of 200000 boxed Doubles to 0.63 times the instructions of cmpWith
+        -- alone in runs of 1000 and to 0.81 times in runs of 2.  At Storable
+        -- and Unboxed vectors it costs compare 10 to 13% more instructions in
+        -- runs of 2, and in eqWithT it costs boxed == 8% more there.
+        {-# INLINE cmpLazy #-}
+        cmpLazy u w !ox !oy !k
+          | k == 1 = compare (vUnsafeIndex u ox) (vUnsafeIndex w oy)
+          | otherwise = cmpWith u w ox oy k
+        cmpWith u w !ox !oy !k =
+          loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
           where loop !u' !w' !i
                   | i >= k = EQ
                   | otherwise =
-                      case compare (vUnsafeIndex u' (ox + i))
-                                   (vUnsafeIndex w' (oy + i)) of
+                      case compare (vUnsafeIndex u' i)
+                                   (vUnsafeIndex w' i) of
                         EQ -> loop u' w' (i + 1)
                         o -> o
 
@@ -2171,18 +2197,18 @@ routeSlicesT v route cons nil = case route of
 
 -- INLINE: Route, A3: it takes apart the Route its callers build.
 --
--- The parts of the vector a route reads, in the route's order, as the offset
--- and the length of each, by the step and nil of a right fold: its runs, which
--- on 'RSlice' are the one slice and on 'RFill', where the uniform run length is
--- one element, are its elements.
+-- The parts of the vector a route reads, in the route's order, by the steps and
+-- nil of a right fold: its runs, which on 'RSlice' are the one slice, by step
+-- with the offset and the length of each, and on 'RFill', where the uniform run
+-- length is one element, its elements, by stepElem with the offset of each.
 {-# INLINE routePartsT #-}
-routePartsT :: Route -> (Int -> Int -> b -> b) -> b -> b
-routePartsT route step nil = case route of
+routePartsT :: Route -> (Int -> Int -> b -> b) -> (Int -> b -> b) -> b -> b
+routePartsT route step stepElem nil = case route of
   RSlice ao l -> step ao l nil
   RRuns (Axes _ n (InnerFirst outerAxes)) ao _ ->
     outerOffsetsT outerAxes ao (\p rest -> step p n rest) nil
   RFill (Axes t n (InnerFirst outerAxes)) ao _ ->
-    offsetsT (Axis t n) outerAxes ao (\p rest -> step p 1 rest) nil
+    offsetsT (Axis t n) outerAxes ao stepElem nil
 
 -- Convert an array to one vector holding all the elements in the
 -- natural order.  Dispatches as 'toVectorListT' does, except that a

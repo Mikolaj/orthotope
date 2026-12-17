@@ -140,7 +140,7 @@ fold v r = I.routeFoldT v r (\ s k -> I.vLength s + k) (\ _ k -> k + 1) 0
 -- INLINE: Route, A3: see route.
 {-# INLINE parts #-}
 parts :: v Double -> I.Route -> Int
-parts _ r = I.routePartsT r (\ o l k -> o + l + k) 0
+parts _ r = I.routePartsT r (\ o l k -> o + l + k) (\ o k -> o + 1 + k) 0
 
 -- INLINE: Range, A3: see route.
 {-# INLINE readRange #-}
