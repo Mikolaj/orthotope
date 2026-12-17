@@ -411,11 +411,16 @@ rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
          => ShapeL -> T v a -> ()
 rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   Range lo n -> vRnfSlice lo n v
-  -- An empty view has no element to force; without the test it would build
-  -- the shape and strides without its broadcast dimensions first.
-  NoRange | 0 `elem` sh -> ()
-          | otherwise -> let (_, rsh, r) = dropBroadcastT sh t
-                         in  foldrT rsh (\ x z -> rnf x `seq` z) () r
+  -- An empty view has no element to force; without EmptyRange it would build
+  -- the shape and strides without its broadcast dimensions first.  A test of
+  -- the shape here, for the empty views readRangeT finds no slice of, cost
+  -- every other view it finds none of the walk: on GHC HEAD 10.1.20261120
+  -- (2026-12-17) the specialisation benchmark's forced boxed Dynamic and Ranked
+  -- arrays ran up to 124 instructions a call more with it, their empty ones up
+  -- to 51 more, and Shaped's small ones up to 16 more.
+  EmptyRange -> ()
+  NoRange -> let (_, rsh, r) = dropBroadcastT sh t
+             in  foldrT rsh (\ x z -> rnf x `seq` z) () r
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
@@ -650,19 +655,24 @@ toListT sh a@(T _ _ v)
 
 -- Unmaterialized: as 'Route' is.
 -- | The contiguous slice of its vector holding exactly the elements a view
--- accesses: its start and its length, or NoRange; each function returning one
--- says in its comment when it returns NoRange.
-data Range = Range !Int !Int | NoRange
+-- accesses: its start and its length, EmptyRange where it found it accesses
+-- none, or NoRange; each function returning one says in its comment when it
+-- returns NoRange.  EmptyRange is told apart for 'rnfViewT' alone, every other
+-- client taking it as NoRange: the functions returning one meet an extent of 0
+-- in tests they make anyway.
+data Range = Range !Int !Int | EmptyRange | NoRange
   deriving (Eq, Show)
 
 -- INLINE: Range, A3: it returns the Range its callers take apart.
 --
 -- The start and length of the contiguous slice of the vector holding exactly
 -- the elements the array accesses, broadcasts and overlapping windows included,
--- and NoRange if it accesses no element or skips one.  Over the axes sorted as
--- 'unorderedRouteT' sorts them, innermost first by absolute stride, the array
--- accesses one contiguous slice if each stride is at most one more than the
--- reach of the axes inside it.
+-- EmptyRange if it accesses no element, and NoRange if it skips one, an empty
+-- view of rank 4 or more included where the walk meets an axis that skips
+-- before one of extent 0.  Over the axes sorted as 'unorderedRouteT' sorts
+-- them, innermost first by absolute stride, the array accesses one contiguous
+-- slice if each stride is at most one more than the reach of the axes inside
+-- it.
 {-# INLINE readRangeT #-}
 readRangeT :: ShapeL -> T v a -> Range
 readRangeT [n] (T [s] ao _) = range3T n s 1 1 1 1 ao
@@ -673,7 +683,8 @@ readRangeT sh (T ats ao _) = case reachAxesAndStartT [] ao ats sh of
   (a : axs, lo) -> case sortAxesT a [] axs of
     Axes st n (InnerFirst outer) -> go lo 0 st n outer
   where go !lo !hi !st !n axs
-          | n == 0 || st > hi + 1 = NoRange
+          | n == 0 = EmptyRange
+          | st > hi + 1 = NoRange
           | otherwise = let !hi' = hi + (n - 1) * st in case axs of
               Axis st' n' : axs' -> go lo hi' st' n' axs'
               [] -> Range lo (hi' + 1)
@@ -723,12 +734,12 @@ shapesRangeT differ none range sh@(n1 : sh1) (m1 : sh1') x y
         -- the Range built, 24 bytes at rank 5.
         {-# INLINE fromRange #-}
         fromRange (Range lo n) = range lo n
-        fromRange NoRange = none
+        fromRange _ = none
 shapesRangeT differ none range sh sh' x y
   | sh /= sh' = differ
   | strides x == strides y = case readRangeT sh x of
       Range lo n -> range lo n
-      NoRange -> none
+      _ -> none
   | otherwise = none
 
 -- INLINE: Range, A3: it returns the Range its callers take apart.
@@ -754,7 +765,7 @@ stridesRangeT sh x y | strides x == strides y = readRangeT sh x
 {-# INLINE range3T #-}
 range3T :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Range
 range3T n1 !s1 n2 !s2 n3 !s3 ao
-  | n1 == 0 || n2 == 0 || n3 == 0 = NoRange
+  | n1 == 0 || n2 == 0 || n3 == 0 = EmptyRange
   | s3 == 1 && s2 == n3 && s1 == n2 * n3 = Range ao (n1 * n2 * n3)
   | a1 <= 1 + lt a2 a1 r2 + lt a3 a1 r3 && a2 <= 1 + le a1 a2 r1 + lt a3 a2 r3
     && a3 <= 1 + le a1 a3 r1 + le a2 a3 r2 =
@@ -2259,9 +2270,9 @@ absAxesAndStartT axes off _ _ = (axes, off)
 -- range is the same without it.  Kept, such axes go through the sort and the
 -- merge: on GHC HEAD 10.1.20261120 (2026-12-16) a boxed scalar view windowed
 -- to rank 4 and forced ran 993 instructions a call with them and 514 without.
--- An axis of extent 0 is kept, for the walk to return NoRange at it, and every
--- stride is forced, as there.  A positive stride meets one comparison, as
--- there, the test for 0 sitting under the test for a negative stride, which
+-- An axis of extent 0 is kept, for the walk to return EmptyRange at it, and
+-- every stride is forced, as there.  A positive stride meets one comparison,
+-- as there, the test for 0 sitting under the test for a negative stride, which
 -- meets two: 4 instructions a call more on a window of a view flipped at rank
 -- 2.
 reachAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)

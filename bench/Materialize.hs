@@ -20,8 +20,9 @@
 -- handed to 'built', a function out of line, which builds it.  Where the two
 -- agree, the call as compiled built it too; where it did not, they part by the
 -- value's size: 24 bytes a Range or an RSlice, 32 an Axes, 64 an RRuns or an
--- RFill with its Axes, and none a NoRange, which is static.  The views of the
--- large size give the same differences, so the small size's alone are probed.
+-- RFill with its Axes, and none a NoRange or an EmptyRange, static both.  The
+-- views of the large size give the same differences, so the small size's alone
+-- are probed.
 {-# LANGUAGE FlexibleContexts #-}
 module Materialize (Probe (..), probes, probesU) where
 
@@ -245,6 +246,7 @@ routeSum r = case r of
 rangeSum :: I.Range -> Int
 rangeSum r = case r of
   I.Range o l -> o + l
+  I.EmptyRange -> 0
   I.NoRange -> 0
 
 -- INLINE: Axes, A3: it takes apart the Axes its callers build.
