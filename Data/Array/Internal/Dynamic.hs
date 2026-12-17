@@ -213,11 +213,15 @@ instance Vector V.Vector where
   -- views of 200000 Doubles, they ran 0.96 of the instructions of vector's own
   -- at -O1 and as many with -fspec-constr, so they stand in for the SpecConstr
   -- that -O1 leaves off; their times, varying from run to run by up to 1.55
-  -- times, showed no difference.
+  -- times, showed no difference.  The bangs are there as vMaximum's are:
+  -- without them a branch of the case on whether one slice is the whole vector
+  -- ('wholeOrSliceT') called a copy of the loop floated out to the top level,
+  -- and on GHC HEAD 10.1.20261120 (2026-12-17) anyA and allA of boxed [3, 3]
+  -- views of one slice ran 8 instructions a call more.
   {-# INLINE vAll #-}
-  vAll = genericAll
+  vAll q !v = genericAll q v
   {-# INLINE vAny #-}
-  vAny = genericAny
+  vAny q !v = genericAny q v
   -- The element stored, unforced, read through unsafeIndexM, which hands it on
   -- without the thunk of the read that vUnsafeIndex would leave in a list of a
   -- view's elements ('elemsT').
