@@ -398,8 +398,9 @@ append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   -- before the empty cases too, which ran up to 9 instructions a call more, on
   -- GHC HEAD 10.1.20261019 (2026-10-23).
   | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
-  , let (l, st) = sizeStridesT rsh =
-    A rsh $ T st 0 $ vUnsafeConcatViewsN l [(sa:sh, ta), (sb:sh', tb)]
+  , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
+    A rsh $ T st 0 $
+      vUnsafeConcatViewsN l [(sa * m, sa:sh, ta), (sb * m, sb:sh', tb)]
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- INLINE: by the measurement in the module's header, not for fusion: its list
@@ -424,7 +425,9 @@ concatOuter as | natT @n == 0 = error $ "concatOuter: rank 0 array " ++ show shs
                    ++ show (map head shs)
                | badShape sh' = error $ "concatOuter: bad shape " ++ show sh'
                | otherwise = A sh' $ T st 0 $
-                   vUnsafeConcatViewsN l $ map (\ (A s t) -> (s, t)) as
+                   -- The head of the strides is the size of an inner array.
+                   vUnsafeConcatViewsN l $
+                     map (\ (A s t) -> (head s * head st, s, t)) as
   where shs@(sh:_) = map shapeL as
         n = sumExtents (map head shs)
         sh' = n : tail sh
@@ -674,12 +677,13 @@ ravelOuterOf name osh sh w as
   | length sh' /= natT @m =
       error $ name ++ ": rank mismatch " ++ show (sh', natT @m)
   -- The rest as at DynamicG's ravelOuterOf.
-  | otherwise = let v = vUnsafeConcatViewsN l $ map vec as
+  | otherwise = let !m = product sh
+                    v = vUnsafeConcatViewsN l $ map (vec m) as
                 in  vLength v `seq` A sh' (T st 0 v)
   where sh' = osh ++ sh
         (l, st) = sizeStridesT sh'
-        vec x = case w x of
-          A s t | s == sh -> (sh, t)
+        vec m x = case w x of
+          A s t | s == sh -> (m, sh, t)
                 | otherwise ->
                     error $ name ++ ": non-conforming inner dimensions: "
                       ++ show [sh, s]

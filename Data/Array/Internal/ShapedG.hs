@@ -454,10 +454,10 @@ concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
 unsafeFromVector :: forall sh v a . Shape sh => v a -> Array sh v a
 unsafeFromVector = A . fromVectorT (shapeT @sh)
 
--- An array as its shape and T, for 'vUnsafeConcatViewsN'.
+-- An array as its size, shape and T, for 'vUnsafeConcatViewsN'.
 {-# INLINE viewOfA #-}
-viewOfA :: Shape sh => Array sh v a -> (ShapeL, T v a)
-viewOfA a@(A t) = (shapeL a, t)
+viewOfA :: forall sh v a . Shape sh => Array sh v a -> (Int, ShapeL, T v a)
+viewOfA (A t) = (sizeT @sh, shapeT @sh, t)
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array
 -- into the outermost dimension of the result array.  All the arrays have the

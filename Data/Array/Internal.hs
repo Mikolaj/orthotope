@@ -284,14 +284,15 @@ class Vector v where
   {-# INLINE vUnsafeUpdateOwned #-}
   vUnsafeUpdateOwned = vUpdate
 
-  -- | Concatenate views, each given as its shape and T, whose sizes sum
+  -- | Concatenate views, each given as its size, shape and T, whose sizes sum
   -- to the count given first, each in row-major order.  The contract is
   -- 'vUnsafeConcatN''s.  The default concatenates the views' 'toVectorT'; the
   -- vector instances write each view into the result by
   -- 'genericUnsafeConcatViewsN', as 'vConcatPadN' writes its views.
-  vUnsafeConcatViewsN :: (VecElem v a) => Int -> [(ShapeL, T v a)] -> v a
+  vUnsafeConcatViewsN :: (VecElem v a) => Int -> [(Int, ShapeL, T v a)] -> v a
   {-# INLINE vUnsafeConcatViewsN #-}
-  vUnsafeConcatViewsN n = vUnsafeConcatN n . map (uncurry toVectorT)
+  vUnsafeConcatViewsN n =
+    vUnsafeConcatN n . map (\ (_, sh, t) -> toVectorT sh t)
 
 class None a
 instance None a
@@ -1216,11 +1217,12 @@ genericMapStrided mode f sh (T ss1 o1 v1) = VG.create $ do
 -- first, the instance's wrapper of 'genericUnsafeFillStridedInto'.
 {-# INLINE genericUnsafeConcatViewsN #-}
 genericUnsafeConcatViewsN :: (VG.Vector w a)
-                          => FillInto w a -> Int -> [(ShapeL, T w a)] -> w a
+                          => FillInto w a -> Int -> [(Int, ShapeL, T w a)]
+                          -> w a
 genericUnsafeConcatViewsN fillInto n vs = VG.create $ do
   out <- VGM.unsafeNew n
   let {-# INLINE step #-}
-      step v k = \ !i -> writeViewT fillInto out n v i >>= k
+      step (m, sh, t) k = \ !i -> writeViewT fillInto out n m sh t i >>= k
   foldr step (\ !i -> assert (i == n) $ return ()) vs 0
   return out
 
@@ -1668,16 +1670,16 @@ genericFillInto !copyRun axes@(Axes st n _) !ao !l !v out !p
   | otherwise = VG.unsafeCopy (VGM.unsafeSlice p l out)
                               (genericUnsafeFillStrided copyRun axes ao l v)
 
--- A view, given as its shape and T, written into a buffer of the count given
--- from a position, one slice copied and any other view filled by the fill
+-- A view, given as its size, shape and T, written into a buffer of the count
+-- given from a position, one slice copied and any other view filled by the fill
 -- given, and the position past it.
 {-# INLINE writeViewT #-}
 writeViewT :: (VG.Vector w a)
-           => FillInto w a -> VG.Mutable w s a -> Int -> (ShapeL, T w a) -> Int
-           -> ST s Int
-writeViewT fillInto out n (sh, t@(T _ _ v)) !i = case product sh of
-  0 -> return i
-  m -> do
+           => FillInto w a -> VG.Mutable w s a -> Int -> Int -> ShapeL -> T w a
+           -> Int -> ST s Int
+writeViewT fillInto out n !m sh t@(T _ _ v) !i
+  | m == 0 = return i
+  | otherwise = do
     assert (i + m <= n) $ case routeT sh m t of
       RSlice ao _ -> VG.unsafeCopy (VGM.unsafeSlice i m out)
                                    (VG.unsafeSlice ao m v)
@@ -1700,7 +1702,8 @@ genericConcatPadN fillInto n x ps = VG.create $ do
       step (Left m) k = \ !i -> do
         assert (i + m <= n) $ VGM.set (VGM.unsafeSlice i m out) x
         k (i + m)
-      step (Right v) k = \ !i -> writeViewT fillInto out n v i >>= k
+      step (Right (sh, t)) k = \ !i ->
+        writeViewT fillInto out n (product sh) sh t i >>= k
   foldr step (\ !i -> assert (i == n) $ return ()) ps 0
   return out
 
