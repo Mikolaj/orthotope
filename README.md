@@ -397,13 +397,13 @@ for shaped arrays.
 
 `cabal test` runs the test suite, whose top-level groups are `Dynamic`,
 `DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
-`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects tests by a
-pattern; one that starts with `/` matches the start of a test's path, so
-`-t /Ranked` selects `RankedS`, `RankedU` and `RankedG` too, where
-`-t '/Ranked/*'` selects `Ranked` alone. `-l` lists the tests.
+`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects the tests whose
+name, or that of a group they are in, contains the text given: `-t Ranked`
+selects `RankedS`, `RankedU` and `RankedG` too, and the rows of `BenchRows`
+named for them. `-l` lists the tests.
 
 ```
-cabal test --test-options='-t /BenchViews'
+cabal test --test-options='-t BenchViews'
 ```
 
 `cabal bench` runs the benchmark `specialisation`, which prints the time and
