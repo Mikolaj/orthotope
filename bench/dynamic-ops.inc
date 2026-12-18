@@ -6,8 +6,8 @@
 -- modules at the boxed and Storable kinds, and SHD and FLATD the Shaped shapes
 -- of the view and of its elements in a row.  The call of convertE into CR is at
 -- a rank one past the view's, so that it fails.  After an operation's call come
--- those of the arms it leaves untaken, each named for its operation and its
--- arm; at ROWS 0 only the calls an empty array takes.
+-- those of the arms it leaves untaken, each named for its operation and its arm
+-- or input; at ROWS 0 only the calls an empty array takes.
 OPS :: Form -> View -> [Call]
 OPS form view =
   [ callOnce "size" (\ a -> ARR.size a) t
@@ -19,8 +19,19 @@ OPS form view =
   , callOnce "fromList.map" (\ xs -> ARR.fromList [ROWS, cols] (map (+ 1) xs))
                             (take (ROWS * cols) elemsFrom)
   , call "toVector" (\ a -> ARR.toVector a) t
+#if ROWS > 0
+  , callOnce "toVector.word8" (\ a -> ARR.toVector a) w8
+  , callOnce "toVector.int16" (\ a -> ARR.toVector a) i16
+  , callOnce "toVector.bool" (\ a -> ARR.toVector a) bo
+  , callOnce "toVector.double" (\ a -> ARR.toVector a) db
+  , callOnce "toVector.complex" (\ a -> ARR.toVector a) cx
+#endif
   , call "toUnorderedVectorT"
          (\ (IARR.A (DG.A sh u)) -> I.toUnorderedVectorT sh u) t
+#if ROWS > 0
+  , callOnce "toUnorderedVectorT.short"
+         (\ (IARR.A (DG.A sh u)) -> I.toUnorderedVectorT sh u) t2
+#endif
   , call "toUnorderedVectorListT"
          (\ (IARR.A (DG.A sh u)) -> I.toUnorderedVectorListT sh u) t
   , callOnce "fromVector" (\ v -> ARR.fromVector [ROWS, cols] v)
@@ -54,9 +65,16 @@ OPS form view =
   , call "pad" (\ a -> ARR.pad [(0, 1), (1, 1)] 0 a) t
   , callOnce "pad.none" (\ a -> ARR.pad [(0, 0), (0, 0)] 0 a) t
   , call "pad.outer" (\ a -> ARR.pad [(1, 1)] 0 a) t
+#if ROWS > 0
+  , callOnce "pad.outer.double" (\ a -> ARR.pad [(1, 1)] 0 a) db
+#endif
   , call "pad.rank3" (\ a -> ARR.pad [(0, 0), (1, 1), (1, 1)] 0 a) t31
   , call "mapA" (\ a -> ARR.mapA (+ 1) a) t
   , call "mapA.column" (\ a -> ARR.mapA (+ 1) a) tc
+#if ROWS > 0
+  , callOnce "mapA.short" (\ a -> ARR.mapA (+ 1) a) t2t
+  , callOnce "mapA.short.rank3" (\ a -> ARR.mapA (+ 1) a) t2w
+#endif
   , call "zipWithA" (\ (a, b) -> ARR.zipWithA (+) a b) (t, tn)
   , call "zipWithA.singleR" (\ a -> ARR.zipWithA (+) a c) t
   , call "zipWith3A" (\ (a, b) -> ARR.zipWith3A (\ x y z -> x + y + z) a b a)
@@ -72,6 +90,7 @@ OPS form view =
 #if ROWS > 0
   , callOnce "append.emptyL" (\ a -> ARR.append e a) t
   , callOnce "append.emptyR" (\ a -> ARR.append a e) t
+  , callOnce "append.double" (\ a -> ARR.append a a) db
 #endif
   , call "concatOuter" (\ (a, b) -> ARR.concatOuter [a, b]) (t, tn)
   , callOnce "concatOuter.one" (\ a -> ARR.concatOuter [a]) t
@@ -82,6 +101,7 @@ OPS form view =
          t
   , call "ravel" (\ a -> ARR.ravel a) (ARR.unravel t)
   , call "ravel.one" (\ a -> ARR.ravel a) (ARR.unravel t1)
+  , callOnce "ravel.rev" (\ a -> ARR.ravel a) (B.rev [0] (ARR.unravel t))
 #endif
   , call "unravel" (\ a -> ARR.unravel a) t
 #if ROWS > 0
@@ -114,17 +134,34 @@ OPS form view =
   , call "allSameA" (\ a -> ARR.allSameA a) same
 #if ROWS > 0
   , callOnce "allSameA.tiers" (\ a -> ARR.allSameA a) tw
+  , callOnce "allSameA.short" (\ a -> ARR.allSameA a) s2
+  , callOnce "allSameA.bool" (\ a -> ARR.allSameA a) fls
+  , callOnce "allSameA.int16" (\ a -> ARR.allSameA a) i16a
 #endif
   , call "sumA" (\ a -> ARR.sumA a) t
   , call "productA" (\ a -> ARR.productA a) t
 #if ROWS > 0
+  , callOnce "sumA.short" (\ a -> ARR.sumA a) t2
+  , callOnce "sumA.stride2" (\ a -> ARR.sumA a) ta
+  , callOnce "sumA.word8" (\ a -> ARR.sumA a) w8
+  , callOnce "sumA.int16" (\ a -> ARR.sumA a) i16
+  , callOnce "productA.word8" (\ a -> ARR.productA a) w8
+  , callOnce "productA.int16" (\ a -> ARR.productA a) i16
   , call "maximumA" (\ a -> ARR.maximumA a) t
   , callOnce "maximumA.one" (\ a -> ARR.maximumA a) t11
+  , callOnce "maximumA.short" (\ a -> ARR.maximumA a) t2
   , call "maximumA.rank5" (\ a -> ARR.maximumA a) tx
   , call "minimumA" (\ a -> ARR.minimumA a) t
+  , callOnce "minimumA.short" (\ a -> ARR.minimumA a) t2
 #endif
   , call "anyA" (\ a -> ARR.anyA (> 2) a) t
+#if ROWS > 0
+  , callOnce "anyA.short" (\ a -> ARR.anyA (> 2) a) t2
+#endif
   , call "allA" (\ a -> ARR.allA (< 2) a) t
+#if ROWS > 0
+  , callOnce "allA.short" (\ a -> ARR.allA (< 2) a) t2
+#endif
   , call "broadcast" (\ a -> ARR.broadcast [1, 2, 3] [2, 2, ROWS, cols, 2] a) t3
 #if ROWS > 0
   , call "update" (\ a -> ARR.update a [(ielem, 9)]) t
@@ -234,6 +271,39 @@ OPS form view =
   tnr = ARR.slice [(0, ROWS), (0, cols - 1)] t
   tc = ARR.slice [(0, ROWS), (0, 1)] t
 #if ROWS > 0
+  -- The view's first two rows, which lie in its vector as runs of two elements,
+  -- a row's length of them, on the one view their calls run on, and those rows
+  -- as columns, so that each run is a row; the first two rows of the view of
+  -- elements all alike; the first and the third of the view's rows as columns,
+  -- so that a row's two elements lie two apart; and, of the view transposed,
+  -- rows cut out of wider ones at elements of one byte and of two and at Bool,
+  -- the last array's elements all alike.
+  t2 = ARR.slice [(0, 2)] t
+  t2t = ARR.transpose [1, 0] t2
+  s2 = ARR.slice [(0, 2)] same
+  ta = ARR.stride [1, 2] (ARR.slice [(0, cols), (0, 3)]
+                                    (ARR.transpose [1, 0] t))
+  es = ARR.toList (ARR.transpose [1, 0] t)
+  w8 = ARR.slice [(0, cols), (0, runW)]
+         (ARR.fromList [cols, ROWS] (whole es)) :: ARR.Array Word8
+  i16 = ARR.slice [(0, cols), (0, runW)]
+         (ARR.fromList [cols, ROWS] (whole es)) :: ARR.Array Int16
+  bo = ARR.slice [(0, cols), (0, runB)]
+         (ARR.fromList [cols, ROWS] (map (> 0.5) es)) :: ARR.Array Bool
+  fls = ARR.slice [(0, cols), (0, runW)]
+         (ARR.fromList [cols, ROWS] (map (> 2) es)) :: ARR.Array Bool
+  -- The view's first two rows as columns in windows of two, three axes whose
+  -- rows are the runs of two elements; and, of the view transposed, rows cut
+  -- out of wider ones at Int16s all alike, at Doubles, at the length of the
+  -- Bools that differ, and, shorter, at Complex Doubles.
+  t2w = ARR.window [2] t2t
+  i16a = ARR.slice [(0, cols), (0, runW)]
+         (ARR.fromList [cols, ROWS] (map (const 7) es)) :: ARR.Array Int16
+  db = ARR.slice [(0, cols), (0, runB)]
+         (ARR.fromList [cols, ROWS] es) :: ARR.Array Double
+  cx = ARR.slice [(0, cols), (0, runZ)]
+         (ARR.fromList [cols, ROWS] (map (:+ 1) es))
+           :: ARR.Array (Complex Double)
   -- The view's first row alone, its first element alone, the view with an
   -- element changed, an array of no rows to append the view to, the first rows
   -- of the view and of its order's, and the view's first row reshaped to the

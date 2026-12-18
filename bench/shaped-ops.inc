@@ -4,11 +4,11 @@
 -- internal module, CONV the module of the kind convert converts to, BOXED or
 -- STORABLE defined at those kinds, CD and CR the kind's Dynamic and Ranked
 -- modules at the boxed and Storable kinds, and SHT, FLAT, ROW1, SL, CAT, NN,
--- SHR, SLR, SHW, SH3, SH13, SH5, SHB, SHO, WINO, COL1, EMP, SLNR, SLC, TW4 to
--- TW6 and TWN the type arguments of the size.  After an operation's call come
--- those of the arms it leaves untaken, each named for its operation and its
--- arm; at ROWS 0 only the calls an empty array takes, on every view but the
--- window, whose type has no array of no rows.
+-- SHR, SLR, SHW, SH3, SH13, SH5, SHB, SHO, WINO, COL1, EMP, SLNR, SLC, SLA,
+-- SLW, SLB, SLZ, TW4 to TW6 and TWN the type arguments of the size.  After an
+-- operation's call come those of the arms it leaves untaken, each named for
+-- its operation and its arm or input; at ROWS 0 only the calls an empty array
+-- takes, on every view but the window, whose type has no array of no rows.
 OPS :: Form -> View -> [Call]
 OPS form view =
   [ callOnce "size" (\ a -> ARR.size a) t
@@ -20,8 +20,19 @@ OPS form view =
   , callOnce "fromList.map" (\ xs -> ARR.fromList @SH (map (+ 1) xs))
                             (take (ROWS * cols) elemsFrom)
   , call "toVector" (\ a -> ARR.toVector a) t
+#if ROWS > 0
+  , callOnce "toVector.word8" (\ a -> ARR.toVector a) w8
+  , callOnce "toVector.int16" (\ a -> ARR.toVector a) i16
+  , callOnce "toVector.bool" (\ a -> ARR.toVector a) bo
+  , callOnce "toVector.double" (\ a -> ARR.toVector a) db
+  , callOnce "toVector.complex" (\ a -> ARR.toVector a) cx
+#endif
   , call "toUnorderedVectorT"
          (\ (IARR.A a@(SG.A u)) -> I.toUnorderedVectorT (SG.shapeL a) u) t
+#if ROWS > 0
+  , callOnce "toUnorderedVectorT.short"
+         (\ (IARR.A a@(SG.A u)) -> I.toUnorderedVectorT (SG.shapeL a) u) t2
+#endif
   , call "toUnorderedVectorListT"
          (\ (IARR.A a@(SG.A u)) -> I.toUnorderedVectorListT (SG.shapeL a) u) t
   , callOnce "fromVector" (\ v -> ARR.fromVector @SH v) (ARR.toVector d)
@@ -60,9 +71,16 @@ OPS form view =
   , call "pad" (\ a -> ARR.pad @Pads 0 a) t
   , callOnce "pad.none" (\ a -> ARR.pad @Pads0 0 a `asTypeOf` t) t
   , call "pad.outer" (\ a -> ARR.pad @Pads1 0 a) t
+#if ROWS > 0
+  , callOnce "pad.outer.double" (\ a -> ARR.pad @Pads1 0 a) db
+#endif
   , call "pad.rank3" (\ a -> ARR.pad @Pads3 0 a) t31
   , call "mapA" (\ a -> ARR.mapA (+ 1) a) t
   , call "mapA.column" (\ a -> ARR.mapA (+ 1) a) tc
+#if ROWS > 0
+  , callOnce "mapA.short" (\ a -> ARR.mapA (+ 1) a) t2t
+  , callOnce "mapA.short.rank3" (\ a -> ARR.mapA (+ 1) a) t2w
+#endif
   , call "zipWithA" (\ (a, b) -> ARR.zipWithA (+) a b) (t, tn)
   , call "zipWithA.singleR" (\ a -> ARR.zipWithA (+) a c) t
   , call "zipWith3A" (\ (a, b) -> ARR.zipWith3A (\ x y z -> x + y + z) a b a)
@@ -78,6 +96,7 @@ OPS form view =
 #if ROWS > 0
   , callOnce "append.emptyL" (\ a -> ARR.append e a) t
   , callOnce "append.emptyR" (\ a -> ARR.append a e) t
+  , callOnce "append.double" (\ a -> ARR.append a a) db
 #endif
   , call "concatOuter" (\ (a, b) -> ARR.concatOuter @CAT [a, b]) (t, tn)
   , callOnce "concatOuter.one" (\ a -> ARR.concatOuter @ROWS [a]) t
@@ -93,6 +112,7 @@ OPS form view =
   , call "ravel" (\ a -> ARR.ravel a) (ARR.unravel t)
 #if ROWS > 0
   , call "ravel.one" (\ a -> ARR.ravel a) (ARR.unravel t1)
+  , callOnce "ravel.rev" (\ a -> ARR.ravel a) (B.rev @(Vec 0) (ARR.unravel t))
 #endif
   , call "unravel" (\ a -> ARR.unravel a) t
 #if ROWS > 0
@@ -136,17 +156,34 @@ OPS form view =
   , call "allSameA" (\ a -> ARR.allSameA a) same
 #if ROWS > 0
   , callOnce "allSameA.tiers" (\ a -> ARR.allSameA a) tw
+  , callOnce "allSameA.short" (\ a -> ARR.allSameA a) s2
+  , callOnce "allSameA.bool" (\ a -> ARR.allSameA a) fls
+  , callOnce "allSameA.int16" (\ a -> ARR.allSameA a) i16a
 #endif
   , call "sumA" (\ a -> ARR.sumA a) t
   , call "productA" (\ a -> ARR.productA a) t
 #if ROWS > 0
+  , callOnce "sumA.short" (\ a -> ARR.sumA a) t2
+  , callOnce "sumA.stride2" (\ a -> ARR.sumA a) ta
+  , callOnce "sumA.word8" (\ a -> ARR.sumA a) w8
+  , callOnce "sumA.int16" (\ a -> ARR.sumA a) i16
+  , callOnce "productA.word8" (\ a -> ARR.productA a) w8
+  , callOnce "productA.int16" (\ a -> ARR.productA a) i16
   , call "maximumA" (\ a -> ARR.maximumA a) t
   , callOnce "maximumA.one" (\ a -> ARR.maximumA a) t11
+  , callOnce "maximumA.short" (\ a -> ARR.maximumA a) t2
   , call "maximumA.rank5" (\ a -> ARR.maximumA a) tx
   , call "minimumA" (\ a -> ARR.minimumA a) t
+  , callOnce "minimumA.short" (\ a -> ARR.minimumA a) t2
 #endif
   , call "anyA" (\ a -> ARR.anyA (> 2) a) t
+#if ROWS > 0
+  , callOnce "anyA.short" (\ a -> ARR.anyA (> 2) a) t2
+#endif
   , call "allA" (\ a -> ARR.allA (< 2) a) t
+#if ROWS > 0
+  , callOnce "allA.short" (\ a -> ARR.allA (< 2) a) t2
+#endif
   , call "broadcast" (\ a -> ARR.broadcast @Bc123 @SHB a) t3
 #if ROWS > 0
   , call "update" (\ a -> ARR.update a [(ielem, 9)]) t
@@ -261,6 +298,30 @@ OPS form view =
   -- only by rows under ROWS > 0.
   row = ARR.index t 0
 #if ROWS > 0
+  -- The view's first two rows, which lie in its vector as runs of two elements,
+  -- a row's length of them, on the one view their calls run on, and those rows
+  -- as columns, so that each run is a row; the first two rows of the view of
+  -- elements all alike; the first and the third of the view's rows as columns,
+  -- so that a row's two elements lie two apart; and, of the view transposed,
+  -- rows cut out of wider ones at elements of one byte and of two and at Bool,
+  -- the last array's elements all alike.
+  t2 = ARR.slice @Sl2 t
+  t2t = ARR.transpose @Perm t2
+  s2 = ARR.slice @Sl2 same
+  ta = ARR.stride @Str12 (ARR.slice @SLA (ARR.transpose @Perm t))
+  es = ARR.toList (ARR.transpose @Perm t)
+  w8 = ARR.slice @SLW (ARR.fromList @SHT (whole es :: [Word8]))
+  i16 = ARR.slice @SLW (ARR.fromList @SHT (whole es :: [Int16]))
+  bo = ARR.slice @SLB (ARR.fromList @SHT (map (> 0.5) es :: [Bool]))
+  fls = ARR.slice @SLW (ARR.fromList @SHT (map (> 2) es :: [Bool]))
+  -- The view's first two rows as columns in windows of two, three axes whose
+  -- rows are the runs of two elements; and, of the view transposed, rows cut
+  -- out of wider ones at Int16s all alike, at Doubles, at the length of the
+  -- Bools that differ, and, shorter, at Complex Doubles.
+  t2w = ARR.window @(Vec 2) t2t
+  i16a = ARR.slice @SLW (ARR.fromList @SHT (map (const 7) es :: [Int16]))
+  db = ARR.slice @SLB (ARR.fromList @SHT es)
+  cx = ARR.slice @SLZ (ARR.fromList @SHT (map (:+ 1) es :: [Complex Double]))
   -- The view's first row alone, its first element alone, the view with an
   -- element changed, an array of no rows to append the view to, its first row
   -- reshaped to the view's rank, and the first row of the view's order.

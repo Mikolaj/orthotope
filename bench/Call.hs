@@ -17,7 +17,7 @@
 -- test alike.
 {-# LANGUAGE ExistentialQuantification #-}
 module Call ( Call (..), call, callOnce, Form (..), View (..), views, viewName
-            , n, elemsLarge, elemsFrom, axes
+            , n, elemsLarge, elemsFrom, whole, axes
             , Size (..), sizeLarge, sizeSmall, sizeEmpty
             , allocatedSecond ) where
 
@@ -50,8 +50,9 @@ call :: (NFData a, NFData b, Eq b, Show b, Typeable b, Summed b)
 call nm f x = Call nm f x (\ y -> summed (inline f y)) False
 
 -- | A call that runs on one view, 'Strided': one whose input is no view, whose
--- arm accesses none of it, or whose arms another row takes on every view, as
--- that of < does the arms of <=, >, >=, max and min.
+-- arm accesses none of it or only an outer array that lies alike on every view,
+-- or whose arms another row takes on every view, as that of < does the arms of
+-- <=, >, >=, max and min.
 {-# INLINE callOnce #-}
 callOnce :: (NFData a, NFData b, Eq b, Show b, Typeable b, Summed b)
          => String -> (a -> b) -> a -> Call
@@ -103,26 +104,34 @@ elemsFrom :: [Double]
 elemsFrom = [ fromIntegral ((i * 2654435761) `mod` 1000003) / 1000003
             | i <- [0 :: Int ..] ]
 
+-- | The elements as whole numbers, spread over [0, 200).
+whole :: Integral a => [Double] -> [a]
+whole = map (truncate . (* 200))
+
 -- | The axes of the large shape's 'Strided' view, [500, 400] transposed:
 -- the inner dimension at stride 400, the outer at stride 1.
 axes :: Axes
 axes = Axes 400 500 (InnerFirst [Axis 1 400])
 
--- | A size's values but its rows, which the preprocessor's conditions read
--- and so stay a macro: the columns, a row, an element's index, the rows a slice
--- keeps, the elements per pair update2000 builds, and the elements of six
--- windows' input and the lengths of the three that differ between sizes.
-data Size = Size { cols, irow :: Int, ielem :: [Int], sliceRows, perPair, twn
-                 , tw4, tw5, tw6 :: Int }
+-- | A size's values but its rows, which the preprocessor's conditions read and
+-- so stay a macro: the columns, a row, an element's index, the rows a slice
+-- keeps, the elements per pair update2000 builds, the lengths of the rows cut
+-- out of wider ones at elements of one or two bytes, at Bool and Double and at
+-- Complex Double, and the elements of six windows' input and the lengths of the
+-- three that differ between sizes.
+data Size = Size { cols, irow :: Int, ielem :: [Int], sliceRows, perPair
+                 , runW, runB, runZ, twn, tw4, tw5, tw6 :: Int }
 
 -- | The large size, [400, 500], the small, [3, 3], and the empty, [0, 3],
 -- the small size's values, of which its calls read only the columns
 -- and perPair.
 sizeLarge, sizeSmall, sizeEmpty :: Size
 sizeLarge = Size { cols = 500, irow = 7, ielem = [3, 4], sliceRows = 398
-                 , perPair = 100, twn = 628, tw4 = 32, tw5 = 96, tw6 = 97 }
+                 , perPair = 100, runW = 250, runB = 48, runZ = 24
+                 , twn = 628, tw4 = 32, tw5 = 96, tw6 = 97 }
 sizeSmall = Size { cols = 3, irow = 1, ielem = [1, 1], sliceRows = 1
-                 , perPair = 2, twn = 172, tw4 = 5, tw5 = 33, tw6 = 34 }
+                 , perPair = 2, runW = 2, runB = 2, runZ = 2
+                 , twn = 172, tw4 = 5, tw5 = 33, tw6 = 34 }
 sizeEmpty = sizeSmall
 
 -- The bytes the thread allocates evaluating @f x@ to WHNF.

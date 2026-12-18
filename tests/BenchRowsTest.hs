@@ -100,7 +100,8 @@ agree row kind _ = assertFailure (row ++ " at " ++ kind ++ ": one call alone")
 
 -- The calls whose results lie in the order of the layout.
 unordered :: [String]
-unordered = ["toUnorderedVectorT", "toUnorderedVectorListT"]
+unordered =
+  ["toUnorderedVectorT", "toUnorderedVectorT.short", "toUnorderedVectorListT"]
 
 -- The elements of a vector or a list of vectors, sorted.
 sortedElems :: Typeable b => b -> [Double]

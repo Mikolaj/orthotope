@@ -13,37 +13,40 @@
 -- limitations under the License.
 
 -- The time and allocation of every operation of the nine array modules at
--- Double, of the conversions between them and to their generic arrays,
--- of the generic arrays' comparisons, and of the unordered vectors of
--- Data.Array.Internal: each runs at the vector kinds having it, at three sizes,
--- [400, 500], [3, 3] and [0, 3], on the nine views of Call's View at the first
--- two and on all but the window at the empty, the window having no array of no
--- rows, and beside an operation's call are calls of the arms of its code that
--- call leaves untaken, each named for the operation and the arm; a call whose
--- input is no view, whose arm accesses none of it, or whose arms another row
--- takes on every view runs once a size.  Between them the calls at the two
--- smaller sizes take every arm of the library's code but those that fail, the
--- Left of a conversion to a shape the Shaped modules reject, those no operation
--- reaches, the list instance of Vector, the Data and Generic instances and
--- those that print, parse or generate arrays, genericFillInto's copy of a run
--- longer than their rows, and those that need an element other than Double or
--- a shape whose extents overflow Int before one of 0.  A row is the family,
--- the operation, the size and the view, and a cell the time of a call with its
--- result forced to normal form or, given --summed, summed, every component
--- taken apart as a client consuming it would, the fastest of three batches of
--- calls, and the bytes a call allocates, both per element of the view at the
--- large size and per call at the others, where what a call costs once shows.
--- Other arguments, if any, select the rows whose names contain one of them.
--- The table is for reading what each call costs a client; between two builds
--- its bytes compare exactly and its times do not, as the paragraph on the
--- table's times below says.  Given --iters N and -m glob PATTERN, as criterion
--- takes them, it makes instead one batch of N calls of the one cell whose name,
--- the row's and the vector kind's joined by a slash, PATTERN matches, and
--- prints the cell's nanoseconds and bytes a call: two runs' instruction counts,
--- at N calls and at 2N, differ by N calls', the process's setup cancelling,
--- where a batch of 5 ms holds a number of calls that varies between builds.
--- This mode is for counting one cell's instructions with a counter run outside
--- the process, where --count below counts many cells inside it.
+-- Double, of a few of them at narrower elements and at Complex Double too, of
+-- the conversions between them and to their generic arrays, of the generic
+-- arrays' comparisons, and of the unordered vectors of Data.Array.Internal:
+-- each runs at the vector kinds having it, at three sizes, [400, 500], [3, 3]
+-- and [0, 3], on the nine views of Call's View at the first two and on all but
+-- the window at the empty, the window having no array of no rows, and beside an
+-- operation's call are calls of the arms of its code that call leaves untaken,
+-- each named for the operation and the arm or the input; a call whose input
+-- is no view, whose arm accesses none of it or only an outer array that lies
+-- alike on every view, or whose arms another row takes on every view runs once
+-- a size.  Between them the calls at the two smaller sizes take every arm of
+-- the library's code but those that fail, the Left of a conversion to a shape
+-- the Shaped modules reject, those no operation reaches, the list instance
+-- of Vector, the Data and Generic instances and those that print, parse or
+-- generate arrays, genericFillInto's copy of a run longer than their rows,
+-- and those that need an element other than Double, Complex Double, Word8,
+-- Int16 and Bool or a shape whose extents overflow Int before one of 0.  A
+-- row is the family, the operation, the size and the view, and a cell the
+-- time of a call with its result forced to normal form or, given --summed,
+-- summed, every component taken apart as a client consuming it would, the
+-- fastest of three batches of calls, and the bytes a call allocates, both per
+-- element of the view at the large size and per call at the others, where
+-- what a call costs once shows.  Other arguments, if any, select the rows
+-- whose names contain one of them.  The table is for reading what each call
+-- costs a client; between two builds its bytes compare exactly and its times
+-- do not, as the paragraph on the table's times below says.  Given --iters N
+-- and -m glob PATTERN, as criterion takes them, it makes instead one batch of
+-- N calls of the one cell whose name, the row's and the vector kind's joined
+-- by a slash, PATTERN matches, and prints the cell's nanoseconds and bytes
+-- a call: two runs' instruction counts, at N calls and at 2N, differ by N
+-- calls', the process's setup cancelling, where a batch of 5 ms holds a number
+-- of calls that varies between builds.  This mode is for counting one cell's
+-- instructions with a counter run outside the process, where --count below
+-- counts many cells inside it.
 --
 -- Without --summed the probes follow, in a table of their own at each of
 -- Storable and Unboxed printed as the other is, where it has rows: for each

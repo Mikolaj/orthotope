@@ -24,10 +24,12 @@ module OpsDynamic ( opsBLarge, opsSLarge, opsULarge
                   , opsBSmall, opsSSmall, opsUSmall
                   , opsBEmpty, opsSEmpty, opsUEmpty ) where
 
+import Data.Complex (Complex(..))
 import Data.Foldable (fold)
 import Data.Functor.Identity (Identity(..))
-import Data.Int (Int64)
+import Data.Int (Int16, Int64)
 import Data.Monoid (Sum(..))
+import Data.Word (Word8)
 import GHC.TypeLits (Nat)
 
 import qualified Data.Array.Dynamic as B
@@ -46,7 +48,7 @@ import qualified Data.Array.Shaped as SB
 import qualified Data.Array.ShapedS as SS
 
 import Call (Call(..), Form(..), Size(..), View(..), call, callOnce, elemsFrom,
-             sizeEmpty, sizeLarge, sizeSmall)
+             sizeEmpty, sizeLarge, sizeSmall, whole)
 
 -- The Shaped arrays' shapes the lists convert to, which the C preprocessor
 -- must not see after an apostrophe: the view's, of the size's rows and

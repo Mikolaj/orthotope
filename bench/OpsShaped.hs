@@ -27,11 +27,13 @@ module OpsShaped ( opsBLarge, opsSLarge, opsULarge
                  , opsBEmpty, opsSEmpty, opsUEmpty ) where
 
 import qualified Control.Applicative as A
+import Data.Complex (Complex(..))
 import Data.Foldable (fold)
 import Data.Functor.Identity (Identity(..))
-import Data.Int (Int64)
+import Data.Int (Int16, Int64)
 import Data.Monoid (Sum(..))
 import Data.Proxy (Proxy)
+import Data.Word (Word8)
 import GHC.TypeLits (Nat, SomeNat(..), someNatVal, type (+), type (-))
 
 import qualified Data.Array.Shaped as B
@@ -50,7 +52,7 @@ import qualified Data.Array.Ranked as RB
 import qualified Data.Array.RankedS as RS
 
 import Call (Call(..), Form(..), Size(..), View(..), call, callOnce, elemsFrom,
-             sizeEmpty, sizeLarge, sizeSmall)
+             sizeEmpty, sizeLarge, sizeSmall, whole)
 
 -- The type arguments, named here because the C preprocessor that includes
 -- the lists replaces no macro on a line after an apostrophe: those of every
@@ -73,6 +75,7 @@ type Rev1 = '[1]
 type Rev2 = '[2]
 type Sl1 = '[ '(0, 1)]
 type Sl11 = '[ '(0, 1), '(0, 1)]
+type Sl2 = '[ '(0, 2)]
 type Sh0 = ('[] :: [Nat])
 type Vec (m :: Nat) = '[m]
 
@@ -92,6 +95,7 @@ type Col1 (r :: Nat) = '[r, 1]
 type Emp (c :: Nat) = '[0, c]
 type SlNR (r :: Nat) (c :: Nat) = '[ '(0, r), '(0, c - 1)]
 type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
+type SlT (c :: Nat) (k :: Nat) = '[ '(0, c), '(0, k)]
 
 #define FAMILY_OPS "shaped-ops.inc"
 
@@ -112,6 +116,10 @@ type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
 #define EMP (Emp COLS)
 #define SLNR (SlNR ROWS COLS)
 #define SLC (SlC ROWS)
+#define SLA (SlT COLS 3)
+#define SLW (SlT COLS RUNW)
+#define SLB (SlT COLS RUNB)
+#define SLZ (SlT COLS RUNZ)
 
 #define ROWS 400
 #define COLS 500
@@ -119,6 +127,9 @@ type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
 #define FLAT (Vec 200000)
 #define CAT 800
 #define NN 200000
+#define RUNW 250
+#define RUNB 48
+#define RUNZ 24
 #define TW4 (Vec 32)
 #define TW5 (Vec 96)
 #define TW6 (Vec 97)
@@ -133,6 +144,9 @@ type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
 #undef TW6
 #undef TW5
 #undef TW4
+#undef RUNZ
+#undef RUNB
+#undef RUNW
 #undef NN
 #undef CAT
 #undef FLAT
@@ -145,6 +159,9 @@ type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
 #define FLAT (Vec 9)
 #define CAT 6
 #define NN 9
+#define RUNW 2
+#define RUNB 2
+#define RUNZ 2
 #define TW4 (Vec 5)
 #define TW5 (Vec 33)
 #define TW6 (Vec 34)
@@ -159,6 +176,9 @@ type SlC (r :: Nat) = '[ '(0, r), '(0, 1)]
 #undef TW6
 #undef TW5
 #undef TW4
+#undef RUNZ
+#undef RUNB
+#undef RUNW
 #undef NN
 #undef CAT
 #undef FLAT

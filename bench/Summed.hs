@@ -22,12 +22,14 @@
 module Summed (Summed (..)) where
 
 import Data.Char (ord)
-import Data.Int (Int64)
+import Data.Complex (Complex(..))
+import Data.Int (Int16, Int64)
 import Data.Monoid (Sum(..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
+import Data.Word (Word8)
 
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DB
@@ -100,6 +102,15 @@ instance Summed Int where
 instance Summed Int64 where
   {-# INLINE summed #-}
   summed = fromIntegral
+instance Summed Int16 where
+  {-# INLINE summed #-}
+  summed = fromIntegral
+instance Summed Word8 where
+  {-# INLINE summed #-}
+  summed = fromIntegral
+instance Summed a => Summed (Complex a) where
+  {-# INLINE summed #-}
+  summed (x :+ y) = summed x + summed y
 instance Summed Bool where
   {-# INLINE summed #-}
   summed = fromIntegral . fromEnum
