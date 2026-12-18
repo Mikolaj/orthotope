@@ -31,7 +31,7 @@
 -- large row's view holding 200000 elements to a small one's 9.  A coverage run
 -- of the benchmark's rows on GHC HEAD 10.1.20261120 (2026-12-09) found one arm
 -- the large rows take that the smaller rows leave, genericFillInto's copy of a
--- run straight into the buffer, which DynamicGTest's prop_longRuns takes.  An
+-- run straight into the buffer, which DynamicGTest's prop_longRows takes.  An
 -- arm a later change opens only above the small size goes unchecked here until
 -- such a run finds it.  A call whose input no form changes runs in both forms
 -- all the same.

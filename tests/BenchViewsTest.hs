@@ -20,29 +20,30 @@
 -- how much building the head of a list of vectors allocates, and what the lists
 -- hold for an empty view; and what == and mapA allocate on a broadcast of a
 -- view that skips elements and on an empty view.
--- And that a client specialises at Double every operation that the boxed
--- and the Storable array modules share, read off what the calls of the
--- specialisation benchmark allocate, under the bounds of 'specialised' on
--- Storable and Unboxed over boxed, which has no element dictionary to lose,
--- and on boxed over the smaller of the two, but for the operations and rows
--- 'boxedExempt' names, and before GHC 9.14 but for Unboxed on the rows
--- 'unboxedTailRows' names.  A call passing its element dictionary at run time
--- allocated 48 to 648 bytes an element more than boxed on GHC HEAD, on the
--- operations where it allocated more at all; the control from Unspecialised
--- is such a call at Unboxed, and at Storable, whose fill copies elements by
--- their size, the same call meets the bound.  On GHC 9.12.4 a boxed operation
--- that missed the copies -fpolymorphic-specialisation makes allocated 48 bytes
--- more for each element it wrote.  The boxed bound holds from GHC 9.6.3 on,
--- the first to know that flag, and has no control here: boxed pad called from
--- Unspecialised, at Double or polymorphic in the element, allocated like the
--- specialised call, where the boxed modules built without the flag failed the
--- bound on 9.12.4.  The bitcasts, Storable's alone, and the Functor, Foldable,
--- Traversable and Applicative methods and the conversions to Unboxed, boxed's
--- alone, go unchecked, and a row the Unboxed calls lack, a conversion between
--- the families, is checked at Storable alone.  A check of the calls of one name
--- fails where it selects none.  The bounds, being per element of the large
--- view, check nothing of a call that touches few of its elements, such as
--- size's, scalar's or index's.
+-- And that a client specialises every operation that the boxed and the Storable
+-- array modules share, at Double and, on some rows, at other elements, read off
+-- what the calls of the specialisation benchmark allocate, under the bounds
+-- of 'specialised' on Storable and Unboxed over boxed, whose vectors take no
+-- dictionary of the element, and on boxed over the smaller of the two, but for
+-- the operations and rows 'boxedExempt' names, and before GHC 9.14 but for
+-- Unboxed on the rows 'unboxedTailRows' names.  A call passing its element
+-- dictionary at run time allocated 48 to 648 bytes an element more than boxed
+-- on GHC HEAD, on the operations where it allocated more at all; the control
+-- from Unspecialised is such a call at Unboxed, and at Storable, whose fill
+-- copies elements by their size, the same call meets the bound.  On GHC 9.12.4
+-- a boxed operation that missed the copies -fpolymorphic-specialisation makes
+-- allocated 48 bytes more for each element it wrote.  The boxed bound holds
+-- from GHC 9.6.3 on, the first to know that flag, and has no control here:
+-- boxed pad called from Unspecialised, at Double or polymorphic in the element,
+-- allocated like the specialised call, where the boxed modules built without
+-- the flag failed the bound on 9.12.4.  The bitcasts, Storable's alone, and the
+-- Functor, Foldable, Traversable and Applicative methods and the conversions
+-- to Unboxed, boxed's alone, go unchecked, and a row the Unboxed calls lack, a
+-- conversion between the families, is checked at Storable alone.  A check of
+-- the calls of one name fails where it selects none.  The bounds, being per
+-- element of the large view, check nothing of a call that touches few of its
+-- elements, such as size's, scalar's or index's, and little of one whose input
+-- is a small part of the view, such as sumA.short's.
 -- And that fillStrided, which clients outside the array modules call, allocates
 -- under the bound of 'fillUnder' at each kind, where at Unboxed a call through
 -- a copy compiled for any vector type, passing both dictionaries at run time,
@@ -405,9 +406,9 @@ optimised = False
 {-# NOINLINE optimised #-}
 {-# RULES "optimised" optimised = True #-}
 
--- What toVector allocates, over the view's size: the result alone, 1.0 on these
--- views, under a bound that listing the transposed runs element by element, the
--- control, exceeds.
+-- What toVector allocates, over the view's size: the result, 1.0, where it is
+-- not a slice of the vector, under a bound that listing the transposed runs
+-- element by element, the control, exceeds.
 toVectorFactor :: Double
 toVectorFactor = 2
 
@@ -545,7 +546,7 @@ secondAlloc f l@(sh, ts, _, _) = do
   allocatedSecond f x
 
 -- The listing a fill replaced: the elements one by one into a vector, the
--- list forced whole first.
+-- list's spine forced first.
 elementwise :: [Int] -> I.T VS.Vector Double -> [VS.Vector Double]
 elementwise sh t =
   let xs = I.toListT sh t in length xs `seq` [I.vFromListN (length xs) xs]

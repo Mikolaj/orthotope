@@ -17,15 +17,15 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector, prop_longRuns and prop_share at the
--- first three alone and prop_fromListMax at the list alone: over random
--- views, but for prop_fromVector, prop_rotate, prop_vZipWith, which zips the
--- instances' vectors, prop_arbitrary, over the Arbitrary instance's arrays,
--- prop_longRuns, over fixed views of long rows, prop_shortRows, over views
--- of short rows, prop_ravelOuter, over arrays of fixed inner shapes, and
--- prop_fromListMax, over a short list; with Int elements, and Word8 ones at
--- Storable and Unboxed, but for prop_allSameA, whose elements are Doubles.  The
--- list instance runs the generic code with the lists' own methods.
+-- Unboxed and list instances of Vector, prop_share at the first three alone
+-- and prop_fromListMax at the list alone: over random views, but for
+-- prop_fromVector, prop_rotate, prop_vZipWith, which zips the instances'
+-- vectors, prop_arbitrary, over the Arbitrary instance's arrays, prop_longRows,
+-- over fixed views of long rows, prop_shortRows, over views of short rows,
+-- prop_ravelOuter, over arrays of fixed inner shapes, and prop_fromListMax,
+-- over a short list; with Int elements, and Word8 ones at Storable and Unboxed,
+-- but for prop_allSameA, whose elements are Doubles.  The list instance runs
+-- the generic code with the lists' own methods.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -55,15 +55,13 @@ test = testGroup "DynamicG" $
   backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
 -- The properties at each instance of Vector, with elements of an Elem type,
--- allSameA's, whose elements are Doubles, where asked, prop_longRuns and
--- prop_share at the instances of a vector type, and prop_fromListMax at the
--- list.
+-- allSameA's, whose elements are Doubles, where asked, prop_share at the
+-- instances of a vector type, and prop_fromListMax at the list.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
   [backend @V.Vector @a nan True "boxed"] ++ unboxedBackends @a nan
-  -- No prop_longRuns or prop_share at the list: the list instance has no
-  -- fill that copies a run whole, and a list's slice is cells of its own, so
+  -- No prop_share at the list: a list's slice is cells of its own, so
   -- prop_share would compare False with False.  The clauses on storage of
   -- prop_pad and prop_copy, as constant there, stay, being parts of properties
   -- that check more.
@@ -94,9 +92,9 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_vMapStrided" (prop_vMapStrided @v @a)
   , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_copy" (prop_copy @v @a)
+  , testPropertyN "prop_longRows" (prop_longRows @v @a)
+  , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   ] ++
-  [ testPropertyN "prop_longRuns" (prop_longRuns @v @a) | vectorInstance ] ++
-  [ testPropertyN "prop_shortRows" (prop_shortRows @v @a nan) ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
   | not vectorInstance ] ++
@@ -366,9 +364,9 @@ prop_copy v =
 -- random views, of extents up to 4, reach at 16 only by merging axes; and
 -- Ranked's and Shaped's operations reach the fill through the same instances,
 -- so Dynamic's backends alone run this.
-prop_longRuns :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
+prop_longRows :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
                  Property
-prop_longRuns =
+prop_longRows =
   forAll (elements [ view
                    | r <- [5, 6, 16, 17]
                    , view <- [ View [2, r + 2] [Slice [(0, 2), (1, r)]]

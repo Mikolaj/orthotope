@@ -231,7 +231,8 @@ OPS form view =
   , call "==" (\ (a, b) -> (a == b, b == a)) (t, tn)
   , call "==.g" (\ (a, b) -> (a == b, b == a)) (IARR.unA t, IARR.unA tn)
 #if ROWS > 0
-  , callOnce "==.shapes" (\ (a, b) -> a == b) (t, t1)
+  , callOnce "==.shapes" (\ (a, b) -> (a == b, IARR.unA a == IARR.unA b))
+                         (t, t1)
   , call "==.rank1" (\ (a, b) -> a == b) (row, rown)
 #endif
   , call "==.rank3" (\ (a, b) -> a == b) (t3, t3n)

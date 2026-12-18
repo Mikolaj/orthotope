@@ -228,6 +228,7 @@ OPS form view =
   , callOnce "convertE.g" (\ a -> convertE a `asTypeOf` Right (IARR.unA a)) t
   , call "==" (\ (a, b) -> (a == b, b == a)) (t, tn)
   , call "==.g" (\ (a, b) -> (a == b, b == a)) (IARR.unA t, IARR.unA tn)
+  -- No ==.shapes: the type of Shaped's == gives its two arrays one shape.
 #if ROWS > 0
   , call "==.rank1" (\ (a, b) -> a == b) (row, rown)
 #endif
