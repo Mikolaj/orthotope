@@ -454,11 +454,11 @@ ravel = ravelWith id
 {-# INLINE ravelWith #-}
 ravelWith :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
              (b -> Array v a) -> Array v' b -> Array v a
-ravelWith w aa = case shapeL aa of
+ravelWith w aa@(A _ ta) = case shapeL aa of
   [1] -> case w (unScalar (index aa 0)) of  -- one array: a view of it
     A sh t -> A (1 : sh) (insertUnitsT 0 1 t)
   [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (w (unScalar (index aa 0)))) w
-                                (toList aa)
+                                (toList1T k ta)
       | otherwise -> error "ravel: empty array"
   sh -> error $ "ravel: outermost array does not have rank 1 " ++ show sh
 

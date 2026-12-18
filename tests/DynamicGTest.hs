@@ -21,11 +21,11 @@
 -- first three alone and prop_fromListMax at the list alone: over random
 -- views, but for prop_fromVector, prop_rotate, prop_vZipWith, which zips the
 -- instances' vectors, prop_arbitrary, over the Arbitrary instance's arrays,
--- prop_longRuns, over fixed views of long rows, prop_shortRows, over views of
--- short rows, and prop_fromListMax, over a short list; with Int elements, and
--- Word8 ones at Storable and Unboxed, but for prop_allSameA, whose elements
--- are Doubles.  The list instance runs the generic code with the lists' own
--- methods.
+-- prop_longRuns, over fixed views of long rows, prop_shortRows, over views
+-- of short rows, prop_ravelOuter, over arrays of fixed inner shapes, and
+-- prop_fromListMax, over a short list; with Int elements, and Word8 ones at
+-- Storable and Unboxed, but for prop_allSameA, whose elements are Doubles.  The
+-- list instance runs the generic code with the lists' own methods.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -107,6 +107,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_show" (prop_show @v @a)
   , testPropertyN "prop_rerank" (prop_rerank @v @a)
   , testPropertyN "prop_ravel" (prop_ravel @v @a)
+  , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_vZipWith" (prop_vZipWith @v @a)
   , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
@@ -572,6 +573,21 @@ prop_ravel v =
       .&&. (if shapeL x == shapeL y then property True
             else failsWith msg (ravel (fromList [3] [x, x, y]
                                          :: Array V.Vector (Array v a))))
+
+-- ravel of an outer array at stride 1 from offset 1 to short of its end, at
+-- stride -1 and at stride 2, which it walks by 'I.toList1T', gives the view of
+-- the array that slice, rev and stride give, with inner arrays of rank 1 and 2,
+-- empty ones among them.
+prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_ravelOuter =
+  forAll (choose (4, 6)) $ \ s ->
+  forAll (elements [[2], [0], [2, 3], [3, 0]]) $ \ ish ->
+  let x = fromList (s : ish) (upTo (s * product ish)) :: Array v a
+      u = unravel x :: Array V.Vector (Array v a)
+  in  ravel (slice [(1, s - 2)] u) === slice [(1, s - 2)] x
+      .&&. ravel (rev [0] u) === rev [0] x
+      .&&. ravel (stride [2] u) === stride [2] x
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.

@@ -239,6 +239,27 @@ ops =
   , ( "ravel of unravel"
     , \ a -> obs (SG.ravel (uS a))
     , \ x -> obsD (DG.ravel (uD x)) )
+  -- Outer arrays of other layouts than unravel's, at stride -1, at stride 1
+  -- from offset 1 to short of its end and at stride 2, and of none, and inner
+  -- arrays of none.
+  , ( "ravel of rev [0] of unravel"
+    , \ a -> obs (SG.ravel (SG.rev @'[0] (uS a)))
+    , \ x -> obsD (DG.rev [0] x) )
+  , ( "ravel of rev [0] of unravel of reshape [4,6]"
+    , \ a -> obs (SG.ravel (SG.rev @'[0] (u46 a)))
+    , \ x -> obsD (DG.rev [0] (DG.reshape [4,6] x)) )
+  , ( "ravel of slice [(1,2)] of unravel of reshape [4,6]"
+    , \ a -> obs (SG.ravel (SG.slice @'[ '(1,2) ] (u46 a)))
+    , \ x -> obsD (DG.slice [(1,2)] (DG.reshape [4,6] x)) )
+  , ( "ravel of stride [2] of unravel of reshape [4,3,2]"
+    , \ a -> obs (SG.ravel (SG.stride @'[2] (u432 a)))
+    , \ x -> obsD (DG.stride [2] (DG.reshape [4,3,2] x)) )
+  , ( "ravel of unravel of [0,3]"
+    , const (obs (SG.ravel u03))
+    , const (obsD (DG.fromList [0,3] [] :: DG.Array v a)) )
+  , ( "ravel of rev [0] of unravel of [3,0]"
+    , const (obs (SG.ravel (SG.rev @'[0] u30)))
+    , const (obsD (DG.fromList [3,0] [] :: DG.Array v a)) )
   , ( "rerank 1 (transpose [1,0])"
     , \ a -> obs (SG.rerank @1 (\ r -> SG.transpose @'[1,0] r) a)
     , \ x -> obsD (DG.rerank 1 (\ r -> DG.transpose [1,0] r) x) )
@@ -275,6 +296,10 @@ ops =
   ]
   where uS a = SG.unravel a :: SG.Array '[2] V.Vector (SG.Array '[3,4] v a)
         uD x = DG.unravel x :: DG.Array V.Vector (DG.Array v a)
+        u46 a = SG.unravel (SG.reshape @'[4,6] a)
+                  :: SG.Array '[4] V.Vector (SG.Array '[6] v a)
+        u432 a = SG.unravel (SG.reshape @'[4,3,2] a)
+                   :: SG.Array '[4] V.Vector (SG.Array '[3,2] v a)
         us = [([1,2,3], 7), ([0,1,0], 5), ([1,2,3], 6)]
         -- Arrays of other outer extents for append, at its arms for an empty
         -- array on either side and its concatenation.
@@ -282,6 +307,11 @@ ops =
         s0 = SG.fromList [] :: SG.Array '[0,3,4] v a
         d1 = DG.fromList [1,3,4] (upTo 12) :: DG.Array v a
         d0 = DG.fromList [0,3,4] [] :: DG.Array v a
+        -- Outer and inner arrays of no elements for ravel.
+        u03 = SG.unravel (SG.fromList [] :: SG.Array '[0,3] v a)
+                :: SG.Array '[0] V.Vector (SG.Array '[3] v a)
+        u30 = SG.unravel (SG.fromList [] :: SG.Array '[3,0] v a)
+                :: SG.Array '[3] V.Vector (SG.Array '[0] v a)
 
 -- fromVector makes an array of the elements of a vector, here a slice of a
 -- longer one, which force copies out, and fails on a vector of another length,

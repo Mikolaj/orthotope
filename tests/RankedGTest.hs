@@ -14,6 +14,7 @@
 
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
@@ -22,9 +23,10 @@
 -- list instances of Vector, with Int elements, and Word8 ones at Storable and
 -- Unboxed: the random views of the dynamic test modules as Ranked arrays of
 -- their ranks, every operation of those views and invalid ones done by Ranked,
--- and the operations whose ranks their types fix on the random views of rank 3,
--- rotate also on those of ranks 1 and 2, and the arrays built from nothing;
--- and fromVector's own checks.
+-- and the operations whose ranks their types fix on the random views of rank
+-- 3, rotate also on those of ranks 1 and 2, and the arrays built from nothing;
+-- ravel of outer arrays of other layouts than unravel's, against Ranked's
+-- slice, rev and stride; and fromVector's own checks.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -77,6 +79,7 @@ backend n = testGroup n
   , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
   , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_rank3" (prop_rank3 @v @a)
+  , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
@@ -304,6 +307,30 @@ prop_rank3 =
       .&&. same "iota" (RG.iota e :: RG.Array 1 v a) (DG.iota e)
       .&&. same "iterateN" (RG.iterateN e (+ 1) 0 :: RG.Array 1 v a)
                 (DG.iterateN e (+ 1) 0)
+
+-- As DynamicGTest's prop_ravelOuter, with inner arrays of rank 1 and 2.
+prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_ravelOuter =
+  forAll (choose (4, 6)) $ \ s ->
+  ravelOuter @1 @v @a [s, 2] .&&. ravelOuter @1 @v @a [s, 0]
+  .&&. ravelOuter @2 @v @a [s, 2, 3] .&&. ravelOuter @2 @v @a [s, 3, 0]
+
+-- ravel of the array's unravel sliced from 1 to short of its end, reversed and
+-- strided by 2, each against the array sliced, reversed and strided, under the
+-- name of the operation.
+ravelOuter :: forall n v a . ( KnownNat n, KnownNat (1 + n), I.Vector v
+                             , I.VecElem v a, Elem a ) =>
+              [Int] -> Property
+ravelOuter [] = error "ravelOuter: rank 0"
+ravelOuter sh@(s : _) =
+  let r = RG.fromList sh (upTo (product sh)) :: RG.Array (1 + n) v a
+      u = RG.unravel r :: RG.Array 1 V.Vector (RG.Array n v a)
+      outer name f g = counterexample (name ++ " " ++ show sh)
+                                      (obs (RG.ravel (f u)) === obs (g r))
+  in  outer "slice" (RG.slice [(1, s - 2)]) (RG.slice [(1, s - 2)])
+      .&&. outer "rev" (RG.rev [0]) (RG.rev [0])
+      .&&. outer "stride" (RG.stride [2]) (RG.stride [2])
 
 -- rotate gives what Dynamic's does, or fails as it does, on the random
 -- views of ranks 1 and 2, for any dimension and a number of rotations from

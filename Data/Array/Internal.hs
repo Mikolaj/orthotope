@@ -688,6 +688,34 @@ toListT sh a@(T _ _ v)
       RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
   where !l = product sh
 
+-- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
+-- with a consumer's foldr where it is inlined.
+--
+-- The elements of a view of rank 1 and extent k: at stride 1 its slice's list,
+-- as 'toListT' on 'RSlice', and at any other stride one loop of its axis.  It
+-- is ravel's walk of its outer array.  Through 'toListT', ravel gets 'elemsT''s
+-- code compiled into it, which it never runs on unravel's outer array: in
+-- a client of ravel alone on GHC HEAD 10.1.20261120 (2026-12-18), Dynamic
+-- and Ranked ravel through 'toListT' allocated 16 bytes a call more for each
+-- dimension of the inner arrays, and ravel of [400, 500] Storable Doubles ran
+-- 1.3% more instructions.  The loop at stride 1 too, in place of the slice's
+-- list, ran ravel of large arrays up to 8% more.  The empty view is the empty
+-- list, as in 'toListT', which leaves Shaped ravel of an outer extent of 0 no
+-- walk: without the guard, ravel of the specialisation benchmark's empty Shaped
+-- arrays ran 14 to 19% more instructions a call, on the same compiler and date.
+{-# INLINE toList1T #-}
+toList1T :: (Vector v, VecElem v a) => Int -> T v a -> [a]
+toList1T k (T ss o v)
+  | k == 0 = []
+  | otherwise = case ss of
+      1 : _ -> vToList (wholeOrSliceT o k v)
+      s : _ -> build $ \cons nil ->
+        let go !i !p
+              | i > 0 = vUnsafeWithElem v p (`cons` go (i - 1) (p + s))
+              | otherwise = nil
+        in  go k o
+      [] -> error "toList1T: violated contract: rank 0"
+
 -- Unmaterialized: as 'Route' is.
 -- | The contiguous slice of its vector holding exactly the elements a view
 -- accesses: its start and its length, EmptyRange where it found it accesses
