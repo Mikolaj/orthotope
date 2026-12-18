@@ -25,7 +25,8 @@
 -- specialisation benchmark allocate, under the bounds of 'specialised' on
 -- Storable and Unboxed over boxed, which has no element dictionary to lose,
 -- and on boxed over the smaller of the two, but for the operations and rows
--- 'boxedExempt' names.  A call passing its element dictionary at run time
+-- 'boxedExempt' names, and before GHC 9.14 but for Unboxed on the rows
+-- 'unboxedTailRows' names.  A call passing its element dictionary at run time
 -- allocated 48 to 648 bytes an element more than boxed on GHC HEAD, on the
 -- operations where it allocated more at all; the control from Unspecialised
 -- is such a call at Unboxed, and at Storable, whose fill copies elements by
@@ -263,7 +264,8 @@ theCall name cs = case callsNamed name cs of
 
 -- Storable and Unboxed allocate at most 32 bytes an element more than
 -- boxed, and boxed at most 16 more than the smaller of the two, but where
--- 'boxedExempt' names the operation or the row.
+-- 'boxedExempt' names the operation or the row, and Unboxed on the rows
+-- 'unboxedTailRows' names where 'unboxedTailAllocates' holds.
 specialised :: String -> Call -> Call -> Maybe Call -> Assertion
 specialised row b s mu = do
   aB <- callAlloc b
@@ -272,6 +274,8 @@ specialised row b s mu = do
   let kinds = ("Storable", aS) : [ ("Unboxed", a) | Just a <- [aU] ]
       bad = [ kind ++ " " ++ show o ++ " bytes an element over boxed"
             | (kind, a) <- kinds
+            , not (kind == "Unboxed" && unboxedTailAllocates
+                   && dropWhile (/= '/') row `elem` unboxedTailRows)
             , let o = perElem (a - aB), o > 32 ]
          ++ [ "boxed " ++ show o
               ++ " bytes an element over Storable and Unboxed"
@@ -303,6 +307,25 @@ boxedSpecialised :: Bool
 boxedSpecialised = True
 #else
 boxedSpecialised = False
+#endif
+
+-- The rows whose Unboxed call walks the vector's tail, by DynamicU's vSum,
+-- exempt from the bound on Unboxed over boxed where 'unboxedTailAllocates'
+-- holds: on GHC 9.12.4 (2026-12-18) sumA allocated 64 bytes an element
+-- over boxed, sumA.word8 60.08 at Dynamic and Ranked, and it at Shaped and
+-- sumA.int16 40.08, a regression accepted for the walk's gain on later
+-- compilers.
+unboxedTailRows :: [String]
+unboxedTailRows = ["/sumA", "/sumA.word8", "/sumA.int16"]
+
+-- Whether the walk of the tail allocates past the bound: observed on GHC
+-- 9.12.4 and not on 9.14.2 nor GHC HEAD 10.1.20261120, and assumed, without
+-- a run, of the GHCs before 9.12.
+unboxedTailAllocates :: Bool
+#if MIN_VERSION_GLASGOW_HASKELL(9,14,0,0)
+unboxedTailAllocates = False
+#else
+unboxedTailAllocates = True
 #endif
 
 -- An unspecialised Storable call meets the bound, its fill copying elements

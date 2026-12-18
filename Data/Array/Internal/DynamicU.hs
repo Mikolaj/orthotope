@@ -187,6 +187,14 @@ instance Vector V.Vector where
   -- GHC (2026-12-18), and on GHC 9.12.4 the walk allocates more.  vFold, vAll
   -- and vAny walking the tail ran reduce of Unboxed Doubles up to 7.8% more
   -- instructions and allSameA of Bools 6.3%.
+  -- On GHC 9.12.4 (2026-12-18) the walk allocated 64 bytes an element over
+  -- boxed at Unboxed sumA of the specialisation benchmark's large strided
+  -- view, where the fold over the indices allocated as much as boxed, and 40
+  -- to 60 at sumA of Word8s and Int16s; 9.14.2 and GHC HEAD 10.1.20261120 met
+  -- BenchViewsTest's bound there.  The GHCs before 9.12 are assumed, without a
+  -- run, to allocate as 9.12.4 does.  The cost is accepted for the gain on the
+  -- later compilers, and BenchViewsTest exempts those rows from its bound on
+  -- GHCs before 9.14.
   {-# INLINABLE vSum #-}
   vSum = genericFoldlTail (+) 0
   {-# INLINABLE vProduct #-}
