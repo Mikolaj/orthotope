@@ -280,8 +280,10 @@ instance Vector V.Vector where
   -- and concatOuter.map there and 1.07 to 1.16 on every row at [3, 3].
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 5)
+  -- Its arguments are named so that its out-of-line copy inlines the map, False
+  -- known, rather than call a copy of it that holds the loop of rows.
   {-# INLINE vMapStrided #-}
-  vMapStrided = genericMapStrided ReadAsStored
+  vMapStrided f sh t = genericMapStrided ReadAsStored False f sh t
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 5)
   {-# INLINE vZipWithStrided #-}

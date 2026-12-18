@@ -65,7 +65,8 @@ fromStorable v =
 boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
             I.Vector w, I.VecElem w a)
         => [Int] -> I.T v a -> I.T w a
-boxingT sh = I.convertT sh V.convert (I.genericMapStrided I.ReadAsStored id)
+boxingT sh =
+  I.convertT sh V.convert (I.genericMapStrided I.ReadAsStored False id)
 
 -- INLINE: on GHC HEAD 10.1.20261019 (2026-10-24), under INLINABLE the
 -- specialisation benchmark's Storable convert, convertE and convert.rank5
@@ -76,7 +77,7 @@ boxingT sh = I.convertT sh V.convert (I.genericMapStrided I.ReadAsStored id)
 {-# INLINE fromStorableT #-}
 fromStorableT :: VS.Storable a => [Int] -> I.T VS.Vector a -> I.T V.Vector a
 fromStorableT sh =
-  I.convertT sh fromStorable (I.genericMapStrided I.ReadForced id)
+  I.convertT sh fromStorable (I.genericMapStrided I.ReadForced False id)
 
 class Convert a b where
   -- | Convert between two array types.

@@ -1207,10 +1207,21 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
 -- included, and with -fspec-constr as much on 2026-10-24; the zips take it at
 -- every kind, where without it Unboxed zips took up to 1.47 times
 -- the instructions.
+--
+-- Where its second argument is True, the rows of the last two axes are written
+-- by one loop, the element loop inside, instead of by the walk calling itself
+-- once a row.  On GHC HEAD 10.1.20261120 (2026-12-18), Storable or Unboxed,
+-- that took 0.12 to 0.15 of the time on rows of 2 elements under one outer
+-- axis and as long on rows of 512, the walk ahead at no length between, so the
+-- length of the rows is not tested.  The boxed instance and the conversions
+-- pass False: the loop is one more copy of the element loop in every module
+-- that inlines the map, and in a conversion from a boxed vector, which
+-- evaluates each element, such a loop took up to 1.88 times the instructions
+-- on large runs (2026-12-17).
 {-# INLINE genericMapStrided #-}
 genericMapStrided :: (VG.Vector v a, VG.Vector w b)
-                  => ReadMode -> (a -> b) -> ShapeL -> T v a -> w b
-genericMapStrided mode f sh (T ss1 o1 v1) = VG.create $ do
+                  => ReadMode -> Bool -> (a -> b) -> ShapeL -> T v a -> w b
+genericMapStrided mode rows f sh (T ss1 o1 v1) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
   let walk [!n] [!t1] !p1 !pos
         | ReadForced <- mode, t1 == 1 =
@@ -1230,7 +1241,22 @@ genericMapStrided mode f sh (T ss1 o1 v1) = VG.create $ do
                     x1 <- readAtT mode v1 q1
                     VGM.unsafeWrite out o (f x1)
                     inner (o + 1) (q1 + t1)
-      walk (!n : ns) (!t1 : ts1) !p1 !pos = outer 0 p1 pos
+      walk (!n : ns) (!t1 : ts1) !p1 !pos
+        | rows, n > 0, [!n2] <- ns, [!t2] <- ts1 =
+            let !end = pos + n * n2
+                !back = t1 - n2 * t2
+                stepRows !q !o
+                  | o >= end = return o
+                  | otherwise = inner o q
+                  where !oEnd = o + n2
+                        inner !o' !q1
+                          | o' >= oEnd = stepRows (q1 + back) o'
+                          | otherwise = do
+                              x1 <- readAtT mode v1 q1
+                              VGM.unsafeWrite out o' (f x1)
+                              inner (o' + 1) (q1 + t2)
+            in  stepRows p1 pos
+        | otherwise = outer 0 p1 pos
         where outer !k !q1 !o
                 | k >= n = return o
                 | otherwise = do

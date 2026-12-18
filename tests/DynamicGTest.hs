@@ -46,8 +46,8 @@ import Test.QuickCheck (Arbitrary(..), Gen, Property, checkCoverage, choose,
                         (===), (==>))
 import Views (Elem, Op(..), Owns(..), View(..), adjustAt, applyOpG, failsIn,
               failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps,
-              genShape, mkViewG, mkViewUpTo, opName, opShape, opSource,
-              testPropertyN, upTo, valuesG, wrongLengths)
+              genRawView, genShape, mkViewG, mkViewUpTo, opName, opShape,
+              opSource, testPropertyN, upTo, valuesG, wrongLengths)
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -90,6 +90,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_pad" (prop_pad @v @a)
   , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
   , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
+  , testPropertyN "prop_vMapStrided" (prop_vMapStrided @v @a)
   , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_copy" (prop_copy @v @a)
   ] ++
@@ -279,6 +280,20 @@ prop_mapAViews v =
           l = toList y
       in  toList z === l .&&. I.vToList (toVector z) === l
           .&&. sumA z === sum l .&&. toList (normalize z) === l)
+
+-- vMapStrided, the walk behind mapA, applies its function to the elements
+-- its layout reads, in row-major order, also at layouts mapA never hands it:
+-- extents of 0 and 1, strides of 0 and rank 0, beside rows of ranks 1 to 3
+-- at strides of 1, other and negative.
+prop_vMapStrided :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                    Property
+prop_vMapStrided =
+  forAll genRawView $ \ w ->
+  let DG.A sh t = mkViewUpTo w :: Array v a
+      xs = V.fromList (I.vToList (I.values t))
+      at' is = xs V.! (I.offset t + sum (zipWith (*) (I.strides t) is))
+  in  counterexample (show (sh, I.strides t, I.offset t)) $
+      I.vToList (I.vMapStrided (+ 1) sh t) === map ((+ 1) . at') (indices sh)
 
 -- An operation invalid on a view fails as soon as its result is evaluated,
 -- with an error of the function opName names.
