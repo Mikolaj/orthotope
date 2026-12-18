@@ -52,7 +52,9 @@ call nm f x = Call nm f x (\ y -> summed (inline f y)) False
 -- | A call that runs on one view, 'Strided': one whose input is no view, whose
 -- arm accesses none of it or only an outer array that lies alike on every view,
 -- or whose arms another row takes on every view, as that of < does the arms of
--- <=, >, >=, max and min.
+-- <=, >, >=, max and min; or one whose input lies in its vector as the row's
+-- name says on that view but not on every other, or is cut out of an array that
+-- fromList builds and so lies alike on every view.
 {-# INLINE callOnce #-}
 callOnce :: (NFData a, NFData b, Eq b, Show b, Typeable b, Summed b)
          => String -> (a -> b) -> a -> Call
@@ -113,12 +115,13 @@ whole = map (truncate . (* 200))
 axes :: Axes
 axes = Axes 400 500 (InnerFirst [Axis 1 400])
 
--- | A size's values but its rows, which the preprocessor's conditions read and
--- so stay a macro: the columns, a row, an element's index, the rows a slice
--- keeps, the elements per pair update2000 builds, the lengths of the rows cut
--- out of wider ones at elements of one or two bytes, at Bool and Double and at
--- Complex Double, and the elements of six windows' input and the lengths of the
--- three that differ between sizes.
+-- | A size's values but its rows, which the preprocessor's conditions read
+-- and so stay a macro: the columns, a row, an element's index, the rows a
+-- slice keeps, the elements per pair update2000 builds, the length of the
+-- rows cut out of wider ones at elements of one or two bytes and at Bools all
+-- alike, that of those at Bools that differ and at Doubles and that of those at
+-- Complex Doubles, and the elements of six windows' input and the lengths of
+-- the three that differ between sizes.
 data Size = Size { cols, irow :: Int, ielem :: [Int], sliceRows, perPair
                  , runW, runB, runZ, twn, tw4, tw5, tw6 :: Int }
 

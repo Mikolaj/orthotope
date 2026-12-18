@@ -276,8 +276,8 @@ OPS form view =
   -- as columns, so that each run is a row; the first two rows of the view of
   -- elements all alike; the first and the third of the view's rows as columns,
   -- so that a row's two elements lie two apart; and, of the view transposed,
-  -- rows cut out of wider ones at elements of one byte and of two and at Bool,
-  -- the last array's elements all alike.
+  -- rows cut out of wider ones at elements of one byte, at elements of two, at
+  -- Bools and at Bools all alike.
   t2 = ARR.slice [(0, 2)] t
   t2t = ARR.transpose [1, 0] t2
   s2 = ARR.slice [(0, 2)] same

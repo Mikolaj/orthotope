@@ -23,18 +23,20 @@
 -- each named for the operation and the arm or the input; a call whose input
 -- is no view, whose arm accesses none of it or only an outer array that lies
 -- alike on every view, or whose arms another row takes on every view runs once
--- a size.  Between them the calls at the two smaller sizes take every arm of
--- the library's code but those that fail, the Left of a conversion to a shape
--- the Shaped modules reject, those no operation reaches, the list instance
--- of Vector, the Data and Generic instances and those that print, parse or
--- generate arrays, genericFillInto's copy of a run longer than their rows,
--- and those that need an element other than Double, Complex Double, Word8,
--- Int16 and Bool or a shape whose extents overflow Int before one of 0.  A
--- row is the family, the operation, the size and the view, and a cell the
--- time of a call with its result forced to normal form or, given --summed,
--- summed, every component taken apart as a client consuming it would, the
--- fastest of three batches of calls, and the bytes a call allocates, both per
--- element of the view at the large size and per call at the others, where
+-- a size, as does one whose input lies in its vector as the row's name says
+-- on one view but not on every other, or is cut out of an array that fromList
+-- builds and so lies alike on every view.  Between them the calls at the two
+-- smaller sizes take every arm of the library's code but those that fail, the
+-- Left of a conversion to a shape the Shaped modules reject, those no operation
+-- reaches, the list instance of Vector, the Data and Generic instances and
+-- those that print, parse or generate arrays, genericFillInto's copy of a run
+-- longer than their rows, and those that need an element other than Double,
+-- Complex Double, Word8, Int16 and Bool or a shape whose extents overflow Int
+-- before one of 0.  A row is the family, the operation, the size and the view,
+-- and a cell the time of a call with its result forced to normal form or, given
+-- --summed, summed, every component taken apart as a client consuming it would,
+-- the fastest of three batches of calls, and the bytes a call allocates, both
+-- per element of the view at the large size and per call at the others, where
 -- what a call costs once shows.  Other arguments, if any, select the rows
 -- whose names contain one of them.  The table is for reading what each call
 -- costs a client; between two builds its bytes compare exactly and its times

@@ -17,9 +17,9 @@
 -- with the shapes, strides and offsets it gave them, over random Storable
 -- elements, and what it checked of them: the values that toVector, toList,
 -- the two lists of vectors and sumA give, what toVector and sumA allocate,
--- how much building the head of a list of vectors allocates, and what the
--- lists hold for an empty view; and what == allocates on a broadcast of a
--- view that skips elements, and == and mapA on an empty view.
+-- how much building the head of a list of vectors allocates, and what the lists
+-- hold for an empty view; and what == and mapA allocate on a broadcast of a
+-- view that skips elements and on an empty view.
 -- And that a client specialises at Double every operation that the boxed
 -- and the Storable array modules share, read off what the calls of the
 -- specialisation benchmark allocate, under the bounds of 'specialised' on
