@@ -206,8 +206,8 @@ instance Vector V.Vector where
   -- foldl1': on GHC HEAD with vector patched as issue 570 proposes, minimumA
   -- took 0.67 to 0.72 of its time at -O1 and maximumA as long as with vector's
   -- own, and with -fspec-constr, on a view of runs, 0.71 and 0.85 of it,
-  -- elsewhere as long: but on views of runs, they stand in for the SpecConstr
-  -- that -O1 leaves off.
+  -- elsewhere as long: so they stand in for the SpecConstr that -O1 leaves off,
+  -- vFold folding the runs now.
   {-# INLINE vMaximum #-}
   vMaximum v = genericMaximum v
   -- INLINE and folded as vMaximum is.

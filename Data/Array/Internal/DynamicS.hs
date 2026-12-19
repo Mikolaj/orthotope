@@ -263,10 +263,11 @@ instance Vector V.Vector where
   -- specialisation benchmark's forced maximumA and minimumA ran 3 instructions
   -- a call fewer at [3, 3] and 1 an element fewer at [400, 500], 10 to 12.5%,
   -- than through vector's own.  This stands in for the SpecConstr that -O1
-  -- leaves off: on GHC HEAD 10.1.20261019 (2026-10-24) with vector patched as
-  -- issues 570, 571 and 575 propose and -fspec-constr, they ran as many
-  -- instructions as through vector's own but on views of runs and windows, 55
-  -- to 61 a call more at [3, 3] and 0.06 to 0.07 an element more at [400, 500].
+  -- leaves off: on GHC HEAD 10.1.20261019 (2026-10-24) with vector patched
+  -- as issues 570, 571 and 575 propose and -fspec-constr, they ran as many
+  -- instructions as through vector's own but on views of runs and windows,
+  -- whose runs they then folded, 55 to 61 a call more at [3, 3] and 0.06 to
+  -- 0.07 an element more at [400, 500].
   {-# INLINE vMaximum #-}
   vMaximum v = genericMaximum v
   -- INLINE and folded as vMaximum is.

@@ -3338,23 +3338,27 @@ foldNumT op vop z sh t@(T _ _ v)
         fold route = routeFoldT v route
           (\ s k !acc -> k (acc `op` vop s)) (\ x k !acc -> k (acc `op` x)) id z
 
--- Note: assumes max is commutative&associative.  A view of runs folds the
--- runs' maxima in the order 'maximum' folds their list, the walk's own cons
--- carrying whether one has been taken, so that no list is built; the element
--- at the offset only starts the accumulator, which the first maximum replaces,
--- evaluated but never compared.  An 'RFill' view, walked and not filled, folds
--- max over its elements from the first of them, which 'max x x' leaves as it
--- is, NaN included, so that the fold carries the accumulator alone: carrying
--- the flag as the runs do, at Storable Doubles it took 2.8 times the time of
--- the fill and 'vMaximum'.  That stands in for the SpecConstr that -O1 leaves
--- off: on GHC HEAD 10.1.20261019 (2026-10-24) the flag cost the specialisation
--- benchmark's maximumA and minimumA of a scaled view 27 to 30 instructions an
--- element at Storable and Unboxed [400, 500] and 10 to 11 at boxed, and with
--- -fspec-constr none at Storable and Unboxed [400, 500] and 18 to 20 a call
--- there at [3, 3], while at boxed it saved 1 an element.  A view that is one
--- slice takes its maximum as it
--- is: folded as runs are, on a dense array of boxed Doubles it ran 12% more
--- instructions.
+-- Note: assumes max is commutative&associative.  Any view but one slice folds
+-- max over its elements from the first of them, which 'max x x' leaves as
+-- it is, NaN included, a view of runs run by run by 'vFold' and an 'RFill'
+-- view walked and not filled, so that the fold carries the accumulator alone:
+-- carrying a flag too, whether an element has been taken, an 'RFill' view of
+-- Storable Doubles took 2.8 times the time of the fill and 'vMaximum'.  That
+-- stands in for the SpecConstr that -O1 leaves off: on GHC HEAD 10.1.20261019
+-- (2026-10-24) the flag cost the specialisation benchmark's maximumA and
+-- minimumA of a scaled view 27 to 30 instructions an element at Storable and
+-- Unboxed [400, 500] and 10 to 11 at boxed, and with -fspec-constr none at
+-- Storable and Unboxed [400, 500] and 18 to 20 a call there at [3, 3], while
+-- at boxed it saved 1 an element.  Not kept for views of runs, on GHC HEAD
+-- 10.1.20261120 (2026-12-19): each run's 'vMaximum', folded under that flag,
+-- which at 500 runs of 2 Doubles lying 400 apart took 1.1 to 1.7 times the
+-- time; and, for Storable and Unboxed runs of 2 to 4, a walk of the elements
+-- along the outer axis, which took 0.6 to 1.1 times this fold's time there but
+-- 1.1 to 2.1 times at 20000 runs, past the cache, where it loads each line
+-- again for every element of a run.  Walking so, anyA took 13 to 17 times as
+-- long to find the second element of 500 runs.  A view that is one slice takes
+-- its maximum as it is: folded as runs are, on a dense array of boxed Doubles
+-- it ran 12% more instructions.
 {-# INLINE maximumT #-}
 maximumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
 maximumT sh t = extremumT "maximumT" max vMaximum sh t
@@ -3378,12 +3382,9 @@ extremumT name op vop sh t@(T _ _ v)
       RFill axes o _ -> let !x0 = vUnsafeIndex v o
                         in  elemsT axes o v (\ x k !acc -> k (op acc x)) id x0
       RRuns axes o _ -> let !x0 = vUnsafeIndex v o
-                        in  runSlicesT axes o v step (\ _ acc -> acc) False x0
+                        in  runSlicesT axes o v
+                              (\ s k !acc -> k (vFold op acc s)) id x0
   where !l = product sh
-        {-# INLINE step #-}
-        step s k = \ started !acc -> let !m = vop s
-                                     in  k True
-                                           (if started then op acc m else m)
 
 -- The parts in turn, stopping at the first that decides: a slice, or on
 -- 'RFill' an element.  The one slice is taken through 'wholeOrSliceT' and not
