@@ -118,10 +118,10 @@ axes = Axes 400 500 (InnerFirst [Axis 1 400])
 -- | A size's values but its rows, which the preprocessor's conditions read
 -- and so stay a macro: the columns, a row, an element's index, the rows a
 -- slice keeps, the elements per pair update2000 builds, the length of the
--- rows cut out of wider ones at elements of one or two bytes and at Bools all
--- alike, that of those at Bools that differ and at Doubles and that of those at
--- Complex Doubles, and the elements of six windows' input and the lengths of
--- the three that differ between sizes.
+-- rows cut out of wider ones at elements of one or two bytes, at Bools all
+-- alike and at Doubles two apart, that of those at Bools that differ and at
+-- adjacent Doubles and that of those at Complex Doubles, and the elements of
+-- six windows' input and the lengths of the three that differ between sizes.
 data Size = Size { cols, irow :: Int, ielem :: [Int], sliceRows, perPair
                  , runW, runB, runZ, twn, tw4, tw5, tw6 :: Int }
 

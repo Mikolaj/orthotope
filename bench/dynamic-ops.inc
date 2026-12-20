@@ -14,6 +14,9 @@ OPS form view =
   , callOnce "shapeL" (\ a -> ARR.shapeL a) t
   , callOnce "rank" (\ a -> ARR.rank a) t
   , call "toList" (\ a -> sum (ARR.toList a)) t
+#if ROWS > 0
+  , callOnce "toList.stride2.rank3" (\ a -> sum (ARR.toList a)) taw
+#endif
   , callOnce "fromList" (\ xs -> ARR.fromList [ROWS, cols] xs)
                         (take (ROWS * cols) elemsFrom)
   , callOnce "fromList.map" (\ xs -> ARR.fromList [ROWS, cols] (map (+ 1) xs))
@@ -128,7 +131,13 @@ OPS form view =
 #endif
   , call "rev" (\ a -> ARR.rev [0, 1] a) t
   , call "reduce" (\ a -> ARR.reduce (+) 0 a) t
+#if ROWS > 0
+  , callOnce "reduce.stride2.rank3" (\ a -> ARR.reduce (+) 0 a) taw
+#endif
   , call "foldrA" (\ a -> ARR.foldrA (+) 0 a) t
+#if ROWS > 0
+  , callOnce "foldrA.stride2.rank3" (\ a -> ARR.foldrA (+) 0 a) taw
+#endif
   , call "traverseA"
          (\ a -> runIdentity (ARR.traverseA (\ x -> Identity (x + 1)) a)) t
   , call "allSameA" (\ a -> ARR.allSameA a) same
@@ -143,6 +152,7 @@ OPS form view =
 #if ROWS > 0
   , callOnce "sumA.short" (\ a -> ARR.sumA a) t2
   , callOnce "sumA.stride2" (\ a -> ARR.sumA a) ta
+  , callOnce "sumA.stride2.rank3" (\ a -> ARR.sumA a) taw
   , callOnce "sumA.word8" (\ a -> ARR.sumA a) w8
   , callOnce "sumA.int16" (\ a -> ARR.sumA a) i16
   , callOnce "productA.word8" (\ a -> ARR.productA a) w8
@@ -150,6 +160,7 @@ OPS form view =
   , call "maximumA" (\ a -> ARR.maximumA a) t
   , callOnce "maximumA.one" (\ a -> ARR.maximumA a) t11
   , callOnce "maximumA.short" (\ a -> ARR.maximumA a) t2
+  , callOnce "maximumA.stride2.rank3" (\ a -> ARR.maximumA a) taw
   , call "maximumA.rank5" (\ a -> ARR.maximumA a) tx
   , call "minimumA" (\ a -> ARR.minimumA a) t
   , callOnce "minimumA.short" (\ a -> ARR.minimumA a) t2
@@ -157,6 +168,8 @@ OPS form view =
   , call "anyA" (\ a -> ARR.anyA (> 2) a) t
 #if ROWS > 0
   , callOnce "anyA.short" (\ a -> ARR.anyA (> 2) a) t2
+  , callOnce "anyA.stride2.rank3" (\ a -> ARR.anyA (> 2) a) taw
+  , callOnce "anyA.stride2.rank3.long" (\ a -> ARR.anyA (> 2) a) tlw
 #endif
   , call "allA" (\ a -> ARR.allA (< 2) a) t
 #if ROWS > 0
@@ -293,11 +306,19 @@ OPS form view =
          (ARR.fromList [cols, ROWS] (map (> 0.5) es)) :: ARR.Array Bool
   fls = ARR.slice [(0, cols), (0, runW)]
          (ARR.fromList [cols, ROWS] (map (> 2) es)) :: ARR.Array Bool
-  -- The view's first two rows as columns in windows of two, three axes whose
-  -- rows are the runs of two elements; and, of the view transposed, rows cut
-  -- out of wider ones at Int16s all alike, at Doubles, at the length of the
-  -- Bools that differ, and, shorter, at Complex Doubles.
+  -- Columns in windows of two, three axes: of the view's first two rows, whose
+  -- rows are the runs of two elements, and of its first and its third, a row's
+  -- two elements two apart; in such windows, rows of elements two apart cut out
+  -- of wider ones; and, of the view transposed, rows cut out of wider ones at
+  -- Int16s all alike, at Doubles, at the length of the Bools that differ, and,
+  -- shorter, at Complex Doubles.
   t2w = ARR.window [2] t2t
+  taw = ARR.window [2] ta
+  tlw = ARR.window [2]
+          (ARR.slice [(0, cols), (0, runW)]
+            (ARR.stride [1, 2]
+              (ARR.fromList [cols, 2 * ROWS]
+                            (take (cols * 2 * ROWS) elemsFrom))))
   i16a = ARR.slice [(0, cols), (0, runW)]
          (ARR.fromList [cols, ROWS] (map (const 7) es)) :: ARR.Array Int16
   db = ARR.slice [(0, cols), (0, runB)]
