@@ -11,13 +11,15 @@ description:         Multidimensional arrays inspired by APL.
                      The library contains a wide variety of structural
                      operations on arrays, but not actual algorithms.
 build-type:          Simple
-cabal-version:       >=1.10
+cabal-version:       2.0
 
 extra-source-files:
-      CHANGELOG.md
       LICENSE
       README.md
-      bench/*.inc
+      bench/rows/*.inc
+
+extra-doc-files:
+      CHANGELOG.md
 
 tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7
                      || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.2
@@ -78,6 +80,30 @@ library
 
   default-language:    Haskell2010
 
+-- The benchmark's rows, which the tests check as well: compiled once for
+-- both, at the benchmark's flags.  They have a directory of their own: GHC
+-- compiles a module it finds in the benchmark's hs-source-dirs rather than
+-- take the library's.  GHCs before 9.0 and GHC 9.4 do not build them: CI
+-- builds every library of the package but the benchmark on neither
+-- (cabal.haskell-ci).
+library bench-rows
+  hs-source-dirs:      bench/rows
+  exposed-modules:     Call
+                     , OpsDynamic
+                     , OpsRanked
+                     , OpsShaped
+                     , Rows
+                     , Summed
+  include-dirs:        bench/rows
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+  build-depends:       base, deepseq, orthotope, vector
+  default-language:    Haskell2010
+  if impl(ghc < 9.0) || impl(ghc >= 9.4 && < 9.6)
+    buildable:         False
+
 test-suite tests
   type: exitcode-stdio-1.0
   -- -fno-ignore-asserts keeps the test modules' asserts in an optimised build,
@@ -88,9 +114,8 @@ test-suite tests
                        -Wunused-packages -Wredundant-bang-patterns
                        -Wredundant-strictness-flags
                        -rtsopts -fno-ignore-asserts "-with-rtsopts=-A32m"
-  hs-source-dirs: tests bench
+  hs-source-dirs: tests
   main-is: Tests.hs
-  include-dirs: bench
 
   default-language:    Haskell2010
 
@@ -111,18 +136,13 @@ test-suite tests
                      , TypeAppTest
                      , Unspecialised
                      , Views
-                     , Call
-                     , OpsDynamic
-                     , OpsRanked
-                     , OpsShaped
-                     , Rows
-                     , Summed
 
   -- base 4.18, of GHC 9.6: BenchViewsTest's allocation bounds fail on
   -- earlier GHCs, 9.2.8's Storable and Unboxed convert and convertE
   -- allocating 32.01 bytes an element over boxed against a bound of 32.
   build-depends:
     base                       >= 4.18,
+    bench-rows,
     deepseq,
     orthotope,
     primitive,
@@ -137,18 +157,11 @@ benchmark specialisation
   type:                exitcode-stdio-1.0
   hs-source-dirs:      bench
   main-is:             Specialisation.hs
-  other-modules:       Call
-                     , Cells
+  other-modules:       Cells
                      , Compare
                      , Counter
                      , Harness
                      , Materialize
-                     , OpsDynamic
-                     , OpsRanked
-                     , OpsShaped
-                     , Rows
-                     , Summed
-  include-dirs:        bench
   -- -with-rtsopts=-A32m as for the tests, so that this times the library at a
   -- client's allocation area; -rtsopts lets a run take further RTS options,
   -- such as -s.
@@ -157,5 +170,6 @@ benchmark specialisation
                        -Wunused-packages -Wredundant-bang-patterns
                        -Wredundant-strictness-flags
                        -rtsopts "-with-rtsopts=-A32m"
-  build-depends:       base, containers, deepseq, directory, orthotope, vector
+  build-depends:       base, bench-rows, containers, deepseq, directory,
+                       orthotope, vector
   default-language:    Haskell2010
