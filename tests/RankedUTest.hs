@@ -18,6 +18,7 @@
 -- See DynamicSTest's header for what these modules carry.
 module RankedUTest(test) where
 
+import qualified Data.Array.Internal.RankedU as RUI
 import qualified Data.Array.Ranked as R
 import Data.Array.RankedU
 import qualified Data.Vector.Unboxed as V
@@ -25,7 +26,7 @@ import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns(..), assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "RankedU" $
@@ -38,6 +39,7 @@ test = testGroup "RankedU" $
       eq_2 = assertEqual "2" False (a1 == a2)
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a2)
+      ord_4 = assertOrdAsG RUI.unA (fromList [2] :: [Double] -> Array 1 Double)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -405,6 +407,7 @@ test = testGroup "RankedU" $
         , testCase "eq_2" eq_2
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1

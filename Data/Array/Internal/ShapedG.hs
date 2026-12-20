@@ -27,9 +27,9 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
--- INLINE throughout but showsPrec, readsPrec, (==), pPrintPrec, index,
--- reshape', window and slice: on GHC HEAD 10.1.20260918 (2026-10-15), the
--- generic modules' functions INLINABLE, as their types give them, cost the
+-- INLINE throughout but showsPrec, readsPrec, (==), compare, pPrintPrec,
+-- index, reshape', window and slice: on GHC HEAD 10.1.20260918 (2026-10-15),
+-- the generic modules' functions INLINABLE, as their types give them, cost the
 -- specialisation benchmark up to 1160 bytes a call (append), 472 (transpose)
 -- and 456 (iota).  Those it leaves out keep the pragma their types give them.
 -- | Arrays of static size.  The arrays are polymorphic in the underlying
@@ -95,23 +95,12 @@ instance (Vector v, Eq a, VecElem v a, Shape sh)
   {-# INLINABLE (==) #-}
   a@(A v) == (A v') = equalShapeT (shapeL a) v v'
 
--- INLINE throughout but compare: see DynamicG's Ord instance.
+-- compare alone is defined: see DynamicG's Ord instance.
 instance (Vector v, Ord a, VecElem v a, Shape sh)
          => Ord (Array sh v a) where
+  -- INLINABLE: see DynamicG's.
   {-# INLINABLE compare #-}
   a@(A v) `compare` (A v') = compareT (shapeL a) v v'
-  {-# INLINE (<) #-}
-  x < y = case compare x y of { LT -> True; _ -> False }
-  {-# INLINE (<=) #-}
-  x <= y = case compare x y of { GT -> False; _ -> True }
-  {-# INLINE (>) #-}
-  x > y = case compare x y of { GT -> True; _ -> False }
-  {-# INLINE (>=) #-}
-  x >= y = case compare x y of { LT -> False; _ -> True }
-  {-# INLINE max #-}
-  max x y = if x <= y then y else x
-  {-# INLINE min #-}
-  min x y = if x <= y then x else y
 
 instance (Vector v, Pretty a, VecElem v a, Shape sh) => Pretty (Array sh v a) where
   {-# INLINABLE pPrintPrec #-}

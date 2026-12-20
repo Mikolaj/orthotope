@@ -25,6 +25,7 @@ import Control.DeepSeq hiding (force)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
+import qualified Data.Array.Internal.Ranked as RI
 import Data.Array.Ranked
 import qualified Data.Array.RankedS as RS
 import qualified Data.Array.RankedU as RU
@@ -34,7 +35,7 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views (Owns(..), assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
 
 test :: Test
 test = testGroup "Ranked" $
@@ -53,6 +54,7 @@ test = testGroup "Ranked" $
       ord_3 = assertEqual "3" LT
                 (compare (fromList [2,3] (replicate 6 1))
                          (fromList [3,2] (replicate 6 1) :: Array 2 Int))
+      ord_4 = assertOrdAsG RI.unA (fromList [2] :: [Double] -> Array 1 Double)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -650,6 +652,7 @@ test = testGroup "Ranked" $
         , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
         , testCase "ord_3" ord_3
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1

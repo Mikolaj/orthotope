@@ -22,8 +22,8 @@
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE UndecidableInstances #-}
--- INLINE throughout but showsPrec, readsPrec, (==), size, window, arbitrary
--- and sumA: on GHC HEAD 10.1.20260918 (2026-10-15), the generic
+-- INLINE throughout but showsPrec, readsPrec, (==), compare, size, window,
+-- arbitrary and sumA: on GHC HEAD 10.1.20260918 (2026-10-15), the generic
 -- modules' functions INLINABLE, as their types give them, cost the
 -- specialisation benchmark up to 1160 bytes a call (append), 472 (transpose)
 -- and 456 (iota), and their view operations, whose types carry no class,
@@ -94,32 +94,23 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array v a) where
   {-# INLINABLE (==) #-}
   (A s v) == (A s' v') = equalT s s' v v'
 
--- INLINE throughout but compare: on GHC HEAD 10.1.20260918 (2026-10-12),
--- with compare alone defined, < of two [400, 500] views of Doubles took
--- the class's default, not (y <= x), and a client called the default <=
--- unspecialised, allocating 832 bytes an element at Storable, 208 at
--- Unboxed and 144 boxed, where DynamicS's < allocated none.  On the same
--- GHC (2026-10-19), compare INLINABLE cut the time to build the tests and
--- the specialisation benchmark by 25%, kept every allocation figure of the
--- benchmark, raised its times by at most 2.9% at [3, 3] and cut them by
--- up to 13.6% at [400, 500], except those of boxed min and max of strided
--- [400, 500] views summed, raised by 21% in the benchmark's own summing loop
--- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25349).
+-- compare alone is defined, so that the other methods are the class's
+-- defaults, as in the instances of the arrays that wrap these, and agree with
+-- theirs where elements cannot be ordered: since base 4.18 the default < is
+-- not (y <= x), True of [NaN] and [1], where compare x y == LT is False.
 instance (Vector v, Ord a, VecElem v a) => Ord (Array v a) where
+  -- INLINABLE: with compare INLINE, a client calls the default <=
+  -- unspecialised (GHC HEAD 10.1.20261120, 2026-12-20), and < of two
+  -- [400, 500] views of Doubles allocated 832 bytes an element at Storable,
+  -- 208 at Unboxed and 144 boxed (GHC HEAD 10.1.20260918, 2026-10-12).  On the
+  -- latter GHC (2026-10-19), INLINABLE cut the time to build the tests and the
+  -- specialisation benchmark by 25%, kept every allocation figure of the
+  -- benchmark, raised its times by at most 2.9% at [3, 3] and cut them by up
+  -- to 13.6% at [400, 500], except those of boxed min and max of strided
+  -- [400, 500] views summed, raised by 21% in the benchmark's own summing loop
+  -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25349).
   {-# INLINABLE compare #-}
   (A s v) `compare` (A s' v') = compare s s' <> compareT s v v'
-  {-# INLINE (<) #-}
-  x < y = case compare x y of { LT -> True; _ -> False }
-  {-# INLINE (<=) #-}
-  x <= y = case compare x y of { GT -> False; _ -> True }
-  {-# INLINE (>) #-}
-  x > y = case compare x y of { GT -> True; _ -> False }
-  {-# INLINE (>=) #-}
-  x >= y = case compare x y of { LT -> False; _ -> True }
-  {-# INLINE max #-}
-  max x y = if x <= y then y else x
-  {-# INLINE min #-}
-  min x y = if x <= y then x else y
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
   {-# INLINE pPrintPrec #-}

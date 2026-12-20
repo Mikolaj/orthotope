@@ -28,8 +28,8 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
--- INLINE throughout but showsPrec, readsPrec, (==), size, window, arbitrary
--- and sumA: see Data.Array.Internal.DynamicG's header.
+-- INLINE throughout but showsPrec, readsPrec, (==), compare, size, window,
+-- arbitrary and sumA: see Data.Array.Internal.DynamicG's header.
 -- | Arrays of dynamic size, but static rank.  The arrays are polymorphic in the underlying
 -- linear data structure used to store the actual values.
 module Data.Array.Internal.RankedG(
@@ -89,22 +89,11 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array n v a) where
   {-# INLINABLE (==) #-}
   (A s v) == (A s' v') = equalT s s' v v'
 
--- INLINE throughout but compare: see DynamicG's Ord instance.
+-- compare alone is defined: see DynamicG's Ord instance.
 instance (Vector v, Ord a, VecElem v a) => Ord (Array n v a) where
+  -- INLINABLE: see DynamicG's.
   {-# INLINABLE compare #-}
   (A s v) `compare` (A s' v') = compare s s' <> compareT s v v'
-  {-# INLINE (<) #-}
-  x < y = case compare x y of { LT -> True; _ -> False }
-  {-# INLINE (<=) #-}
-  x <= y = case compare x y of { GT -> False; _ -> True }
-  {-# INLINE (>) #-}
-  x > y = case compare x y of { GT -> True; _ -> False }
-  {-# INLINE (>=) #-}
-  x >= y = case compare x y of { LT -> False; _ -> True }
-  {-# INLINE max #-}
-  max x y = if x <= y then y else x
-  {-# INLINE min #-}
-  min x y = if x <= y then x else y
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array n v a) where
   {-# INLINE pPrintPrec #-}

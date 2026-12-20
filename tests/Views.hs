@@ -19,7 +19,7 @@
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
             , assertWhnfThrowsIn, Elem, genElems, upTo, adjustAt, genShape
-            , Op(..)
+            , assertOrdAsG, Op(..)
             , opShape, opSource, genBadOp, opName, View(..), viewShape, mkView
             , applyOpG, mkViewG, mkViewUpTo, forAllView, forAllSliced
             , wrongLengths, genRawView, genOps
@@ -95,6 +95,19 @@ assertWhnfThrowsIn s f a = catch (evaluate a >> assertFailure s)
 -- Forcing the value to normal form fails as in assertWhnfThrowsIn.
 assertThrowsIn :: (NFData a) => String -> String -> a -> Assertion
 assertThrowsIn s f a = assertWhnfThrowsIn s f (a `deepseq` a)
+
+-- The comparisons, max and min of the arrays mk makes agree with those of the
+-- generic arrays gen takes them to.  Where an element is NaN, they agree only
+-- if the two instances of Ord define them alike: compare gives GT both ways
+-- round, so that not (y <= x) is True where x < y by compare is False.
+assertOrdAsG :: (Ord b, Ord c, Show c) =>
+                (b -> c) -> ([Double] -> b) -> Assertion
+assertOrdAsG gen mk = sequence_
+  [ assertEqual (show (x, y)) (results id (gen a) (gen b)) (results gen a b)
+  | x <- xs, y <- xs, let a = mk [1, x], let b = mk [1, y] ]
+  where xs = [0 / 0, 1, 2]
+        results f a b = ( compare a b, [a < b, a <= b, a > b, a >= b]
+                        , map (show . f) [max a b, min a b] )
 
 -- The part of an error message before its first colon: the name of the
 -- function that failed.

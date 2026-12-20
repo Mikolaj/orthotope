@@ -28,6 +28,7 @@ import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.Internal as I
+import qualified Data.Array.Internal.Shaped as SI
 import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
@@ -42,7 +43,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views (Owns(..), assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn)
+import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith,
+              assertWhnfThrowsIn)
 
 test :: Test
 test = testGroup "Shaped" $
@@ -57,6 +59,7 @@ test = testGroup "Shaped" $
       eq_2 = assertEqual "2" False (a1 == a1')
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a1')
+      ord_4 = assertOrdAsG SI.unA (fromList :: [Double] -> Array '[2] Double)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -624,6 +627,7 @@ test = testGroup "Shaped" $
         , testCase "eq_2" eq_2
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1

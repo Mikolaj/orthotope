@@ -36,9 +36,9 @@ import Test.HUnit (assertEqual)
 import Test.QuickCheck (Property, choose, classify, conjoin, counterexample,
                         elements, forAll, property, vectorOf, (.&&.), (===))
 import Text.Read (readMaybe)
-import Views (Owns(..), View(..), assertThrowsIn, assertThrowsWith,
-              assertWhnfThrowsIn, failsWith, genRawView, mkView, testPropertyN,
-              valuesG)
+import Views (Owns(..), View(..), assertOrdAsG, assertThrowsIn,
+              assertThrowsWith, assertWhnfThrowsIn, failsWith, genRawView,
+              mkView, testPropertyN, valuesG)
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -76,6 +76,7 @@ test = testGroup "Dynamic" $
       ord_3 = assertEqual "3" LT
                               (compare (fromList [2,3] (replicate 6 1))
                                  (fromList [3,2] (replicate 6 1) :: Array Int))
+      ord_4 = assertOrdAsG DI.unA (fromList [2])
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -750,6 +751,7 @@ test = testGroup "Dynamic" $
         , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
         , testCase "ord_3" ord_3
+        , testCase "ord_4" ord_4
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
