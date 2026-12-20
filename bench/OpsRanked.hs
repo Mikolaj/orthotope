@@ -49,8 +49,8 @@ import qualified Data.Array.Internal.RankedU as IU
 import qualified Data.Array.Shaped as SB
 import qualified Data.Array.ShapedS as SS
 
-import Call (Call(..), Form(..), Size(..), View(..), call, callOnce, elemsFrom,
-             sizeEmpty, sizeLarge, sizeSmall, whole)
+import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
+             elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)
 
 -- The Shaped arrays' shapes the lists convert to, which the C preprocessor
 -- must not see after an apostrophe: the view's, of the size's rows and

@@ -51,8 +51,8 @@ import qualified Data.Array.Internal.ShapedU as IU
 import qualified Data.Array.Ranked as RB
 import qualified Data.Array.RankedS as RS
 
-import Call (Call(..), Form(..), Size(..), View(..), call, callOnce, elemsFrom,
-             sizeEmpty, sizeLarge, sizeSmall, whole)
+import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
+             elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)
 
 -- The type arguments, named here because the C preprocessor that includes
 -- the lists replaces no macro on a line after an apostrophe: those of every
@@ -101,6 +101,7 @@ type SlT (c :: Nat) (k :: Nat) = '[ '(0, c), '(0, k)]
 
 #define SH (Sh ROWS COLS)
 #define SHT (ShT ROWS COLS)
+#define SHT2 (ShT 2 COLS)
 #define ROW1 (Row1 COLS)
 #define SL (Sl ROWS COLS)
 #define SHR (ShR ROWS COLS)

@@ -19,7 +19,8 @@
 -- each runs at the vector kinds having it, at three sizes, [400, 500], [3, 3]
 -- and [0, 3], on the nine views of Call's View at the first two and on all but
 -- the window at the empty, the window having no array of no rows, and beside an
--- operation's call are calls of the arms of its code that call leaves untaken,
+-- operation's call are calls of the arms of its code that call leaves untaken
+-- and of the code GHC compiles for an element or a function of another kind,
 -- each named for the operation and the arm or the input; a call whose input
 -- is no view, whose arm accesses none of it or only an outer array that lies
 -- alike on every view, or whose arms another row takes on every view runs once
@@ -29,7 +30,7 @@
 -- smaller sizes take every arm of the library's code but those that fail, the
 -- Left of a conversion to a shape the Shaped modules reject, those no operation
 -- reaches, the list instance of Vector, the Data and Generic instances and
--- those that print, parse or generate arrays, genericFillInto's copy of a run
+-- those that print, parse or generate arrays, those only reached by a run
 -- longer than their rows, and those that need an element other than Double,
 -- Complex Double, Word8, Int16 and Bool or a shape whose extents overflow Int
 -- before one of 0.  A row is the family, the operation, the size and the view,
@@ -137,12 +138,13 @@
 -- its definition names.
 --
 -- A property no construction keeps, so check it once a year or every 100
--- commits, whichever comes first: the large size's rows and the small
--- size's take the same arms of the library's code but genericFillInto's
--- copy named above, which the large size's alone take.  It last held on
--- 2026-10-24, on GHC HEAD 10.1.20261019.  Where it fails, widen a call until
--- it holds again, rather than adding a narrow one.  From the package's
--- directory, with the hpc of the GHC that builds it:
+-- commits, whichever comes first: the large size's rows and the small size's
+-- take the same arms of the library's code but those only a longer run reaches,
+-- genericFillInto's copy and the boxed folds of runOutOfLineT, which the large
+-- size's alone take.  It last held on 2026-12-20, on GHC HEAD 10.1.20261120.
+-- Where it fails, widen a call until it holds again, rather than adding a
+-- narrow one.  From the package's directory, with the hpc of the GHC that
+-- builds it:
 --
 --   cabal build bench:specialisation --ghc-options=-fhpc --builddir=dist-hpc
 --   B=$(find dist-hpc -type f -name specialisation -perm -u+x)
@@ -155,8 +157,8 @@
 --   diff large.draft small.draft
 --
 -- A run adds to the specialisation.tix it finds, hence the rm.  The diff prints
--- each arm one size never entered and the other did, and that copy alone where
--- the property holds.
+-- each arm one size never entered and the other did, and the longer run's alone
+-- where the property holds.
 --
 -- BenchViewsTest checks on the large size's calls on the strided view that
 -- a client specialises the operations, by what they allocate, which tells a

@@ -29,12 +29,13 @@
 -- The large size's rows are left out, though the benchmark has them: the test's
 -- rows took 77.5 s of the suite's 100 on GHC HEAD 10.1.20261019 (2026-10-21), a
 -- large row's view holding 200000 elements to a small one's 9.  A coverage run
--- of the benchmark's rows on GHC HEAD 10.1.20261120 (2026-12-09) found one arm
+-- of the benchmark's rows on GHC HEAD 10.1.20261120 (2026-12-20) found two arms
 -- the large rows take that the smaller rows leave, genericFillInto's copy of a
--- run straight into the buffer, which DynamicGTest's prop_longRows takes.  An
--- arm a later change opens only above the small size goes unchecked here until
--- such a run finds it.  A call whose input no form changes runs in both forms
--- all the same.
+-- run straight into the buffer, which DynamicGTest's prop_longRows takes, and
+-- the boxed folds of runOutOfLineT, which DynamicTest's prop_longRuns takes.
+-- An arm a later change opens only above the small size goes unchecked here
+-- until such a run finds it.  A call whose input no form changes runs in both
+-- forms all the same.
 module BenchRowsTest (test) where
 
 import Control.Exception (evaluate)

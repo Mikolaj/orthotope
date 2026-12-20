@@ -5,7 +5,8 @@
 -- defined at those kinds, CD and CS the kind's Dynamic and Shaped modules at
 -- the boxed and Storable kinds, and SHD and SHMD the Shaped shapes of the view
 -- and of one more row.  After an operation's call come those of the arms it
--- leaves untaken, each named for its operation and its arm or input; at ROWS 0
+-- leaves untaken and of the code GHC compiles for an element or a function of
+-- another kind, each named for its operation and its arm or input; at ROWS 0
 -- only the calls an empty array takes.
 OPS :: Form -> View -> [Call]
 OPS form view =
@@ -14,7 +15,10 @@ OPS form view =
   , callOnce "rank" (\ a -> ARR.rank a) t
   , call "toList" (\ a -> sum (ARR.toList a)) t
 #if ROWS > 0
+  , callOnce "toList.short" (\ a -> sum (ARR.toList a)) t2t
   , callOnce "toList.stride2.rank3" (\ a -> sum (ARR.toList a)) taw
+  , callOnce "toList.stride2.rank3.long" (\ a -> sum (ARR.toList a)) tlw
+  , callOnce "toList.int16" (\ a -> sum (ARR.toList a)) i16
 #endif
   , callOnce "fromList" (\ xs -> ARR.fromList [ROWS, cols] xs `asTypeOf` t)
                       (take (ROWS * cols) elemsFrom)
@@ -71,6 +75,7 @@ OPS form view =
   , callOnce "pad.none" (\ a -> ARR.pad [(0, 0), (0, 0)] 0 a) t
   , call "pad.outer" (\ a -> ARR.pad [(1, 1)] 0 a) t
 #if ROWS > 0
+  , callOnce "pad.outer.short" (\ a -> ARR.pad [(1, 1)] 0 a) t2t
   , callOnce "pad.outer.double" (\ a -> ARR.pad [(1, 1)] 0 a) db
 #endif
   , call "pad.rank3" (\ a -> ARR.pad [(0, 0), (1, 1), (1, 1)] 0 a) t31
@@ -79,18 +84,59 @@ OPS form view =
 #if ROWS > 0
   , callOnce "mapA.short" (\ a -> ARR.mapA (+ 1) a) t2t
   , callOnce "mapA.short.rank3" (\ a -> ARR.mapA (+ 1) a) t2w
+  , call "mapA.opaque" (\ (Opaque f, a) -> ARR.mapA f a) (Opaque (+ 1), t)
 #endif
   , call "zipWithA" (\ (a, b) -> ARR.zipWithA (+) a b) (t, tn)
   , call "zipWithA.singleR" (\ a -> ARR.zipWithA (+) a c) t
+#if ROWS > 0
+  , callOnce "zipWithA.short" (\ a -> ARR.zipWithA (+) a a) t2t
+  , call "zipWithA.column" (\ a -> ARR.zipWithA (+) a a) tc
+  , call "zipWithA.rank5" (\ (a, b) -> ARR.zipWithA (+) a b) (tx, txn)
+  , call "zipWithA.opaque" (\ (Opaque f, a, b) -> ARR.zipWithA f a b)
+                           (Opaque (+), t, tn)
+#endif
   , call "zipWith3A" (\ (a, b) -> ARR.zipWith3A (\ x y z -> x + y + z) a b a)
                      (t, tn)
   , call "zipWith3A.singleR"
          (\ a -> ARR.zipWith3A (\ x y z -> x + y + z) a c c) t
+#if ROWS > 0
+  , callOnce "zipWith3A.short"
+             (\ a -> ARR.zipWith3A (\ x y z -> x + y + z) a a a) t2t
+  , call "zipWith3A.column"
+         (\ a -> ARR.zipWith3A (\ x y z -> x + y + z) a a a) tc
+  , call "zipWith3A.rank5"
+         (\ (a, b) -> ARR.zipWith3A (\ x y z -> x + y + z) a b a) (tx, txn)
+  , call "zipWith3A.opaque" (\ (Opaque f, a, b) -> ARR.zipWith3A f a b a)
+                            (Opaque (\ x y z -> x + y + z), t, tn)
+#endif
   , call "zipWith4A" (\ (a, b) -> ARR.zipWith4A (\ x y z u -> x + y + z + u)
                                                a b a b) (t, tn)
+#if ROWS > 0
+  , callOnce "zipWith4A.short"
+             (\ a -> ARR.zipWith4A (\ x y z u -> x + y + z + u) a a a a) t2t
+  , call "zipWith4A.column"
+         (\ a -> ARR.zipWith4A (\ x y z u -> x + y + z + u) a a a a) tc
+  , call "zipWith4A.rank5"
+         (\ (a, b) -> ARR.zipWith4A (\ x y z u -> x + y + z + u) a b a b)
+         (tx, txn)
+  , call "zipWith4A.opaque" (\ (Opaque f, a, b) -> ARR.zipWith4A f a b a b)
+                            (Opaque (\ x y z u -> x + y + z + u), t, tn)
+#endif
   , call "zipWith5A" (\ (a, b) -> ARR.zipWith5A
                                    (\ x y z u w -> x + y + z + u + w)
                                    a b a b a) (t, tn)
+#if ROWS > 0
+  , callOnce "zipWith5A.short" (\ a -> ARR.zipWith5A
+                                         (\ x y z u w -> x + y + z + u + w)
+                                         a a a a a) t2t
+  , call "zipWith5A.column"
+         (\ a -> ARR.zipWith5A (\ x y z u w -> x + y + z + u + w) a a a a a) tc
+  , call "zipWith5A.rank5"
+         (\ (a, b) -> ARR.zipWith5A (\ x y z u w -> x + y + z + u + w)
+                                    a b a b a) (tx, txn)
+  , call "zipWith5A.opaque" (\ (Opaque f, a, b) -> ARR.zipWith5A f a b a b a)
+                            (Opaque (\ x y z u w -> x + y + z + u + w), t, tn)
+#endif
   , call "append" (\ (a, b) -> ARR.append a b) (t, tn)
 #if ROWS > 0
   , callOnce "append.emptyL" (\ a -> ARR.append e a) t
@@ -121,6 +167,8 @@ OPS form view =
   , callOnce "rotate.one" (\ a -> ARR.rotate @1 1 a :: ARR.Array 3 Double) t
   , call "rotate.inner" (\ a -> ARR.rotate @1 2 a :: ARR.Array 3 Double) t
 #if ROWS > 0
+  , callOnce "rotate.inner.short"
+             (\ a -> ARR.rotate @1 2 a :: ARR.Array 3 Double) t2t
   , call "slice" (\ a -> ARR.slice [(1, sliceRows), (1, cols - 1)] a) t
 #endif
   , call "rerank" (\ a -> ARR.rerank @1
@@ -135,6 +183,10 @@ OPS form view =
                               (\ r -> ARR.scalar (ARR.sumA (r `asTypeOf` row)))
                               a)
                       t1
+  , callOnce "rerank.rank3"
+             (\ a -> ARR.rerank @2
+                       (\ r -> ARR.scalar (ARR.sumA (r `asTypeOf` row))) a)
+             t3
   , call "rerank2" (\ (a, b) -> ARR.rerank2 @1
                            (\ x y -> ARR.zipWithA (+) (x `asTypeOf` row) y) a b)
                    (t, tn)
@@ -142,6 +194,10 @@ OPS form view =
                                (\ x y -> ARR.zipWithA (+) (x `asTypeOf` row) y)
                                a a)
                        t1
+  , callOnce "rerank2.rank3"
+             (\ (a, b) -> ARR.rerank2 @2
+                           (\ x y -> ARR.zipWithA (+) (x `asTypeOf` row) y) a b)
+             (t3, t3n)
 #else
   , call "rerank2.scalar"
          (\ a -> ARR.rerank2 @1
@@ -153,14 +209,19 @@ OPS form view =
   , call "rev" (\ a -> ARR.rev [0, 1] a) t
   , call "reduce" (\ a -> ARR.reduce (+) 0 a) t
 #if ROWS > 0
+  , callOnce "reduce.short" (\ a -> ARR.reduce (+) 0 a) t2t
   , callOnce "reduce.stride2.rank3" (\ a -> ARR.reduce (+) 0 a) taw
+  , call "reduce.opaque" (\ (Opaque f, a) -> ARR.reduce f 0 a) (Opaque (+), t)
 #endif
   , call "foldrA" (\ a -> ARR.foldrA (+) 0 a) t
 #if ROWS > 0
   , callOnce "foldrA.stride2.rank3" (\ a -> ARR.foldrA (+) 0 a) taw
+  , call "foldrA.opaque" (\ (Opaque f, a) -> ARR.foldrA f 0 a) (Opaque (+), t)
 #endif
   , call "traverseA"
          (\ a -> runIdentity (ARR.traverseA (\ x -> Identity (x + 1)) a)) t
+  -- No traverseA.opaque: on GHC HEAD 10.1.20261120 (2026-12-20) its code is
+  -- that of traverseA but for the call of the function.
   , call "allSameA" (\ a -> ARR.allSameA a) same
 #if ROWS > 0
   , callOnce "allSameA.tiers" (\ a -> ARR.allSameA a) tw
@@ -176,12 +237,15 @@ OPS form view =
   , callOnce "sumA.stride2.rank3" (\ a -> ARR.sumA a) taw
   , callOnce "sumA.word8" (\ a -> ARR.sumA a) w8
   , callOnce "sumA.int16" (\ a -> ARR.sumA a) i16
+  , callOnce "productA.short" (\ a -> ARR.productA a) t2
+  , callOnce "productA.stride2.rank3.long" (\ a -> ARR.productA a) tlw
   , callOnce "productA.word8" (\ a -> ARR.productA a) w8
   , callOnce "productA.int16" (\ a -> ARR.productA a) i16
   , call "maximumA" (\ a -> ARR.maximumA a) t
   , callOnce "maximumA.one" (\ a -> ARR.maximumA a) t11
   , callOnce "maximumA.short" (\ a -> ARR.maximumA a) t2
   , callOnce "maximumA.stride2.rank3" (\ a -> ARR.maximumA a) taw
+  , callOnce "maximumA.int16" (\ a -> ARR.maximumA a) i16
   , call "maximumA.rank5" (\ a -> ARR.maximumA a) tx
   , call "minimumA" (\ a -> ARR.minimumA a) t
   , callOnce "minimumA.short" (\ a -> ARR.minimumA a) t2
@@ -191,10 +255,12 @@ OPS form view =
   , callOnce "anyA.short" (\ a -> ARR.anyA (> 2) a) t2
   , callOnce "anyA.stride2.rank3" (\ a -> ARR.anyA (> 2) a) taw
   , callOnce "anyA.stride2.rank3.long" (\ a -> ARR.anyA (> 2) a) tlw
+  , call "anyA.opaque" (\ (Opaque p, a) -> ARR.anyA p a) (Opaque (> 2), t)
 #endif
   , call "allA" (\ a -> ARR.allA (< 2) a) t
 #if ROWS > 0
   , callOnce "allA.short" (\ a -> ARR.allA (< 2) a) t2
+  , call "allA.opaque" (\ (Opaque p, a) -> ARR.allA p a) (Opaque (< 2), t)
 #endif
   , call "broadcast"
          (\ a -> ARR.broadcast [1, 2, 3] [2, 2, ROWS, cols, 2] a
@@ -217,6 +283,11 @@ OPS form view =
              (\ k -> ARR.generate [] (\ ix -> fromIntegral (sum ix + k))
                        :: ARR.Array 0 Double)
              0
+#if ROWS > 0
+  , callOnce "generate.opaque"
+             (\ (Opaque f) -> ARR.generate [ROWS, cols] f `asTypeOf` t)
+             (Opaque (\ ix -> fromIntegral (sum ix)))
+#endif
   , callOnce "iterateN" (\ x -> ARR.iterateN (ROWS * cols) (+ 1) x) x0
   , callOnce "iota" (\ k -> ARR.iota k :: ARR.Array 1 Double) (ROWS * cols)
 #ifdef STORABLE
@@ -226,6 +297,9 @@ OPS form view =
   , call "convertE" (\ a -> convertE a :: Either String (CONV.Array 2 Double)) t
   , call "convert.rank5" (\ a -> convert a :: CONV.Array 5 Double) tx
   , call "convert.column" (\ a -> convert a :: CONV.Array 2 Double) tc
+#if ROWS > 0
+  , callOnce "convert.short" (\ a -> convert a :: CONV.Array 2 Double) t2t
+#endif
 #if defined(BOXED) || defined(STORABLE)
   , callOnce "convert.dynamic" (\ a -> convert a :: CD.Array Double) t
   , callOnce "convertE.dynamic"
@@ -254,6 +328,8 @@ OPS form view =
   , call "==.rank5" (\ (a, b) -> a == b) (tx, txn)
 #if ROWS > 0
   , call "==.units" (\ (a, b) -> a == b) (t1, r1)
+  , call "==.narrow" (\ (a, b) -> a == b) (tnr, tnr)
+  , callOnce "==.short" (\ (a, b) -> a == b) (t2t, t2t)
 #endif
   , call "/=" (\ (a, b) -> (a /= b, b /= a)) (t, tn)
   , call "/=.g" (\ (a, b) -> (a /= b, b /= a)) (IARR.unA t, IARR.unA tn)
@@ -261,6 +337,13 @@ OPS form view =
   , call "compare.g" (\ (a, b) -> (compare a b, compare b a))
                      (IARR.unA t, IARR.unA tn)
 #if ROWS > 0
+  , callOnce "compare.shapes" (\ (a, b) -> compare a b) (t, t1)
+  -- Two views of the same strides, where ==.rank5's differ.
+  , call "compare.rank5" (\ (a, b) -> compare a b) (tx, tx)
+  , call "compare.narrow" (\ (a, b) -> compare a b) (tnr, tnr)
+  , callOnce "compare.short" (\ (a, b) -> compare a b) (t2t, t2t)
+  , callOnce "compare.stride2.rank3" (\ (a, b) -> compare a b) (taw, taw)
+  , callOnce "compare.int16" (\ (a, b) -> compare a b) (i16, i16)
   , call "<" (\ (a, b) -> (a < b, b < a)) (t, tu)
   , call "<.g" (\ (a, b) -> (a < b, b < a)) (IARR.unA t, IARR.unA tu)
   , callOnce "<=" (\ (a, b) -> (a <= b, b <= a)) (t, tu)

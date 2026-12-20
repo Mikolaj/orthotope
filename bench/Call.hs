@@ -16,12 +16,12 @@
 -- count of the bytes a call allocates, for the specialisation benchmark and
 -- test alike.
 {-# LANGUAGE ExistentialQuantification #-}
-module Call ( Call (..), call, callOnce, Form (..), View (..), views, viewName
-            , n, elemsLarge, elemsFrom, whole, axes
+module Call ( Call (..), call, callOnce, Opaque (..), Form (..)
+            , View (..), views, viewName, n, elemsLarge, elemsFrom, whole, axes
             , Size (..), sizeLarge, sizeSmall, sizeEmpty
             , allocatedSecond ) where
 
-import Control.DeepSeq (NFData)
+import Control.DeepSeq (NFData(..))
 import Control.Exception (evaluate)
 import Data.Array.Internal (Axes(..), Axis(..), InnerFirst(..))
 import Data.Char (toLower)
@@ -59,6 +59,15 @@ call nm f x = Call nm f x (\ y -> summed (inline f y)) False
 callOnce :: (NFData a, NFData b, Eq b, Show b, Typeable b, Summed b)
          => String -> (a -> b) -> a -> Call
 callOnce nm f x = Call nm f x (\ y -> summed (inline f y)) True
+
+-- | A function that an .opaque row takes as a part of its input, so that GHC
+-- compiles the operation against an unknown one.  It takes each element boxed,
+-- so that one handed to it as a thunk of its read shows in the bytes;
+-- generate's takes each index as a list, which is then built.
+newtype Opaque a b = Opaque (a -> b)
+
+instance NFData (Opaque a b) where
+  rnf (Opaque f) = f `seq` ()
 
 -- | Whether a call's input is the view or the view normalized, every other
 -- input derived from either alike.
