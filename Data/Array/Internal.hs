@@ -581,9 +581,9 @@ foldPartsT c e elemWith goWith s x@(T _ _ vx) y@(T _ _ vy)
     elemPart p rest = elemAt vx vy p (p + d) `c` rest
     elemAt u w p q = elemWith (vUnsafeIndex u p) (vUnsafeIndex w q)
 
--- INLINE: on GHC HEAD (2026-10-10), made INLINABLE as 'equalT' is,
--- eta-expanded or not, it ran compare of a transposed [400, 500] view of
--- Doubles 1.12 to 1.17 times the instructions.
+-- INLINE: on GHC HEAD 10.1.20261120 (2026-12-20), made INLINABLE as 'equalT'
+-- is, it ran the comparisons of small and empty Shaped arrays 4 to 25% more
+-- instructions, and most of those of Dynamic and Ranked ones up to 5% more.
 -- Compare two arrays of the same shape lexicographically in row-major order,
 -- as 'foldPartsT' folds them.  Without the broadcast dimensions the order is
 -- kept: the first element that differs in the views is the first one that
