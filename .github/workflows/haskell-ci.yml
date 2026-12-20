@@ -23,7 +23,7 @@ jobs:
     name: Haskell-CI - Linux - ${{ matrix.compiler }}
     runs-on: ubuntu-24.04
     timeout-minutes:
-      180
+      300
     container:
       image: buildpack-deps:noble
     continue-on-error: ${{ matrix.allow-failure }}
