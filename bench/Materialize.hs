@@ -214,7 +214,7 @@ runSlices b (DG.A sh t@(I.T _ o v)) =
 elems :: (I.Vector v, I.VecElem v Double)
       => (I.Axes -> I.Axes) -> DG.Array v Double -> Int
 elems b (DG.A sh t@(I.T _ o v)) =
-  I.elemsT (b $! axesOf sh t) o v (\ _ k -> k + 1) 0
+  I.elemsT True (b $! axesOf sh t) o v (\ _ k -> k + 1) 0
 
 -- INLINE: Axes, A3: see route.
 {-# INLINE fill #-}
