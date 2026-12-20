@@ -899,6 +899,7 @@ test = testGroup "Dynamic" $
         , testCase "wrappers_1" wrappers_1
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
+        , testPropertyN "prop_compareStops" prop_compareStops
         , testPropertyN "prop_mapA" prop_mapA
         , testPropertyN "prop_toListLazy" prop_toListLazy
         , testPropertyN "prop_lazy" prop_lazy
@@ -962,6 +963,36 @@ prop_eq v =
       y = mapA (`div` 2) x
   in  (x == x) === True .&&. (x == y) === (toList x == toList y)
       .&&. (x == normalize x) === True
+
+-- compare evaluates no element after the first that differs, in the order of
+-- the view, between a view and the view with that element changed, and between
+-- the view and an array of the changed view's elements, laid out in order or in
+-- the reverse order of its dimensions; nor does == where the view reads no part
+-- of its vector whole ('readRangeT'), or where the array is laid out in order.
+-- Elsewhere == can follow the order of the vectors.  That a later element which
+-- repeats an earlier one is evaluated goes unseen.
+prop_compareStops :: View -> Property
+prop_compareStops v@(View sh _) =
+  let is = viewIndices v
+  in  if null is then property True else forAll (elements is) $ \ j ->
+      let pre = takeWhile (/= j) is
+          elemsWith e = [ if i == j then e else
+                          if i `elem` pre then i else error "after the first"
+                        | i <- [0 .. product sh - 1] ]
+          x = mkView v (elemsWith 0)
+          z = mkView v (elemsWith 1)
+          y = fromList (shapeL x) (toList z)
+          rv = reverse [0 .. length (shapeL x) - 1]
+          yt = transpose rv (fromList (reverse (shapeL x))
+                                      (toList (transpose rv z)))
+          skips = case x of
+            DI.A (DG.A sh' t) -> I.readRangeT sh' t == I.NoRange
+      in  classify skips "skipping elements" $
+          compare x z === LT .&&. compare z x === GT
+          .&&. compare x y === LT .&&. compare y x === GT
+          .&&. compare x yt === LT .&&. compare yt x === GT
+          .&&. (x == y) === False .&&. (y == x) === False
+          .&&. (skips && (x == z || z == x || x == yt || yt == x)) === False
 
 -- mapA agrees with map on the list, and mapA, zipWithA and zipWith3A apply
 -- their function to no element outside the view, which a strict vector would
