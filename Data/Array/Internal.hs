@@ -1018,15 +1018,23 @@ readAtT ReadAsStored v i = VG.unsafeIndexM v i
 -- a loop, one counter over slices where every view's stride there is 1.  Each
 -- element is read by the mode given first, as the instance's zips read it,
 -- and each result written as the vector stores it.
--- The second equation's bang on n, which -Wredundant-bang-patterns reports,
--- keeps the equations in one match group, as at 'absAxesAndStartT'.
+--
+-- The walk takes the extent and the strides of the dimension it walks as Ints,
+-- apart from the lists of the dimensions within it, so that writing a row takes
+-- no list apart, for the zips of many short rows.  Here alone, the second
+-- equation walks the last two dimensions, passing the walk of each row empty
+-- lists, which on GHC 10.1 saves the zips of two views some instructions a row;
+-- the zips of more views were cheaper without it.  The third equation's bang on
+-- m, which -Wredundant-bang-patterns reports, keeps the equations in one match
+-- group, as at 'absAxesAndStartT'.  The last equation is for strides not one
+-- per dimension, which no T has.
 {-# INLINE genericZipWithStrided #-}
 genericZipWithStrided :: (VG.Vector w a, VG.Vector w b, VG.Vector w c)
                       => ReadMode -> (a -> b -> c) -> ShapeL -> T w a
                       -> T w b -> w c
 genericZipWithStrided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
-  let walk [!n] [!t1] [!t2] !p1 !p2 !pos
+  let go [] _ _ !p1 !p2 !pos !n !t1 !t2
         | t1 == 1 && t2 == 1 =
             let !s1 = VG.unsafeSlice p1 n v1
                 !s2 = VG.unsafeSlice p2 n v2
@@ -1047,18 +1055,26 @@ genericZipWithStrided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) = VG.create $ do
                     x2 <- readAtT mode v2 q2
                     VGM.unsafeWrite out o (f x1 x2)
                     inner (o + 1) (q1 + t1) (q2 + t2)
-      walk (!n : ns) (!t1 : ts1) (!t2 : ts2) !p1 !p2 !pos = outer 0 p1 p2 pos
+      go [!m] [!u1] [!u2] !p1 !p2 !pos !n !t1 !t2 =
+          outer 0 p1 p2 pos
         where outer !k !q1 !q2 !o
                 | k >= n = return o
                 | otherwise = do
-                    o' <- walk ns ts1 ts2 q1 q2 o
+                    o' <- go [] [] [] q1 q2 o m u1 u2
                     outer (k + 1) (q1 + t1) (q2 + t2) o'
-      walk _ _ _ !p1 !p2 !pos = do
-        x1 <- readAtT mode v1 p1
-        x2 <- readAtT mode v2 p2
-        VGM.unsafeWrite out pos (f x1 x2)
-        return (pos + 1)
-  _ <- walk sh ss1 ss2 o1 o2 0
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) !p1 !p2 !pos !n !t1 !t2 =
+          outer 0 p1 p2 pos
+        where outer !k !q1 !q2 !o
+                | k >= n = return o
+                | otherwise = do
+                    o' <- go ns ts1 ts2 q1 q2 o m u1 u2
+                    outer (k + 1) (q1 + t1) (q2 + t2) o'
+      go _ _ _ _ _ _ _ _ _ =
+        error "genericZipWithStrided: not one stride per dimension"
+  case (sh, ss1, ss2) of
+    (!n : ns, !t1 : ts1, !t2 : ts2) ->
+      () <$ go ns ts1 ts2 o1 o2 0 n t1 t2
+    _ -> () <$ go [] [] [] o1 o2 0 1 0 0
   return out
 
 {-# INLINE genericZipWith3Strided #-}
@@ -1069,7 +1085,7 @@ genericZipWith3Strided :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c
 genericZipWith3Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2)
                        (T ss3 o3 v3) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
-  let walk [!n] [!t1] [!t2] [!t3] !p1 !p2 !p3 !pos
+  let go [] _ _ _ !p1 !p2 !p3 !pos !n !t1 !t2 !t3
         | t1 == 1 && t2 == 1 && t3 == 1 =
             let !s1 = VG.unsafeSlice p1 n v1
                 !s2 = VG.unsafeSlice p2 n v2
@@ -1093,20 +1109,20 @@ genericZipWith3Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2)
                     x3 <- readAtT mode v3 q3
                     VGM.unsafeWrite out o (f x1 x2 x3)
                     inner (o + 1) (q1 + t1) (q2 + t2) (q3 + t3)
-      walk (!n : ns) (!t1 : ts1) (!t2 : ts2) (!t3 : ts3) !p1 !p2 !p3 !pos =
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3)
+         !p1 !p2 !p3 !pos !n !t1 !t2 !t3 =
           outer 0 p1 p2 p3 pos
         where outer !k !q1 !q2 !q3 !o
                 | k >= n = return o
                 | otherwise = do
-                    o' <- walk ns ts1 ts2 ts3 q1 q2 q3 o
+                    o' <- go ns ts1 ts2 ts3 q1 q2 q3 o m u1 u2 u3
                     outer (k + 1) (q1 + t1) (q2 + t2) (q3 + t3) o'
-      walk _ _ _ _ !p1 !p2 !p3 !pos = do
-        x1 <- readAtT mode v1 p1
-        x2 <- readAtT mode v2 p2
-        x3 <- readAtT mode v3 p3
-        VGM.unsafeWrite out pos (f x1 x2 x3)
-        return (pos + 1)
-  _ <- walk sh ss1 ss2 ss3 o1 o2 o3 0
+      go _ _ _ _ _ _ _ _ _ _ _ _ =
+        error "genericZipWith3Strided: not one stride per dimension"
+  case (sh, ss1, ss2, ss3) of
+    (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3) ->
+      () <$ go ns ts1 ts2 ts3 o1 o2 o3 0 n t1 t2 t3
+    _ -> () <$ go [] [] [] [] o1 o2 o3 0 1 0 0 0
   return out
 
 {-# INLINE genericZipWith4Strided #-}
@@ -1117,7 +1133,7 @@ genericZipWith4Strided :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c
 genericZipWith4Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                        (T ss4 o4 v4) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
-  let walk [!n] [!t1] [!t2] [!t3] [!t4] !p1 !p2 !p3 !p4 !pos
+  let go [] _ _ _ _ !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4
         | t1 == 1 && t2 == 1 && t3 == 1 && t4 == 1 =
             let !s1 = VG.unsafeSlice p1 n v1
                 !s2 = VG.unsafeSlice p2 n v2
@@ -1145,22 +1161,20 @@ genericZipWith4Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                     VGM.unsafeWrite out o (f x1 x2 x3 x4)
                     inner (o + 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4)
-      walk (!n : ns) (!t1 : ts1) (!t2 : ts2) (!t3 : ts3) (!t4 : ts4)
-           !p1 !p2 !p3 !p4 !pos =
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3) (!u4 : ts4)
+         !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4 =
           outer 0 p1 p2 p3 p4 pos
         where outer !k !q1 !q2 !q3 !q4 !o
                 | k >= n = return o
                 | otherwise = do
-                    o' <- walk ns ts1 ts2 ts3 ts4 q1 q2 q3 q4 o
+                    o' <- go ns ts1 ts2 ts3 ts4 q1 q2 q3 q4 o m u1 u2 u3 u4
                     outer (k + 1) (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) o'
-      walk _ _ _ _ _ !p1 !p2 !p3 !p4 !pos = do
-        x1 <- readAtT mode v1 p1
-        x2 <- readAtT mode v2 p2
-        x3 <- readAtT mode v3 p3
-        x4 <- readAtT mode v4 p4
-        VGM.unsafeWrite out pos (f x1 x2 x3 x4)
-        return (pos + 1)
-  _ <- walk sh ss1 ss2 ss3 ss4 o1 o2 o3 o4 0
+      go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
+        error "genericZipWith4Strided: not one stride per dimension"
+  case (sh, ss1, ss2, ss3, ss4) of
+    (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3, !t4 : ts4) ->
+      () <$ go ns ts1 ts2 ts3 ts4 o1 o2 o3 o4 0 n t1 t2 t3 t4
+    _ -> () <$ go [] [] [] [] [] o1 o2 o3 o4 0 1 0 0 0 0
   return out
 
 {-# INLINE genericZipWith5Strided #-}
@@ -1171,7 +1185,7 @@ genericZipWith5Strided :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c
 genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                        (T ss4 o4 v4) (T ss5 o5 v5) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
-  let walk [!n] [!t1] [!t2] [!t3] [!t4] [!t5] !p1 !p2 !p3 !p4 !p5 !pos
+  let go [] _ _ _ _ _ !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5
         | t1 == 1 && t2 == 1 && t3 == 1 && t4 == 1 && t5 == 1 =
             let !s1 = VG.unsafeSlice p1 n v1
                 !s2 = VG.unsafeSlice p2 n v2
@@ -1202,24 +1216,22 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                     VGM.unsafeWrite out o (f x1 x2 x3 x4 x5)
                     inner (o + 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5)
-      walk (!n : ns) (!t1 : ts1) (!t2 : ts2) (!t3 : ts3) (!t4 : ts4) (!t5 : ts5)
-           !p1 !p2 !p3 !p4 !p5 !pos =
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3) (!u4 : ts4) (!u5 : ts5)
+         !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5 =
           outer 0 p1 p2 p3 p4 p5 pos
         where outer !k !q1 !q2 !q3 !q4 !q5 !o
                 | k >= n = return o
                 | otherwise = do
-                    o' <- walk ns ts1 ts2 ts3 ts4 ts5 q1 q2 q3 q4 q5 o
+                    o' <- go ns ts1 ts2 ts3 ts4 ts5 q1 q2 q3 q4 q5 o
+                             m u1 u2 u3 u4 u5
                     outer (k + 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5) o'
-      walk _ _ _ _ _ _ !p1 !p2 !p3 !p4 !p5 !pos = do
-        x1 <- readAtT mode v1 p1
-        x2 <- readAtT mode v2 p2
-        x3 <- readAtT mode v3 p3
-        x4 <- readAtT mode v4 p4
-        x5 <- readAtT mode v5 p5
-        VGM.unsafeWrite out pos (f x1 x2 x3 x4 x5)
-        return (pos + 1)
-  _ <- walk sh ss1 ss2 ss3 ss4 ss5 o1 o2 o3 o4 o5 0
+      go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
+        error "genericZipWith5Strided: not one stride per dimension"
+  case (sh, ss1, ss2, ss3, ss4, ss5) of
+    (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3, !t4 : ts4, !t5 : ts5) ->
+      () <$ go ns ts1 ts2 ts3 ts4 ts5 o1 o2 o3 o4 o5 0 n t1 t2 t3 t4 t5
+    _ -> () <$ go [] [] [] [] [] [] o1 o2 o3 o4 o5 0 1 0 0 0 0 0
   return out
 
 -- The map of a view, given as its shape and T, into a vector of a type of
