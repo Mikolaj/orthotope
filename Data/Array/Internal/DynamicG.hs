@@ -110,7 +110,14 @@ instance (Vector v, Ord a, VecElem v a) => Ord (Array v a) where
   -- [400, 500] views summed, raised by 21% in the benchmark's own summing loop
   -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25349).
   {-# INLINABLE compare #-}
-  (A s v) `compare` (A s' v') = compare s s' <> compareT s v v'
+  -- noinline id s, a call before the walk of the elements, as base's compare
+  -- of the shapes was one: with compareShapesT and no call, the element loop
+  -- of the walk reloaded its bound from the stack at every element, and
+  -- compare of the [400, 500] views runs, window and bcastmid ran 10.0% more
+  -- instructions at Storable elements and 6.3% more at Unboxed ones on GHC
+  -- HEAD 10.1.20261120 (2026-12-21), though not with -fregs-graph.
+  (A s v) `compare` (A s' v') =
+    compareShapesT s s' <> compareT (noinline id s) v v'
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
   {-# INLINE pPrintPrec #-}

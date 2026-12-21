@@ -16,6 +16,7 @@
 
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
@@ -56,6 +57,11 @@ module Data.Array.Internal.RankedG(
 import Control.DeepSeq hiding (force)
 import Control.Monad (replicateM)
 import Data.Data (Data)
+#if MIN_VERSION_base(4,15,0)
+import GHC.Exts (noinline)
+#else
+import GHC.Base (noinline)
+#endif
 import GHC.Generics (Generic)
 import GHC.Stack
 import GHC.TypeLits (KnownNat, Nat, type (+), type (<=))
@@ -93,7 +99,9 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array n v a) where
 instance (Vector v, Ord a, VecElem v a) => Ord (Array n v a) where
   -- INLINABLE: see DynamicG's.
   {-# INLINABLE compare #-}
-  (A s v) `compare` (A s' v') = compare s s' <> compareT s v v'
+  -- noinline id s: see DynamicG's.
+  (A s v) `compare` (A s' v') =
+    compareShapesT s s' <> compareT (noinline id s) v v'
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array n v a) where
   {-# INLINE pPrintPrec #-}

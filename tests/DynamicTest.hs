@@ -77,6 +77,13 @@ test = testGroup "Dynamic" $
                               (compare (fromList [2,3] (replicate 6 1))
                                  (fromList [3,2] (replicate 6 1) :: Array Int))
       ord_4 = assertOrdAsG DI.unA (fromList [2])
+      -- compare orders the shapes as lists do: by the first dimension that
+      -- differs, and a shape before those that extend it.
+      ord_5 = assertEqual "5" [LT, LT, GT]
+                              [ compare (ones [2,3]) (ones [2,4])
+                              , compare (ones [2]) (ones [2,1])
+                              , compare (ones [2,1]) (ones [2]) ]
+        where ones sh = fromList sh (replicate (product sh) 1) :: Array Int
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
@@ -752,6 +759,7 @@ test = testGroup "Dynamic" $
         , testCase "ord_1" ord_1
         , testCase "ord_3" ord_3
         , testCase "ord_4" ord_4
+        , testCase "ord_5" ord_5
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1

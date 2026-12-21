@@ -620,6 +620,21 @@ compareT = foldPartsT (Prelude.<>) EQ compare cmpLazyOr
                         EQ -> loop u' w' (i + 1)
                         o -> o
 
+-- Compare two shapes as base's compare of lists does.  INLINE, where that
+-- compare is a call: with it, compare of Dynamic and Ranked arrays of two
+-- different shapes ran 19 instructions a call more at Storable and Unboxed
+-- elements and 20 more at boxed ones on GHC HEAD 10.1.20261120 (2026-12-21),
+-- and about as many with this loop NOINLINE.
+{-# INLINE compareShapesT #-}
+compareShapesT :: ShapeL -> ShapeL -> Ordering
+compareShapesT = go
+  where go (m : ms) (n : ns) = case compare m n of
+          EQ -> go ms ns
+          o -> o
+        go [] [] = EQ
+        go [] _ = LT
+        go _ [] = GT
+
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
 --
