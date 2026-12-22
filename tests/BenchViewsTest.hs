@@ -244,7 +244,7 @@ unspecialisedRows =
       [ "/=", "/=.g", "==", "==.g", "==.rank3", "==.rank3.rev", "==.rank5"
       , "allA.opaque", "anyA.opaque", "compare", "compare.g", "compare.narrow"
       , "compare.rank5", "convert", "convert.rank5", "convertE", "fromList"
-      , "fromList.map", "indexIndex", "reduce", "reduce.opaque" ] ]
+      , "fromList.map", "reduce.opaque" ] ]
 
 -- The control, pad at Unboxed called from Unspecialised, allocates more than 32
 -- bytes an element over the boxed call, so the bound detects an unspecialised

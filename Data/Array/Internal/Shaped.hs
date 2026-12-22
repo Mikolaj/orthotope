@@ -114,6 +114,7 @@ rank = G.rank . unA
 
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
+{-# INLINE index #-}
 index :: (HasCallStack, KnownNat s) => Array (s:sh) a -> Int -> Array sh a
 index a = A . G.index (unA a)
 
@@ -194,11 +195,13 @@ stretchOuter = A . G.stretchOuter . unA
 
 -- | Convert a value to a scalar (rank 0) array.
 -- O(1) time.
+{-# INLINE scalar #-}
 scalar :: a -> Array '[] a
 scalar = A . G.scalar
 
 -- | Convert a scalar (rank 0) array to a value.
 -- O(1) time.
+{-# INLINE unScalar #-}
 unScalar :: Array '[] a -> a
 unScalar = G.unScalar . unA
 
@@ -380,7 +383,7 @@ slice = A . G.slice @sl . unA
 -- O(n) time.
 -- If the /n/ outermost dimensions all have size 1, the result is a view of the
 -- function's result and shares its vector; 'force' copies it out.
-{-# INLINABLE rerank #-}
+{-# INLINE rerank #-}
 rerank :: forall n i o sh a b .
           (Drop n sh ~ i, Shape sh, KnownNat n, Shape o, Shape (Take n sh ++ o)) =>
           (Array i a -> Array o b) -> Array sh a -> Array (Take n sh ++ o) b
@@ -392,7 +395,7 @@ rerank f = A . G.rerank @n (unA . f . A) . unA
 -- O(n) time.
 -- If the /n/ outermost dimensions all have size 1, the result is a view of the
 -- function's result and shares its vector; 'force' copies it out.
-{-# INLINABLE rerank2 #-}
+{-# INLINE rerank2 #-}
 rerank2 :: forall n i1 i2 o sh1 sh2 r a b c .
            (Drop n sh1 ~ i1, Drop n sh2 ~ i2, Shape sh1,
             Take n sh1 ~ r, Take n sh2 ~ r,
@@ -413,7 +416,7 @@ rev = A . G.rev @rs . unA
 -- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
-{-# INLINABLE reduce #-}
+{-# INLINE reduce #-}
 reduce :: (Shape sh) => (a -> a -> a) -> a -> Array sh a -> Array '[] a
 reduce f z = A . G.reduce f z . unA
 
@@ -427,7 +430,7 @@ foldrA f z = G.foldrA f z . unA
 -- | 'traverse' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
-{-# INLINABLE traverseA #-}
+{-# INLINE traverseA #-}
 traverseA
   :: forall sh a b f . (Applicative f, Shape sh)
   => (a -> f b) -> Array sh a -> f (Array sh b)

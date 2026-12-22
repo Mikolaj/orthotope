@@ -596,7 +596,7 @@ scalarT = T [] 0 . vSingleton
 -- Convert a scalar array to the actual value.
 {-# INLINE unScalarT #-}
 unScalarT :: (Vector v, VecElem v a) => T v a -> a
-unScalarT (T _ o v) = vIndex v o
+unScalarT (T _ o v) = vUnsafeIndex v o
 
 -- Make a constant array.
 {-# INLINE constantT #-}
@@ -1974,11 +1974,13 @@ reduceT :: (Vector v, VecElem v a) =>
 reduceT sh f z a = scalarT $! foldl' foldSlice z (toVectorListT sh a)
   where -- Out of line.  Otherwise the loop over the elements of a slice, which
         -- calls f, would be inside the walk of the runs of 'toVectorListT',
-        -- with the variables of the walk live across every call.  With the fold
-        -- inlined in each arm of the route, the specialisation benchmark's
-        -- reduce ran up to 16% more instructions on large arrays, but up to 37
-        -- fewer a call on empty and most small ones, and allocated 16 fewer
-        -- bytes, on GHC HEAD 10.1.20261120 (2026-12-19).
+        -- with the variables of the walk live across every call, and would
+        -- return a boxed result (see 'unorderedPartsT').  With the fold inlined
+        -- in each arm of the route, the specialisation benchmark's reduce ran
+        -- up to 50% more instructions on large boxed arrays, and up to 15% more
+        -- on large arrays of any kind if GHC does not know f, but up to 37%
+        -- fewer on arrays two elements wide and up to 42 fewer a call on most
+        -- small ones, on GHC HEAD 10.1.20261120 (2026-12-22).
         {-# NOINLINE foldSlice #-}
         foldSlice acc x = vFold f acc x
 

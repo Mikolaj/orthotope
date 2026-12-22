@@ -110,6 +110,7 @@ rank = G.rank . unA
 
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
+{-# INLINE index #-}
 index :: (HasCallStack) => Array (1+n) a -> Int -> Array n a
 index a = A . G.index (unA a)
 
@@ -187,11 +188,13 @@ stretchOuter s = A . G.stretchOuter s . unA
 
 -- | Convert a value to a scalar (rank 0) array.
 -- O(1) time.
+{-# INLINE scalar #-}
 scalar :: a -> Array 0 a
 scalar = A . G.scalar
 
 -- | Convert a scalar (rank 0) array to a value.
 -- O(1) time.
+{-# INLINE unScalar #-}
 unScalar :: Array 0 a -> a
 unScalar = G.unScalar . unA
 
@@ -376,7 +379,7 @@ slice ss = A . G.slice ss . unA
 -- O(n) time.
 -- If the /n/ outermost dimensions all have size 1, the result is a view of the
 -- function's result and shares its vector; 'force' copies it out.
-{-# INLINABLE rerank #-}
+{-# INLINE rerank #-}
 rerank :: forall n i o a b .
           (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i a -> Array o b) -> Array (n+i) a -> Array (n+o) b
@@ -391,7 +394,7 @@ rerank f = A . G.rerank (unA . f . A) . unA
 -- O(n) time.
 -- If the /n/ outermost dimensions all have size 1, the result is a view of the
 -- function's result and shares its vector; 'force' copies it out.
-{-# INLINABLE rerank2 #-}
+{-# INLINE rerank2 #-}
 rerank2 :: forall n i o a b c .
            (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i a -> Array i b -> Array o c) -> Array (n+i) a -> Array (n+i) b -> Array (n+o) c
@@ -408,7 +411,7 @@ rev rs = A . G.rev rs . unA
 -- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
-{-# INLINABLE reduce #-}
+{-# INLINE reduce #-}
 reduce :: forall n a . (a -> a -> a) -> a -> Array n a -> Array 0 a
 reduce f z = A . G.reduce f z . unA
 
@@ -422,7 +425,7 @@ foldrA f z = G.foldrA f z . unA
 -- | 'traverse' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
-{-# INLINABLE traverseA #-}
+{-# INLINE traverseA #-}
 traverseA :: forall n a b f . Applicative f =>
              (a -> f b) -> Array n a -> f (Array n b)
 traverseA f = fmap A . G.traverseA f . unA
