@@ -198,7 +198,9 @@ prop_compare v@(View sh _) =
 -- The reductions agree with the list's: reduce, sumA, productA, maximumA,
 -- minimumA, anyA, allA and foldrA; and the vector toUnorderedVectorT gives,
 -- and the vectors toUnorderedVectorListT lists, hold the list's elements in
--- some order.
+-- some order.  reduce is given flip (-) too, since reduce (+) 0 has the same
+-- result whatever the order of the elements or of the function's arguments, and
+-- however often the initial value is used.
 prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_reduce v@(View sh _) =
@@ -208,6 +210,7 @@ prop_reduce v@(View sh _) =
       l = toList x
       DG.A xsh tx = x
   in  reduce (+) 0 x === scalar (sum l)
+      .&&. reduce (flip (-)) 1 x === scalar (foldl (flip (-)) 1 l)
       .&&. sumA x === sum l .&&. productA x === product l
       .&&. anyA (> t) x === any (> t) l .&&. allA (> t) x === all (> t) l
       .&&. (if null l then property True
