@@ -2026,11 +2026,20 @@ padT v aps ash at
   | all (== (0, 0)) aps = at  -- no padding: the array itself
   | otherwise = fromVectorT ss $ vConcat $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
-        -- Past the pad list, the core is taken as toVectorListT's list:
-        -- vConcat copies every part once, so a core filled by toVectorT
-        -- would be copied twice, where a view of runs gives slices copied
-        -- once that cost only their headers.
-        pad' [] sh _ t = toVectorListT sh t
+        -- The last padded dimension's block is taken whole: recursing into it
+        -- would take a subarray for each index, and so a slice and an indexT
+        -- for each element where the innermost dimension is padded.  It is
+        -- taken as toVectorListT's list: vConcat copies every part once, so
+        -- a block filled by toVectorT would be copied twice, where a view of
+        -- runs gives slices copied once that cost only their headers.  The list
+        -- is written out here, with n*s for the size that toVectorListT would
+        -- multiply from the extents.  The pad list is not empty here, as padT
+        -- returns its array for an empty one.
+        pad' [(l,h)] (s:sh) (!n:_) t =
+          [vReplicate (n*l) v] ++ block ++ [vReplicate (n*h) v]
+          where block = build $ \cons nil ->
+                  if n*s == 0 then nil
+                  else routeSlicesT (values t) (routeT (s:sh) (n*s) t) cons nil
         pad' ((l,h):ps) (s:sh) (!n:ns) t =
           [vReplicate (n*l) v] ++ concatMap (pad' ps sh ns . indexT t) [0..s-1] ++ [vReplicate (n*h) v]
         pad' _ _ _ _ = error $
