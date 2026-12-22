@@ -28,14 +28,14 @@
 -- The structural operations here constrain the element by nothing a client
 -- could specialise them on, so the copies this module makes of the INLINABLE
 -- functions it calls, for the vector type alone, are their specialisations, and
--- only -fpolymorphic-specialisation makes them, off by default before GHC HEAD:
+-- only -fpolymorphic-specialisation makes them, off by default before GHC 10.0:
 -- without it, on 9.12.4, a boxed reshape, pad or append took 5 to 8 times as
 -- long on a transposed [400, 500] view of Doubles.  9.6.3 is the first GHC to
 -- know the flag, and DynamicS turns it off for the opposite reason.  GHC turned
 -- polymorphic specialisation off by default, adding the flag, after wrong
 -- results at run time, https://gitlab.haskell.org/ghc/ghc/-/work_items/23469
--- among them, and turns it on by default only in HEAD, after fixes no 9.x
--- release carries: before HEAD the speed comes at the risk of such a result.
+-- among them.  The change made to end those is in GHC since 9.14.1: before it
+-- the speed comes at the risk of such a result.
 #if MIN_VERSION_GLASGOW_HASKELL(9,6,3,0)
 {-# OPTIONS_GHC -fpolymorphic-specialisation #-}
 #endif
