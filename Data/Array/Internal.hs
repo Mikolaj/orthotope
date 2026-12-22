@@ -151,6 +151,19 @@ class Vector v where
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT axes ao v (:) [])
 
+  -- | Concatenate vectors.  The contract is that the count given first, which
+  -- every caller already has, is the sum of their lengths.  The default is
+  -- 'vConcat', which needs no count.  The Storable and Unboxed instances
+  -- override it with 'genericUnsafeConcatN', which allocates a buffer of that
+  -- length and copies each vector into it as the list yields it.  That function
+  -- checks the count only by assertions, which an optimised build drops unless
+  -- asserts are kept.  A call that breaks the contract then writes outside the
+  -- result or leaves part of it unwritten, which can corrupt memory.  The boxed
+  -- instance has the default, and its comment says why.
+  vUnsafeConcatN :: (VecElem v a) => Int -> [v a] -> v a
+  {-# INLINE vUnsafeConcatN #-}
+  vUnsafeConcatN _ = vConcat
+
   -- | The elements of the vector in separate storage.  A slice keeps alive the
   -- vector it was taken from, and the result does not.  A vector that is not a
   -- slice may be copied too.  The vector instances copy by vector's force.
@@ -867,6 +880,29 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
 -- level's 'Axis' too, so that the loop over it mentions what 'run' takes apart
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
 data Nest = Fused !Axis | Level !Axis !Int !Nest
+
+-- The concatenation for 'vUnsafeConcatN'.  One foldr copies each vector into a
+-- buffer of the given length as the list yields it, so that a vector dies young
+-- and a list that a 'build' produces is never built.  vector's concat walks its
+-- list twice, for the length and then to copy, so it fuses with no producer
+-- and holds every vector before it copies any.  A single vector is copied
+-- too.  An equation that returned it would keep every list from fusing, because
+-- it matches on the list, and the operations that could pass one, such as
+-- concatOuter of one array, return it uncopied instead.  With that equation, on
+-- GHC HEAD 10.1.20261120 (2026-12-22), concatOuter, ravel, rerank and rerank2
+-- of small arrays ran 1.06 to 1.37 times the instructions at Storable and
+-- Unboxed elements.
+{-# INLINE genericUnsafeConcatN #-}
+genericUnsafeConcatN :: (VG.Vector w a) => Int -> [w a] -> w a
+genericUnsafeConcatN n vs = VG.create $ do
+  out <- VGM.unsafeNew n
+  let {-# INLINE step #-}
+      step x k = \ !i -> do
+        let !m = VG.length x
+        assert (i + m <= n) $ VG.unsafeCopy (VGM.unsafeSlice i m out) x
+        k (i + m)
+  foldr step (\ !i -> assert (i == n) $ return ()) vs 0
+  return out
 
 -- A vector of n elements, where element i is what the action at i returns.  It
 -- is stored as returned: unevaluated, if the vector can store such an element,
@@ -2096,27 +2132,28 @@ padT :: forall v a . (Vector v, VecElem v a)
      => a -> [(Int, Int)] -> ShapeL -> T v a -> T v a
 padT v aps ash at
   | all (== (0, 0)) aps = at  -- no padding: the array itself
-  | otherwise = fromVectorT ss $ vConcat $ pad' aps ash st at
+  | otherwise =
+    fromVectorT ss $ vUnsafeConcatN (product ss) $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
         -- The block of the last padded dimension is taken whole.  Recursing
         -- into it would take a subarray for each index, and so a slice and an
-        -- indexT for each element if the innermost dimension is padded.  It
-        -- is taken as the list of toVectorListT, because vConcat copies every
-        -- part once.  A block filled by toVectorT would be copied twice, while
-        -- the slices of a view of runs are copied once and cost only their
-        -- headers.  The list is written out here, with n*s for the size that
-        -- toVectorListT would multiply from the extents.  The pad list is not
-        -- empty here, because padT returns its array for an empty one.
+        -- indexT for each element if the innermost dimension is padded.  It is
+        -- taken as the list of toVectorListT, because vUnsafeConcatN copies
+        -- every part once.  A block filled by toVectorT would be copied twice,
+        -- while the slices of a view of runs are copied once and cost only
+        -- their headers.  The list is written out here, with n*s for the size
+        -- that toVectorListT would multiply from the extents.  The pad list is
+        -- not empty here, because padT returns its array for an empty one.
         pad' [(l,h)] (s:sh) (!n:_) t =
           [vReplicate (n*l) v] ++ block ++ [vReplicate (n*h) v]
           where block = build $ \cons nil ->
                   if n*s == 0 then nil
                   else routeSlicesT (values t) (routeT (s:sh) (n*s) t) cons nil
         -- These indices are walked even if the result is empty, so a huge
-        -- extent there keeps pad from returning in reasonable time.  Looking
-        -- for an extent of 0 in ss first cost pads of arrays with elements 31
-        -- to 52 more instructions a call, up to 0.8%, on GHC HEAD 10.1.20261120
-        -- (2026-12-23).
+        -- extent there keeps pad from returning in reasonable time.  Testing
+        -- the size of ss for 0 first cost pads of arrays with elements up to
+        -- 7.0% more instructions on large arrays and 1.5% on small ones, on GHC
+        -- HEAD 10.1.20261120 (2026-12-23).
         pad' ((l,h):ps) (s:sh) (!n:ns) t =
           [vReplicate (n*l) v] ++ concatMap (pad' ps sh ns . indexT t) [0..s-1] ++ [vReplicate (n*h) v]
         pad' _ _ _ _ = error $

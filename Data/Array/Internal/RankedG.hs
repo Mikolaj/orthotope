@@ -400,7 +400,8 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
                  error $ "concatOuter: outer extents summing past maxBound: "
                          ++ show (map head shs)
                | badShape sh' = error $ "concatOuter: bad shape " ++ show sh'
-               | otherwise = fromVector sh' $ vConcat $ map toVector as
+               | otherwise =
+                 fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
   where shs@(sh:_) = map shapeL as
         n = sumExtents (map head shs)
         sh' = n : tail sh
@@ -423,7 +424,8 @@ ravel aa =
     as | badShape sh' -> error $ "ravel: bad shape " ++ show sh'
        | s : _ <- filter (/= sh) shs ->
            error $ "ravel: non-conforming inner dimensions: " ++ show [sh, s]
-       | otherwise -> fromVector sh' $ vConcat $ map toVector as
+       | otherwise ->
+           fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
       where shs@(sh:_) = map shapeL as
             sh' = length as : sh
 
@@ -600,13 +602,15 @@ rerank f (A sh t)
 ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
-ravelOuter name osh as
+ravelOuter name osh as@(a : _)
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  | s : _ <- filter (/= sh) shs =
-      error $ name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
-  | otherwise = fromVector sh' $ vConcat $ map toVector as
-  where shs@(sh:_) = map shapeL as
+  | otherwise = fromVector sh' $ vUnsafeConcatN (product sh') $ map vec as
+  where sh = shapeL a
         sh' = osh ++ sh
+        vec x@(A s _)
+          | s == sh = toVector x
+          | otherwise = error $
+              name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
 
 -- If an outer dimension is empty, f is never applied, so the inner shape is
 -- known only for scalars.

@@ -57,8 +57,9 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import qualified Data.Array.DynamicG as G
 import Data.Array.Internal (ShapeL, Vector(..), genericMap,
-                            genericUnsafeFillStrided, genericZipWith,
-                            genericZipWith3, genericZipWith4, genericZipWith5)
+                            genericUnsafeConcatN, genericUnsafeFillStrided,
+                            genericZipWith, genericZipWith3, genericZipWith4,
+                            genericZipWith5)
 import qualified Data.Array.Internal.Dynamic as D
 
 type Unbox = V.Unbox
@@ -130,6 +131,8 @@ instance Vector V.Vector where
   vAny = V.any
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 16
+  {-# INLINE vUnsafeConcatN #-}
+  vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vForce #-}
   vForce = V.force
   {-# INLINE vUnsafeWithElem #-}

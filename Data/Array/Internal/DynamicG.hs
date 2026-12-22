@@ -362,7 +362,8 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
                  error $ "concatOuter: outer extents summing past maxBound: "
                          ++ show (map head shs)
                | badShape sh' = error $ "concatOuter: bad shape " ++ show sh'
-               | otherwise = fromVector sh' $ vConcat $ map toVector as
+               | otherwise =
+                 fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
   where shs@(sh:_) = map shapeL as
         n = sumExtents (map head shs)
         sh' = n : tail sh
@@ -387,7 +388,8 @@ ravel aa | rank aa /= 1 =
     as | badShape sh' -> error $ "ravel: bad shape " ++ show sh'
        | s : _ <- filter (/= sh) shs ->
            error $ "ravel: non-conforming inner dimensions: " ++ show [sh, s]
-       | otherwise -> fromVector sh' $ vConcat $ map toVector as
+       | otherwise ->
+           fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
       where shs@(sh:_) = map shapeL as
             sh' = length as : sh
 
@@ -539,19 +541,24 @@ rerank n f (A sh t) | n < 0 || n > length sh =
   subArraysT osh t
   where (osh, ish) = splitAt n sh
 
--- If an outer dimension is empty, there is no array to take the inner shape
--- from.  The errors name the given operation, which calls this.
+-- The list has an array for each index of @osh@.  The shape of each is compared
+-- with that of the first when its vector is taken.  Comparing them all before
+-- that would compute all the arrays, because their fields are strict, and keep
+-- them in memory.  If an outer dimension is empty, there is no array to take
+-- the inner shape from.  The errors name the given operation, which calls this.
 {-# INLINE ravelOuter #-}
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
-ravelOuter name osh as
+ravelOuter name osh as@(a : _)
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  | s : _ <- filter (/= sh) shs =
-      error $ name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
-  | otherwise = fromVector sh' $ vConcat $ map toVector as
-  where shs@(sh:_) = map shapeL as
+  | otherwise = fromVector sh' $ vUnsafeConcatN (product sh') $ map vec as
+  where sh = shapeL a
         sh' = osh ++ sh
+        vec x@(A s _)
+          | s == sh = toVector x
+          | otherwise = error $
+              name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.

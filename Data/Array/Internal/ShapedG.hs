@@ -378,7 +378,8 @@ concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
                -- The arrays are counted first, no further than one past those
                -- that fit, because the list may be infinite.
                | n > 0, (k, 0) <- s `quotRem` n, length front == k, null rest =
-                 fromVector $ vConcat $ map toVector as
+                 fromVector $ vUnsafeConcatN (sizeT @(m ': sh)) $
+                   map toVector as
                | otherwise =
                  error $ "concatOuter: outer extent mismatch ("
                          ++ (if null (drop 1 rest) then show ns
@@ -402,7 +403,7 @@ ravel :: forall sh s v v' a .
          Array '[s] v' (Array sh v a) -> Array (s:sh) v a
 ravel aa = case toList aa of
   [A t] -> A (insertUnitsT 0 1 t)  -- one array: a view of it
-  as -> fromVector $ vConcat $ map toVector as
+  as -> fromVector $ vUnsafeConcatN (sizeT @(s:sh)) $ map toVector as
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
@@ -495,7 +496,7 @@ rerank f a@(A t)
       A rt -> A (insertUnitsT 0 (length osh) rt)
   | otherwise =
   fromVector $
-  vConcat $
+  vUnsafeConcatN (sizeT @(Take n sh ++ o)) $
   map (toVector . f . A) $
   subArraysT osh t
   where osh = take (valueOf @n) (shapeL a)
@@ -519,7 +520,7 @@ rerank2 f aa@(A ta) (A tb)
       A rt -> A (insertUnitsT 0 (length osh) rt)
   | otherwise =
   fromVector $
-  vConcat $
+  vUnsafeConcatN (sizeT @(r ++ o)) $
   zipWith (\ a b -> toVector $ f (A a) (A b))
           (subArraysT osh ta)
           (subArraysT osh tb)

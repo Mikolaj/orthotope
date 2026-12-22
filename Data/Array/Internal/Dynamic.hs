@@ -138,6 +138,12 @@ instance Vector V.Vector where
   vUnsafeFillStrided axes !ao !l !v =
     case V.toArraySlice (genericUnsafeFillStrided 5 axes ao l v) of
       (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
+  -- vUnsafeConcatN has the default, vector's concat.  With
+  -- genericUnsafeConcatN, on GHC HEAD 10.1.20261120 (2026-12-22), rerank of
+  -- small arrays ran 0.79 to 0.92 times the instructions.  But at the default
+  -- allocation area, where collections fall between the copies, pad, rerank2
+  -- and rotate along an inner dimension of large arrays ran up to 1.13, 1.17
+  -- and 1.68 times.
   {-# INLINE vForce #-}
   vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
