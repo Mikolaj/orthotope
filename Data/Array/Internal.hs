@@ -42,7 +42,7 @@ import Data.List (foldl1', sortOn, zipWith4, zipWith5)
 import Data.Proxy
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
-import GHC.Exts (Constraint, build)
+import GHC.Exts (Constraint, SpecConstrAnnotation(..), build)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
 import Text.PrettyPrint
@@ -888,6 +888,15 @@ data Route
 
 -- | An axis as its stride and extent.
 data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
+
+-- At -O2 this library needs workarounds that -O1 does not, and the
+-- annotation below is one: it keeps SpecConstr, which -O2 turns on, off
+-- 'Axis'.  SpecConstr would unbox the axis that 'sortAxesT' and 'insertAxis'
+-- also cons whole, and build a new box where they cons it.  GHC
+-- https://gitlab.haskell.org/ghc/ghc/-/work_items/27628 is that reboxing and
+-- https://gitlab.haskell.org/ghc/ghc/-/work_items/21562 the boxity analysis
+-- that would prevent it; GHC documents the annotation as deprecated.
+{-# ANN type Axis NoSpecConstr #-}
 
 -- | Axes innermost first: the orientation 'routeT' and
 -- 'unorderedRouteT' write and every consumer of a canonical view reads.
