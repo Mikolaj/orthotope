@@ -114,17 +114,18 @@ finds it.
 ### Evaluation
 
 The operations evaluate only the elements they compute themselves, as `iota`
-does, storing each evaluated to weak head normal form. An element supplied
-by a list or by a function of the user's is stored as the vector type stores it,
-unevaluated in `Data.Vector` and in `Data.Vector.Unboxed`'s `DoNotUnboxLazy`,
-and an element an operation only reads or moves, as a fold or a copy does,
-is handed on as stored, evaluated only by a function it is handed to, with two
-exceptions. The `Storable` modules evaluate an element they read, or copy one
-at a time at a size other than 1, 2, 4 or 8 bytes or an alignment not a multiple
-of the size, its `peek` being the type's own decoding, so a type whose `peek`
-can fail fails there; and the `Unboxed` modules, copying a view broadcast along
-its innermost dimension, evaluate a `DoNotUnboxLazy` element,
-as vector-0.13.2.0's `elemseq` does against its documentation ([vector issue
+does, and the element of `reduce`, storing each evaluated to weak head normal
+form. Any other element supplied by a list or by a function of the user's
+is stored as the vector type stores it, unevaluated in `Data.Vector`
+and in `Data.Vector.Unboxed`'s `DoNotUnboxLazy`, and an element an operation
+only reads or moves, as a fold or a copy does, is handed on as stored, evaluated
+only by a function it is handed to, with two exceptions. The `Storable` modules
+evaluate an element they read, or copy one at a time at a size other than 1, 2,
+4 or 8 bytes or an alignment not a multiple of the size, its `peek` being
+the type's own decoding, so a type whose `peek` can fail fails there;
+and the `Unboxed` modules, copying a view broadcast along its innermost
+dimension, evaluate a `DoNotUnboxLazy` element, as vector-0.13.2.0's `elemseq`
+does against its documentation ([vector issue
 575](https://github.com/haskell/vector/issues/575)). A view, such as `index`,
 `slice` or `transpose` makes, shares its argument's vector, and so do `toVector`
 and `normalize` where the elements fill one part of the vector in order,

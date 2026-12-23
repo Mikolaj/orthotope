@@ -679,6 +679,30 @@ test = testGroup "Dynamic" $
                                  (rerank 1 (\ r -> reduce (*) 1 r) a1)
       reduce_3 = assertEqual "3" (fromList [3] [4,10,18])
                                  (rerank 1 (\ r -> reduce (*) 1 r) a2)
+      -- The result holds the folds evaluated: with its elements unforced,
+      -- nothing holds the first element of the source, neither where the rows
+      -- are slices of its vector nor where they skip elements; the source
+      -- itself does hold it.
+      reduce_4 = do
+        held <- mapM (heldAfterGC . make)
+                     [lasts, \ z a -> lasts z (transpose [1, 0] a), const id]
+        assertEqual "the first element held, after two reductions or none"
+                    [False, False, True] held
+        where
+          lasts z = rerank 1 (reduce (\ _ y -> y) z)
+          -- NOINLINE, as at force_1.
+          {-# NOINLINE make #-}
+          make :: (IORef Int -> Array (IORef Int) -> Array (IORef Int))
+               -> IO (Array (IORef Int), Weak (IORef Int))
+          make op = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r0 (return ())
+            b <- evaluate (op r1 (fromList [2, 2] [r0, r1, r1, r1]))
+            return (b, w)
+      -- So where the function fails, evaluating the result to WHNF does.
+      reduce_5 = assertWhnfThrowsIn "5" "f"
+                                    (reduce (\ _ _ -> error "f") 0 a1)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
@@ -968,6 +992,8 @@ test = testGroup "Dynamic" $
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
+        , testCase "reduce_4" reduce_4
+        , testCase "reduce_5" reduce_5
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2

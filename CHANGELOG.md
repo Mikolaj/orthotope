@@ -49,6 +49,7 @@
   - reduce, sumA, productA, maximumA, minimumA, anyA, allA, toList, foldrA, traverseA, convert to boxed, mapA and the zips of Storable arrays hand on each element read and forced to weak head normal form rather than a thunk holding the vector
   - mapA and the zips of Unboxed arrays, and their toList, foldrA and traverseA on a view that no slice serves, hand on the element evaluated for a primitive representation and as stored for DoNotUnboxLazy rather than a thunk holding the vector
   - On a view that no slice serves, toList, foldrA and traverseA of boxed arrays hand on the element stored rather than a thunk of the read
+  - reduce stores the element of its result evaluated, at boxed arrays too, so where the function fails, forcing the array does, and the array does not keep the vector it was reduced from alive
   - So a Storable type whose peek can fail fails at the reads above and at some copies, as README's Evaluation section says
   - A copy of an Unboxed view broadcast along its innermost dimension forces a DoNotUnboxLazy element
 - Many speedups

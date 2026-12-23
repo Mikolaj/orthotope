@@ -375,22 +375,28 @@ test = testGroup "DynamicU" $
 
       -- So does a zip of views whose vectors hold one element each, here a row
       -- of a longer vector: with the result unforced, nothing holds the
-      -- source's first element, outside the row.
+      -- source's first element, outside the row.  Nor does the result
+      -- of reduce, which holds its element evaluated.
       lazyElems_3 = do
-        held <- heldAfterGC make
-        assertEqual "the first source element held, after zipWithA" False held
+        held <- mapM (heldAfterGC . make)
+                     [ \ a -> zipWithA const a a
+                     , \ a -> reduce const (unScalar (index a 0)) a ]
+        assertEqual "the first source element held, after zipWithA and reduce"
+                    [False, False] held
         where
           -- NOINLINE, so that what make allocates stays reachable only
           -- through what it returns.
           {-# NOINLINE make #-}
-          make :: IO (Array (V.DoNotUnboxLazy (IORef Int)), Weak (IORef Int))
-          make = do
+          make :: (Array (V.DoNotUnboxLazy (IORef Int))
+                   -> Array (V.DoNotUnboxLazy (IORef Int)))
+               -> IO (Array (V.DoNotUnboxLazy (IORef Int)), Weak (IORef Int))
+          make op = do
             r0 <- newIORef 0
             r1 <- newIORef 1
             w <- mkWeakIORef r0 (return ())
             let a = normalize (index (fromList [2, 1] [V.DoNotUnboxLazy r0,
                                                        V.DoNotUnboxLazy r1]) 1)
-            b <- evaluate (zipWithA const a a)
+            b <- evaluate (op a)
             return (b, w)
       -- A copy of a view broadcast along its innermost dimension forces its
       -- element, as README's Evaluation section says: here a copy by force,

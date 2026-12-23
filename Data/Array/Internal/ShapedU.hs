@@ -428,8 +428,9 @@ rev :: forall rs sh a . (HasCallStack, ValidDims rs sh, Shape rs, Shape sh) =>
 rev = A . G.rev @rs . unA
 
 -- | Reduce all elements of an array into a rank 0 array.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@, a strict left fold,
+-- which forcing the result evaluates, so that it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
--- Forcing the result forces the initial value.
 -- O(n) time.
 {-# INLINE reduce #-}
 reduce :: forall sh a . (Unbox a, Shape sh) =>
