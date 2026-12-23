@@ -12,11 +12,11 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The specialisation benchmark's cells one at a time, a line a cell, each timed
--- as its table entry is or counted in instructions and bytes a call, in one of
--- two selections: every cell or the cells a file names; and the cells whose
--- bytes a call differ between two builds' tables, named as that file names
--- them.  Specialisation's header gives the options.
+-- The specialisation benchmark's cells one at a time, a line a cell, each
+-- timed as its table entry is or counted in instructions and bytes a call, in
+-- one of two selections: every cell or the cells a file names; and the cells
+-- whose bytes differ between two builds' tables, named as that file names them.
+-- Specialisation's header gives the options.
 {-# LANGUAGE BangPatterns #-}
 {-# OPTIONS_GHC -fno-full-laziness #-}
 module Cells (cellFlags, cellsMain, compareBytes) where
@@ -429,9 +429,9 @@ countCells o out cells = do
     unless (status == "0") $ hPutStrLn stderr $ nm ++ ": status " ++ status
     return $! ok && status /= "2") True (unpacked cells)
 
--- | The names of the cells whose bytes a call differ between two builds'
--- tables, each build's forced and summed ones, and the exit, 2 where a table
--- cannot be read or the two builds' tables list different rows.
+-- | The names of the cells whose bytes differ between two builds' tables, each
+-- build's forced and summed ones, and the exit, 2 where a table cannot be read
+-- or the two builds' tables list different rows.
 compareBytes :: (FilePath, FilePath) -> (FilePath, FilePath) -> IO ExitCode
 compareBytes a b = do
   got <- (,) <$> tableRows a <*> tableRows b

@@ -40,7 +40,7 @@
 -- per element of the view at the large size and per call at the others, where
 -- what a call costs once shows.  Other arguments, if any, select the rows
 -- whose names contain one of them.  The table is for reading what each call
--- costs a client; between two builds its bytes compare exactly and its times
+-- costs a client; between two builds its bytes compare and its times
 -- do not, as the paragraph on the table's times below says.  Given --iters N
 -- and -m glob PATTERN, as criterion takes them, it makes instead one batch of
 -- N calls of the one cell whose name, the row's and the vector kind's joined
@@ -54,7 +54,7 @@
 -- Without --summed the probes follow, in a table of their own at each of
 -- Storable and Unboxed printed as the other is, where it has rows: for each
 -- type the library marks as never to be built, whether a client's call builds
--- it (Materialize), its bytes comparing exactly too.
+-- it (Materialize), its bytes comparing exactly.
 --
 -- Through cabal the options go in --benchmark-options, as in the first line
 -- below.  As cabal bench prints lines of its own among the benchmark's, where a
@@ -114,12 +114,12 @@
 -- 0, 20 by default.  It is for judging a change, A being the build before it
 -- and B the one after, both counted as the recipes at the end of this comment
 -- count them.  Given --compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B, the
--- tables of two builds A and B, it prints the cells whose bytes a call differ
--- between them, one a line in A's tables' order and named as file:PATH takes
--- them, passing over a cell to which A's tables give no bytes, and the exit is
--- 2 where a table cannot be read or the two builds' tables list different rows.
--- Its output is for --cells file:PATH, so that --count counts alone the cells
--- whose bytes a change moved.
+-- tables of two builds A and B, it prints the cells whose bytes, as the tables
+-- give them, differ between them, one a line in A's tables' order and named as
+-- file:PATH takes them, passing over a cell to which A's tables give no bytes,
+-- and the exit is 2 where a table cannot be read or the two builds' tables list
+-- different rows.  Its output is for --cells file:PATH, so that --count counts
+-- alone the cells whose bytes a change moved.
 --
 -- A cell is not counted, its status 2, where the kernel gave the hardware's
 -- counters to other events, such as those of a perf run, during a part of
@@ -178,9 +178,10 @@
 --
 -- The table's times measure no change between two builds, loop placement alone
 -- moving a reading by more than many a change does, while its bytes compare
--- exactly.  To compare two builds' times, build each on GHC HEAD in a fresh
--- build directory and run the two binaries interleaved, one row a process,
--- pinned to one core.
+-- exactly, but at the large size only to 0.01 an element, which is 2000 bytes
+-- a call of [400, 500].  To compare two builds' times, build each on GHC HEAD
+-- in a fresh build directory and run the two binaries interleaved, one row a
+-- process, pinned to one core.
 --
 -- To compare two builds' instruction counts, count both builds' cells at the N
 -- that one build's tables give, each over the same shards, and compare the two
@@ -267,7 +268,7 @@ usage = unlines
   , "--compare A B [N]"
   , "  two runs' lines of cells compared, B's against A's, to judge a change"
   , "--compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B"
-  , "  the cells whose bytes a call differ between two builds' tables, to count"
+  , "  the cells whose bytes differ between two builds' tables, to count"
   , ""
   , "FILTER selects the rows or cells whose names contain it, and SELECT is a"
   , "FILTER, --forced, --summed or --shard I/K.  The header comment of"

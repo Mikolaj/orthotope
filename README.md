@@ -412,9 +412,9 @@ cabal test --test-options='-t BenchViews'
 `cabal bench` runs the benchmark `specialisation`, which prints the time and
 the bytes allocated of each operation of the array modules, at each vector
 kind, size and view, the calls written as a client writes them. It is for
-checking what a change of the library costs a client: its bytes compare
-exactly between two builds, its times do not. Arguments select rows by name,
-and a run without them takes long.
+checking what a change of the library costs a client: its bytes compare exactly
+between two builds, but at the large size only to 0.01 an element; its times do
+not compare. Arguments select rows by name, and a run without them takes long.
 
 ```
 cabal bench specialisation --benchmark-options='/small/'
