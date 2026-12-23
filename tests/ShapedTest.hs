@@ -43,8 +43,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith,
-              assertWhnfThrowsIn)
+import Views (Owns(..), assertCalledFrom, assertOrdAsG, assertThrowsIn,
+              assertThrowsWith, assertWhnfThrowsIn)
 
 test :: Test
 test = testGroup "Shaped" $
@@ -429,6 +429,12 @@ test = testGroup "Shaped" $
       rotate_11 = assertWhnfThrowsIn "11" "Shape"
                                     (rotate @0 @18446744073709551617
                                             (fromList [7] :: Array '[1] Int))
+      -- As DynamicTest's callStack_1.
+      callStack_1 = mapM_ (uncurry (assertCalledFrom "ShapedTest"))
+        [ ("fromList", rnf (fromList [1] :: Array '[2] Int))
+        , ("concatOuter", rnf (concatOuter [a1] :: Array [3,3] Int))
+        , ("index", rnf (index a1 2))
+        , ("update", rnf (update a1 [([2,0], 1)])) ]
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       box x = scalar (Just x)
@@ -740,6 +746,7 @@ test = testGroup "Shaped" $
         , testCase "rotate_2" rotate_2
         , testCase "rotate_10" rotate_10
         , testCase "rotate_11" rotate_11
+        , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "rerank_1" rerank_1
         , testCase "rerank_2" rerank_2

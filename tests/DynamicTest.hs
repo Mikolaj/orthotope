@@ -36,9 +36,9 @@ import Test.HUnit (assertEqual)
 import Test.QuickCheck (Property, choose, classify, conjoin, counterexample,
                         elements, forAll, property, vectorOf, (.&&.), (===))
 import Text.Read (readMaybe)
-import Views (Owns(..), View(..), assertOrdAsG, assertThrowsIn,
-              assertThrowsWith, assertWhnfThrowsIn, failsWith, genRawView,
-              mkView, testPropertyN, valuesG)
+import Views (Owns(..), View(..), assertCalledFrom, assertOrdAsG,
+              assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn, failsWith,
+              genRawView, mkView, testPropertyN, valuesG)
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -549,6 +549,13 @@ test = testGroup "Dynamic" $
            broadcast [0] [2,3] (fromList [2,3] [1..6]))
         , ("rerank: empty outer dimension [0]",
            rerank 1 id (fromList [0,2] [])) ]
+      -- An error's call stack ends at the call of the operation here, whether the
+      -- generic module's check fails or a function it calls does.
+      callStack_1 = mapM_ (uncurry (assertCalledFrom "DynamicTest"))
+        [ ("fromList", rnf (fromList [2] [1 :: Int]))
+        , ("reshape", rnf (reshape [4] a1))
+        , ("index", rnf (index a1 2))
+        , ("rerank", rnf (rerank 1 id (fromList [0,2] [] :: Array Int))) ]
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -868,6 +875,7 @@ test = testGroup "Dynamic" $
         , testCase "rotate_8" rotate_8
         , testCase "rotate_9" rotate_9
         , testCase "laterChecks_1" laterChecks_1
+        , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3

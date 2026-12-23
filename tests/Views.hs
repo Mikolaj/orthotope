@@ -12,13 +12,15 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MagicHash #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE UnboxedTuples #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
-            , assertWhnfThrowsIn, Elem, genElems, upTo, adjustAt, genShape
+            , assertWhnfThrowsIn, assertCalledFrom
+            , Elem, genElems, upTo, adjustAt, genShape
             , assertOrdAsG, Op(..)
             , opShape, opSource, genBadOp, opName, View(..), viewShape, mkView
             , applyOpG, mkViewG, mkViewUpTo, forAllView, forAllSliced
@@ -27,6 +29,10 @@ module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall(..), catch, evaluate, try)
+#if MIN_VERSION_base(4,21,0)
+import Control.Exception (ExceptionWithContext(..), tryWithContext)
+import Control.Exception.Context (displayExceptionContext)
+#endif
 import Data.Array.Dynamic
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
@@ -95,6 +101,29 @@ assertWhnfThrowsIn s f a = catch (evaluate a >> assertFailure s)
 -- Forcing the value to normal form fails as in assertWhnfThrowsIn.
 assertThrowsIn :: (NFData a) => String -> String -> a -> Assertion
 assertThrowsIn s f a = assertWhnfThrowsIn s f (a `deepseq` a)
+
+-- Forcing the value to normal form fails with an error whose call stack has
+-- as its outermost frame a call of the function f from the module m.
+assertCalledFrom :: (NFData a) => String -> String -> a -> Assertion
+assertCalledFrom m f a = do
+  s <- stackOf (evaluate (a `deepseq` ()))
+  assertEqual f [(f, m)] (take 1 (reverse (calls s)))
+  where
+    -- A frame's line: "  index, called at FILE:LINE:COLUMN in PACKAGE:MODULE".
+    calls s = [ (g, drop 1 (dropWhile (/= ':') (last (words at))))
+              | l <- lines s, (g, at) <- [break (== ',') (dropWhile (== ' ') l)]
+              , take 11 at == ", called at" ]
+
+-- The call stack of the error the action fails with, as text: in the
+-- exception's context from base 4.21 on, and in the error before that.
+stackOf :: IO () -> IO String
+#if MIN_VERSION_base(4,21,0)
+stackOf act = either stack (const "no error") <$> tryWithContext act
+  where stack (ExceptionWithContext c (ErrorCall _)) = displayExceptionContext c
+#else
+stackOf act = either stack (const "no error") <$> try act
+  where stack (ErrorCallWithLocation _ loc) = loc
+#endif
 
 -- The comparisons, max and min of the arrays mk makes agree with those of the
 -- generic arrays gen takes them to.  Where an element is NaN, they agree only

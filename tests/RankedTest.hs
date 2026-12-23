@@ -36,7 +36,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Text.Read (readMaybe)
-import Views (Owns(..), assertOrdAsG, assertThrowsIn, assertThrowsWith)
+import Views (Owns(..), assertCalledFrom, assertOrdAsG, assertThrowsIn,
+              assertThrowsWith)
 
 test :: Test
 test = testGroup "Ranked" $
@@ -477,6 +478,13 @@ test = testGroup "Ranked" $
            broadcast [0] [2,3] (fromList [2,3] [1..6] :: Array 2 Int))
         , ("rerank: empty outer dimension [0]",
            rerank @1 (id :: Array 1 Int -> Array 1 Int) (fromList [0,2] [])) ]
+      -- As DynamicTest's callStack_1.
+      callStack_1 = mapM_ (uncurry (assertCalledFrom "RankedTest"))
+        [ ("fromList", rnf (fromList [2] [1] :: Array 1 Int))
+        , ("reshape", rnf (reshape [4] a1 :: Array 1 Int))
+        , ("index", rnf (index a1 2))
+        , ("rerank", rnf (rerank @1 (id :: Array 1 Int -> Array 1 Int)
+                                    (fromList [0,2] []))) ]
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -763,6 +771,7 @@ test = testGroup "Ranked" $
         , testCase "rotate_3" rotate_3
         , testCase "rotate_4" rotate_4
         , testCase "laterChecks_1" laterChecks_1
+        , testCase "callStack_1" callStack_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
