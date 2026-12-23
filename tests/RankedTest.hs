@@ -18,7 +18,8 @@
 -- DynamicGTest's properties check the invalid operations genBadOp draws and
 -- update's out-of-bounds index at every backend.  Ranked lacks Dynamic's
 -- rerank_7 and rerank2_4, of more dimensions than the array has, ravel_3, of an
--- outer array of rank 2, and unravel_3, of a scalar, which its types reject.
+-- outer array of rank 2, unravel_3, of a scalar, unScalar_2, of an array of
+-- rank 1, and rotate_9, along a negative dimension, which its types reject.
 module RankedTest(test) where
 
 import Control.DeepSeq hiding (force)

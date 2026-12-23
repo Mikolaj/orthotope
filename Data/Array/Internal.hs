@@ -80,6 +80,9 @@ data LengthMismatch = TooShort Int  -- ^ The list is shorter, of this length.
 -- an instance writes by the vector type's own or by loops over its elements.
 -- 'VecElem' is the constraint the vector type needs on its elements, such as
 -- unboxed vectors' 'Unbox', or a class every type has where it needs none.
+-- 'vConcat' of the empty list has to be the empty vector: concatOuter, ravel,
+-- rerank and rerank2 of Shaped arrays may concatenate no vectors where an outer
+-- extent is 0.
 class Vector v where
   type VecElem v :: Type -> Constraint
   vIndex    :: (VecElem v a) => v a -> Int -> a

@@ -32,7 +32,7 @@
 - Many bugfixes; stricter checks of arguments, with documented failures, uniformly worded errors that name the operation and the shapes they reject, and HasCallStack on the operations that check; fewer constraints on some operations and instances; a default for vFromListN; and many helper operations added and exposed in Data.Array.Internal
 - convertE's Left messages name convert; allSameA of a broadcast NaN is False, and of a boxed broadcast of an undefined element fails, as allSame of its list does; and iota converts each index to the element type rather than counting in that type, so for Word8 past 255 it gives as many elements as its shape, wrapped, and for Float past 2^24 the nearest value to each index, and it stores each element evaluated
 - fromList and Shaped concatOuter fail on a list longer than they need, an infinite one included, and Shaped concatOuter returns the empty array of any number of arrays of outer extent 0
-- mapA applies its function only to the elements of the array, where it mapped the whole vector whenever that was no longer than the array; so it is faster on broadcasts and on overlapping windows of part of a longer vector, and slower on some views that, broadcast dimensions aside, have more elements than their vector, as a window over a stride can
+- mapA applies its function only to the elements of the array, where it mapped the whole vector whenever that was no longer than the array; so it is faster on broadcasts and on overlapping windows of part of a longer vector, and slower on some views that, broadcast dimensions aside, have more elements than their vector, as a window over a stride can; and its result on a view that reads one part of a longer vector whole, as a transposed slice can, keeps the layout of the view, where it had the linearization order, so that toVector copies it and sumA can round differently
 - Operations and exported names some array modules had are added to their siblings that lacked them, save the generic modules' VecElem, the Storable and Unboxed modules' Unbox, and the Storable modules' Storable and bitcast; and so are conversions from RankedS to DynamicS and from ShapedS to RankedS
 - Folds and == in the order of the vector:
   - sumA, productA, maximumA, minimumA, anyA, allA and allSameA fold more views, reversed and broadcast ones among them, in the order of their vector, which can change the rounding and overflow of a sum or a product
@@ -41,7 +41,7 @@
   - == of two views of the same strides compares the parts they read whole in the order of their vectors, so on a boxed array or at DoNotUnboxLazy it can throw on an undefined element where compare returns, and return False where compare and 0.1.8.0's == throw
 - rnf of an array of the boxed modules Dynamic, Ranked and Shaped forces only the elements of the view, and convert converts only the part of the vector a view reads
 - The Arbitrary instances of the Dynamic and Ranked arrays generate empty arrays too, about one in ten, and no longer fail at high ranks, where the product of the extents could wrap
-- These operations return their argument, a view of a part of it or a view of their function's result uncopied: pad with no padding, append with an array of outer extent 0, update with no updates, concatOuter and ravel of one array, rerank and rerank2 over one outer index, and rotate with k = 1 or along a dimension the array broadcasts; the new force copies an array out of the vectors it shares
+- These operations return their argument, a view of a part of it or a view of their function's result uncopied: normalize where one part of the vector has the elements in the linearization order, pad with no padding, append with an array of outer extent 0, update with no updates, concatOuter and ravel of one array, rerank and rerank2 over one outer index, and rotate with k = 1 or along a dimension the array broadcasts; the new force copies an array out of the vectors it shares, and it clashes with the force of Control.DeepSeq where both are imported unqualified
 - On arrays of differing shapes, the errors of ravel, rerank and rerank2 name the first array's shape and the first that differs
 - rev fails on a dimension given twice, which it reversed once
 - What operations hand on for an element:
@@ -59,7 +59,8 @@
 - The library depends on primitive, and on vector from 0.13.0.0
 - permute, of Data.Array.Internal, is strict in the spine of its result and in every element it selects, where it was map (xs !!)
 - Checks of shapes and ranks:
-  - The Shape class documents the shapes it rejects
+  - The Shape class rejects the shapes its documentation describes, some with an extent of 0 among them, where it computed sizes modulo 2^64
+  - The Dynamic and Ranked operations fail on a shape whose size is past maxBound
   - transpose, stride and rev of Shaped arrays no longer apply the Shape class's check to their type-level permutation, strides or dimensions, while transpose, pad, rotate, stretchOuter and window of Shaped arrays apply it to the shape they make
   - convertE to a Shaped array of a shape the Shape class rejects returns a Left rather than throwing, and to one of another shape a Left showing both shapes
   - The new Shape method natsP and function listP return the numbers of a type-level list without the Shape class's check, and the new Shape method validP and function validShape whether a shape passes it

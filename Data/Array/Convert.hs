@@ -83,6 +83,8 @@ class Convert a b where
   -- | Convert between two array types.
   -- If both arrays have the same flavor of boxing this is a O(1)
   -- operation. Conversion between different boxing is a O(n) operation.
+  -- Fails where 'convertE' returns an error message, as on an array of another
+  -- rank or shape than the type of the result has.
   convert  :: a -> b
   -- | Convert between two array types if possible, or return error message.
   convertE :: a -> Either String b

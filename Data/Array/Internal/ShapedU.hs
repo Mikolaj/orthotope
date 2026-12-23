@@ -274,8 +274,9 @@ zipWith5A f a b c d e =
 -- O(n) time.
 -- With no padding, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
--- A padding of -0.0 at Float or Double is written as +0.0, by
--- primitive-0.9.1.0's setByteArray, until a primitive release has
+-- A padding of -0.0 at Float or Double, or in a component of a Complex or
+-- a tuple, is written as +0.0, by primitive-0.9.1.0's setByteArray, until
+-- a primitive release has
 -- https://github.com/haskell/primitive/pull/433.
 {-# INLINE pad #-}
 pad :: forall ps sh' sh a .

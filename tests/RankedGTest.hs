@@ -26,7 +26,8 @@
 -- and the operations whose ranks their types fix on the random views of rank
 -- 3, rotate also on those of ranks 1 and 2, and the arrays built from nothing;
 -- ravel of outer arrays of other layouts than unravel's, against Ranked's
--- slice, rev and stride; and fromVector's own checks.
+-- slice, rev and stride; the Arbitrary instance's arrays; and fromVector's own
+-- checks.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -127,9 +128,10 @@ same name r d = counterexample name (sameAs (obs r) (obsD d))
 -- update, reduce, pad, append of the view and itself, append and concatOuter
 -- of the view and, on either side, an array of any outer extent up to 4, and
 -- reshape to one dimension; and it reads back from its show.  The zips of two
--- to five arrays with the view padded as an argument, update at the index its
--- shape is, and concatOuter of the view and an array of its shape fail as
--- Dynamic's do or, on a scalar, give what they do.
+-- to five arrays with the view padded as an argument and update at the index
+-- its shape is fail as Dynamic's do or, on a scalar, give what they do;
+-- concatOuter of the view and an array of its shape gives what Dynamic's does
+-- or, on a scalar, fails as it does.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
