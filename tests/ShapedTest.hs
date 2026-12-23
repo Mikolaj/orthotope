@@ -27,11 +27,13 @@ import Control.DeepSeq hiding (force)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
+import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Shaped as SI
 import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
+import qualified Data.Array.RankedU as RU
 import Data.Array.Shape (listP, validShape, withShape, withShapeP)
 import Data.Array.Shaped
 import qualified Data.Array.ShapedS as SS
@@ -41,7 +43,7 @@ import qualified Data.Vector as V
 import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual)
+import Test.HUnit (Assertion, assertEqual)
 import Text.Read (readMaybe)
 import Views (Owns(..), assertCalledFrom, assertOrdAsG, assertThrowsIn,
               assertThrowsWith, assertWhnfThrowsIn)
@@ -560,15 +562,21 @@ test = testGroup "Shaped" $
             r = R.fromList [2, 3] [1 .. 6 :: Int]
             rs = RS.fromList [2, 3] [1 .. 6 :: Int]
             ds = DS.fromList [2, 3] [1 .. 6 :: Int]
-        assertEqual "SU" s (convert (convert s :: SU.Array '[2, 3] Int))
+            su = convert s :: SU.Array '[2, 3] Int
+            ru = RU.fromList [2, 3] [1 .. 6 :: Int]
+            du = DU.fromList [2, 3] [1 .. 6 :: Int]
+        assertEqual "SU" s (convert su)
         assertEqual "SS" s (convert ss)
         assertEqual "D" d (convert s)
         assertEqual "R" r (convert s)
         assertEqual "DS" ds (convert ss)
+        assertEqual "DU" du (convert su)
         assertEqual "convertE D" (Right s) (convertE d)
         assertEqual "convertE R" (Right s) (convertE r)
         assertEqual "convertE RS" (Right ss) (convertE rs)
         assertEqual "convertE DS" (Right ss) (convertE ds)
+        assertEqual "convertE RU" (Right su) (convertE ru)
+        assertEqual "convertE DU" (Right su) (convertE du)
         assertEqual "convertE R shape"
           (Left "convert: shape mismatch ([2,3],[3,2])")
           (convertE r :: Either String (Array '[3, 2] Int))
@@ -578,6 +586,28 @@ test = testGroup "Shaped" $
         assertEqual "convertE DS shape"
           (Left "convert: shape mismatch ([2,3],[3,2])")
           (convertE ds :: Either String (SS.Array '[3, 2] Int))
+        assertEqual "convertE RU shape"
+          (Left "convert: shape mismatch ([2,3],[3,2])")
+          (convertE ru :: Either String (SU.Array '[3, 2] Int))
+        assertEqual "convertE DU shape"
+          (Left "convert: shape mismatch ([2,3],[3,2])")
+          (convertE du :: Either String (SU.Array '[3, 2] Int))
+      -- The Storable arrays to the Unboxed ones and back, by convert and
+      -- by convertE: views that no slice serves, empty ones and scalars.
+      convert_4 = do
+        both "transposed"
+             (SS.transpose @'[1, 0] (SS.fromList @'[2, 3] [1 .. 6]))
+             (SU.transpose @'[1, 0] (SU.fromList @'[2, 3] [1 .. 6]))
+        both "empty" (SS.constant @'[2, 0, 3] 0) (SU.constant 0)
+        both "scalar" (SS.scalar 7) (SU.scalar 7)
+        where
+          both :: Shape sh
+               => String -> SS.Array sh Int -> SU.Array sh Int -> Assertion
+          both s x y = do
+            assertEqual (s ++ ", to Unboxed") (y, Right y)
+                                              (convert x, convertE x)
+            assertEqual (s ++ ", to Storable") (x, Right x)
+                                               (convert y, convertE y)
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList @'[2] [6,120])
                                  (rerank @1 (\ r -> reduce (*) 1 r) a1)
@@ -805,6 +835,7 @@ test = testGroup "Shaped" $
         , testCase "rnf_1" rnf_1
         , testCase "convert_1" convert_1
         , testCase "convert_2" convert_2
+        , testCase "convert_4" convert_4
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3

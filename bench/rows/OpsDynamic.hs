@@ -44,8 +44,10 @@ import qualified Data.Array.Internal.DynamicS as IS
 import qualified Data.Array.Internal.DynamicU as IU
 import qualified Data.Array.Ranked as RB
 import qualified Data.Array.RankedS as RS
+import qualified Data.Array.RankedU as RU
 import qualified Data.Array.Shaped as SB
 import qualified Data.Array.ShapedS as SS
+import qualified Data.Array.ShapedU as SU
 
 import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
              elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)

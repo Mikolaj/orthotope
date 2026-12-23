@@ -43,6 +43,7 @@ import qualified Data.Array.ShapedU as U
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as DB
 import qualified Data.Array.DynamicS as DS
+import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Shaped as IB
 import qualified Data.Array.Internal.ShapedG as SG
@@ -50,6 +51,7 @@ import qualified Data.Array.Internal.ShapedS as IS
 import qualified Data.Array.Internal.ShapedU as IU
 import qualified Data.Array.Ranked as RB
 import qualified Data.Array.RankedS as RS
+import qualified Data.Array.RankedU as RU
 
 import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
              elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)

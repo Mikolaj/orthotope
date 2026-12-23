@@ -12,9 +12,12 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# OPTIONS_GHC -Wno-orphans #-}
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TypeApplications #-}
 -- The Storable and Unboxed modules carry some of their boxed module's edge
 -- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
@@ -31,16 +34,20 @@ import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicS
+import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicS as DS
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
+import qualified Data.Array.RankedU as RU
 import qualified Data.Array.Shaped as S
 import qualified Data.Array.ShapedS as SS
+import qualified Data.Array.ShapedU as SU
 import Data.Int (Int8)
 import Data.IORef (IORef, mkWeakIORef)
 import qualified Data.Vector as VB
 import qualified Data.Vector.Storable as V
+import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word16, Word32, Word8)
 import Foreign.ForeignPtr (mallocForeignPtrArray, withForeignPtr)
 import Foreign.Marshal.Array (pokeArray)
@@ -55,6 +62,11 @@ import Test.QuickCheck (Property, (.&&.), (===))
 import Views (Elem, Owns(..), View, assertOrdAsG, assertThrowsIn,
               assertThrowsWith, failsWith, forAllView, heldAfterGC,
               testPropertyN, valuesG)
+
+-- A Storable that an Unboxed vector stores unevaluated.
+deriving instance Storable a => Storable (VU.DoNotUnboxLazy a)
+
+type Lazy = VU.DoNotUnboxLazy Int
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.
@@ -145,35 +157,44 @@ test = testGroup "DynamicS" $
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
                                   (reshape [1,2,3,1] a2)
       -- convert of a slice and of every other element to each boxed module,
-      -- and the first elements of toList of a dense array, hold the elements
-      -- they read and not the vector; the slice itself does hold it.
+      -- and to each Unboxed one of elements it stores unevaluated, and the
+      -- first elements of toList of a dense array, hold the elements they read
+      -- and not the vector; the slice itself does hold it.
       source_1 = do
         converted <- concat <$> sequence
-          [ held (convert :: Array Int -> D.Array Int)
-          , held (convert . ranked :: Array Int -> R.Array 1 Int)
-          , held (convert . shaped :: Array Int -> S.Array '[4] Int) ]
-        listed <- heldAfterGC (make (first3 . toList))
-        sliced <- heldAfterGC (make part)
+          [ held id (convert :: Array Int -> D.Array Int)
+          , held id (convert . ranked :: Array Int -> R.Array 1 Int)
+          , held id (convert . shaped :: Array Int -> S.Array '[4] Int)
+          , held VU.DoNotUnboxLazy (convert :: Array Lazy -> DU.Array Lazy)
+          , held VU.DoNotUnboxLazy
+                 (convert . ranked :: Array Lazy -> RU.Array 1 Lazy)
+          , held VU.DoNotUnboxLazy
+                 (convert . shaped :: Array Lazy -> SU.Array '[4] Lazy) ]
+        listed <- heldAfterGC (make id (first3 . toList))
+        sliced <- heldAfterGC (make id part)
         assertEqual "the source held, after converts, a toList and a slice"
-                    (replicate 6 False, False, True) (converted, listed, sliced)
+                    (replicate 12 False, False, True)
+                    (converted, listed, sliced)
         where
-          held :: (Array Int -> b) -> IO [Bool]
-          held op = mapM (heldAfterGC . make . (op .)) [part, stride [2]]
+          held :: Storable a => (Int -> a) -> (Array a -> b) -> IO [Bool]
+          held f op = mapM (heldAfterGC . make f . (op .)) [part, stride [2]]
           -- Views of the same vector.
-          ranked :: Array Int -> RS.Array 1 Int
+          ranked :: Storable a => Array a -> RS.Array 1 a
           ranked = convert
-          shaped :: Array Int -> SS.Array '[4] Int
+          shaped :: Storable a => Array a -> SS.Array '[4] a
           shaped = convert
+          part :: Storable a => Array a -> Array a
           part = slice [(2,4)]
           -- The first three elements, their list forced and they not.
           first3 xs = let ys = take 3 xs in length ys `seq` ys
           -- NOINLINE, so that what make allocates stays reachable only
           -- through what it returns.
           {-# NOINLINE make #-}
-          make :: (Array Int -> b) -> IO (b, Weak (IORef Finalizers))
-          make op = do
+          make :: Storable a => (Int -> a) -> (Array a -> b)
+               -> IO (b, Weak (IORef Finalizers))
+          make f op = do
             p <- mallocForeignPtrArray 8
-            withForeignPtr p $ \ q -> pokeArray q [0 .. 7]
+            withForeignPtr p $ \ q -> pokeArray q (map f [0 .. 7])
             -- The IORef lies in the vector's pointer, beside its memory.
             r <- case p of
               ForeignPtr _ (MallocPtr _ r) -> return r
@@ -700,6 +721,7 @@ test = testGroup "DynamicS" $
   -- prop_bitcast has no counterpart in DynamicUTest, the Unboxed modules
   -- exporting no bitcast.
   in  tests ++ [ testPropertyN "prop_convert" prop_convert
+               , testPropertyN "prop_convertU" prop_convertU
               , testPropertyN "prop_bitcast" (prop_bitcast @Int @Word)
               , testPropertyN "prop_bitcast to Double"
                               (prop_bitcast @Int @Double)
@@ -716,6 +738,17 @@ prop_convert v =
   in  D.shapeL d === shapeL x .&&. D.toList d === toList x
       .&&. convert d === x
       .&&. VB.length (valuesG (convert d :: G.Array VB.Vector Int))
+             <= length (toList x)
+
+-- As prop_convert, to the Unboxed module and back.
+prop_convertU :: View -> Property
+prop_convertU v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array Int
+      u = convert x :: DU.Array Int
+  in  DU.shapeL u === shapeL x .&&. DU.toList u === toList x
+      .&&. convert u === x
+      .&&. VU.length (valuesG (convert u :: G.Array VU.Vector Int))
              <= length (toList x)
 
 -- bitcast of a view to a type b of the same size keeps the bits of each

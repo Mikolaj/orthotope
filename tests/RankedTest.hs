@@ -26,6 +26,7 @@ import Control.DeepSeq hiding (force)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
+import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal.Ranked as RI
 import Data.Array.Ranked
 import qualified Data.Array.RankedS as RS
@@ -34,7 +35,7 @@ import qualified Data.Vector as V
 import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual)
+import Test.HUnit (Assertion, assertEqual)
 import Text.Read (readMaybe)
 import Views (Owns(..), assertCalledFrom, assertOrdAsG, assertThrowsIn,
               assertThrowsWith)
@@ -562,14 +563,34 @@ test = testGroup "Ranked" $
         let r = fromList [2, 3] [1 .. 6] :: Array 2 Int
             d = D.fromList [2, 3] [1 .. 6 :: Int]
             ds = DS.fromList [2, 3] [1 .. 6 :: Int]
+            du = DU.fromList [2, 3] [1 .. 6 :: Int]
         assertEqual "RU" r (convert (convert r :: RU.Array 2 Int))
         assertEqual "RS" r (convert (convert r :: RS.Array 2 Int))
         assertEqual "D" d (convert r)
         assertEqual "convertE D" (Right r) (convertE d)
         assertEqual "convertE DS" (Right (convert r :: RS.Array 2 Int))
                                   (convertE ds)
+        assertEqual "convertE DU" (Right (convert r :: RU.Array 2 Int))
+                                  (convertE du)
         assertEqual "convertE DS rank" (Left "convert: rank mismatch ([2,3],1)")
           (convertE ds :: Either String (RS.Array 1 Int))
+        assertEqual "convertE DU rank" (Left "convert: rank mismatch ([2,3],1)")
+          (convertE du :: Either String (RU.Array 1 Int))
+      -- The Storable arrays to the Unboxed ones and back, by convert and
+      -- by convertE: views that no slice serves, empty ones and scalars.
+      convert_4 = do
+        both @2 "transposed"
+             (RS.transpose [1, 0] (RS.fromList [2, 3] [1 .. 6]))
+             (RU.transpose [1, 0] (RU.fromList [2, 3] [1 .. 6]))
+        both @3 "empty" (RS.constant [2, 0, 3] 0) (RU.constant [2, 0, 3] 0)
+        both "scalar" (RS.scalar 7) (RU.scalar 7)
+        where
+          both :: String -> RS.Array n Int -> RU.Array n Int -> Assertion
+          both s x y = do
+            assertEqual (s ++ ", to Unboxed") (y, Right y)
+                                              (convert x, convertE x)
+            assertEqual (s ++ ", to Storable") (x, Right x)
+                                               (convert y, convertE y)
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList [2] [6,120])
                                  (rerank @1 (\ r -> reduce (*) 1 r) a1)
@@ -808,6 +829,7 @@ test = testGroup "Ranked" $
         , testCase "rnf_1" rnf_1
         , testCase "convert_1" convert_1
         , testCase "convert_2" convert_2
+        , testCase "convert_4" convert_4
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3

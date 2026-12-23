@@ -20,10 +20,12 @@ import Control.Exception
 import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicG as G
+import qualified Data.Array.DynamicS as DS
 import Data.Array.DynamicU
 import qualified Data.Array.Internal.DynamicU as DU
 import Data.IORef (IORef, mkWeakIORef, newIORef)
 import qualified Data.Vector as VB
+import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as V
 import Data.Word (Word8)
 import System.Mem.Weak (Weak)
@@ -585,7 +587,8 @@ test = testGroup "DynamicU" $
         , testCase "lazyElems_4" lazyElems_4
         , testCase "wrappers_1" wrappers_1
         ]
-  in  tests ++ [testPropertyN "prop_convert" prop_convert]
+  in  tests ++ [ testPropertyN "prop_convert" prop_convert
+               , testPropertyN "prop_convertS" prop_convertS ]
 
 -- convert of a view to the boxed module and back keeps its shape and its
 -- elements in order, and the vector converted is no longer than the view.
@@ -597,4 +600,15 @@ prop_convert v =
   in  D.shapeL d === shapeL x .&&. D.toList d === toList x
       .&&. convert d === x
       .&&. VB.length (valuesG (convert d :: G.Array VB.Vector Int))
+             <= length (toList x)
+
+-- As prop_convert, to the Storable module and back.
+prop_convertS :: View -> Property
+prop_convertS v =
+  forAllView v $ \ y ->
+  let x = DU.A y :: Array Int
+      s = convert x :: DS.Array Int
+  in  DS.shapeL s === shapeL x .&&. DS.toList s === toList x
+      .&&. convert s === x
+      .&&. VS.length (valuesG (convert s :: G.Array VS.Vector Int))
              <= length (toList x)

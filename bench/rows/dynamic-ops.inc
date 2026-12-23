@@ -3,12 +3,12 @@
 -- form, ROWS the shape's rows, SIZE the size's other values, IARR the kind's
 -- internal module, CONV the module of the kind convert converts to, BOXED or
 -- STORABLE defined at those kinds, CR and CS the kind's Ranked and Shaped
--- modules at the boxed and Storable kinds, and SHD and FLATD the Shaped shapes
--- of the view and of its elements in a row.  The call of convertE into CR is
--- at a rank one past the view's, so that it fails.  After an operation's call
--- come those of the arms it leaves untaken and of the code GHC compiles for an
--- element or a function of another kind, each named for its operation and its
--- arm or input; at ROWS 0 only the calls an empty array takes.
+-- modules, and SHD and FLATD the Shaped shapes of the view and of its elements
+-- in a row.  The call of convertE into CR is at a rank one past the view's, so
+-- that it fails.  After an operation's call come those of the arms it leaves
+-- untaken and of the code GHC compiles for an element or a function of another
+-- kind, each named for its operation and its arm or input; at ROWS 0 only the
+-- calls an empty array takes.
 OPS :: Form -> View -> [Call]
 OPS form view =
   [ callOnce "size" (\ a -> ARR.size a) t
@@ -272,18 +272,32 @@ OPS form view =
 #if ROWS > 0
   , callOnce "convert.short" (\ a -> convert a :: CONV.Array Double) t2t
 #endif
-#if defined(BOXED) || defined(STORABLE)
   , callOnce "convert.ranked" (\ a -> convert a :: CR.Array 2 Double) t
   , callOnce "convertE.ranked"
              (\ a -> convertE a :: Either String (CR.Array 3 Double)) t
   , callOnce "convert.shaped" (\ a -> convert a :: CS.Array SHD Double) t
   , callOnce "convertE.shaped"
              (\ a -> convertE a :: Either String (CS.Array FLATD Double)) t
+#if defined(BOXED) || defined(STORABLE)
+  , call "convert.unboxed" (\ a -> convert a :: U.Array Double) t
+#else
+  , call "convert.storable" (\ a -> convert a :: S.Array Double) t
 #endif
 #ifdef BOXED
-  , call "convert.unboxed" (\ a -> convert a :: U.Array Double) t
   , call "convertE.unboxed"
          (\ a -> convertE a :: Either String (U.Array Double)) t
+  -- An error's length for the error in the next two, so that no other row has
+  -- their result's type: sharing that of a boxed row of convertE made GHC leave
+  -- its summing method out of line, and the boxed row allocated some tens of
+  -- bytes a call more where summed (GHC HEAD 10.1.20261120, 2026-12-24).
+#elif defined(STORABLE)
+  , call "convertE.unboxed"
+         (\ a -> either (Left . length) Right (convertE a)
+                   :: Either Int (U.Array Double)) t
+#else
+  , call "convertE.storable"
+         (\ a -> either (Left . length) Right (convertE a)
+                   :: Either Int (S.Array Double)) t
 #endif
   , callOnce "convert.g" (\ a -> convert a `asTypeOf` IARR.unA a) t
   , callOnce "convertE.g" (\ a -> convertE a `asTypeOf` Right (IARR.unA a)) t

@@ -44,14 +44,16 @@ import qualified Data.Array.Internal.ShapedU as SU
 -- convert still called its worker with the Storable dictionary, running 3.5
 -- times the instructions, since the instance's a ~ b casts that dictionary
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27920).
--- A Storable vector copied into a boxed one, each element read before it
--- is stored, where vector's convert stores the read as a thunk holding the
--- Storable vector (https://github.com/haskell/vector/issues/570).  On GHC
--- HEAD, converting a view of 200000 Doubles took 0.28 of the time at -O1
--- and allocated 72 bytes an element where 120; with vector patched as the issue
--- proposes and -fspec-constr, it took 0.93 to 0.95 of it.
+-- A Storable vector copied into a boxed or an Unboxed one, each element read
+-- before it is stored, where vector's convert stores the read as a thunk
+-- holding the Storable vector (https://github.com/haskell/vector/issues/570),
+-- in an Unboxed one where the element type's instance stores it so, as
+-- DoNotUnboxLazy's does.  On GHC HEAD, converting a view of 200000 Doubles to
+-- a boxed array took 0.28 of the time at -O1 and allocated 72 bytes an element
+-- where 120; with vector patched as the issue proposes and -fspec-constr, it
+-- took 0.93 to 0.95 of it.
 {-# INLINE fromStorable #-}
-fromStorable :: VS.Storable a => VS.Vector a -> V.Vector a
+fromStorable :: (VS.Storable a, VG.Vector w a) => VS.Vector a -> w a
 fromStorable v =
   I.genericZipLoop (VS.length v) (\ i -> return $! VS.unsafeIndex v i)
 
@@ -72,10 +74,11 @@ boxingT sh =
 -- specialisation benchmark's Storable convert, convertE and convert.rank5
 -- allocated 32 to 200 bytes a call more at [3, 3] and of an empty array.
 --
--- A Storable view converted to a boxed one, each element read before it is
--- stored, as 'fromStorable' reads it.
+-- A Storable view converted to a boxed or an Unboxed one, each element read
+-- before it is stored, as 'fromStorable' reads it.
 {-# INLINE fromStorableT #-}
-fromStorableT :: VS.Storable a => [Int] -> I.T VS.Vector a -> I.T V.Vector a
+fromStorableT :: (VS.Storable a, VG.Vector w a, I.Vector w, I.VecElem w a)
+              => [Int] -> I.T VS.Vector a -> I.T w a
 fromStorableT sh =
   I.convertT sh fromStorable (I.genericMapStrided I.ReadForced False id)
 
@@ -179,6 +182,22 @@ instance (a ~ b, DS.Unbox a) => Convert (DS.Array a) (D.Array b) where
 
 -----
 
+instance (a ~ b, DS.Unbox a, DU.Unbox a)
+         => Convert (DS.Array a) (DU.Array b) where
+  {-# INLINE convert #-}
+  convert (DS.A (DG.A sh t)) = DU.A (DG.A sh (fromStorableT sh t))
+  {-# INLINABLE convertE #-}
+  convertE x = Right $! convert x
+
+instance (a ~ b, DS.Unbox a, DU.Unbox a)
+         => Convert (DU.Array a) (DS.Array b) where
+  {-# INLINE convert #-}
+  convert (DU.A (DG.A sh t)) = DS.A (DG.A sh (boxingT sh t))
+  {-# INLINABLE convertE #-}
+  convertE x = Right $! convert x
+
+-----
+
 -- As above with the element types, we arrange to select the Convert instance
 -- before the ranks are known to be equal, then constrain them to be equal.
 
@@ -201,6 +220,22 @@ instance (a ~ b, n ~ m, RS.Unbox a) => Convert (R.Array n a) (RS.Array m b) wher
 instance (a ~ b, n ~ m, RS.Unbox a) => Convert (RS.Array n a) (R.Array m b) where
   {-# INLINE convert #-}
   convert (RS.A (RG.A sh t)) = R.A (RG.A sh (fromStorableT sh t))
+  {-# INLINABLE convertE #-}
+  convertE x = Right $! convert x
+
+-----
+
+instance (a ~ b, n ~ m, RS.Unbox a, RU.Unbox a)
+         => Convert (RS.Array n a) (RU.Array m b) where
+  {-# INLINE convert #-}
+  convert (RS.A (RG.A sh t)) = RU.A (RG.A sh (fromStorableT sh t))
+  {-# INLINABLE convertE #-}
+  convertE x = Right $! convert x
+
+instance (a ~ b, n ~ m, RS.Unbox a, RU.Unbox a)
+         => Convert (RU.Array n a) (RS.Array m b) where
+  {-# INLINE convert #-}
+  convert (RU.A (RG.A sh t)) = RS.A (RG.A sh (boxingT sh t))
   {-# INLINABLE convertE #-}
   convertE x = Right $! convert x
 
@@ -266,6 +301,29 @@ instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
   convert (SS.A g@(SG.A t)) =
     S.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) fromStorableT
                         (SG.shapeL g) t))
+  -- INLINE: for uniformity, see convertE from S.Array to SU.Array above.
+  {-# INLINE convertE #-}
+  convertE x = Right $! convert x
+
+-----
+
+instance (a ~ b, n ~ m, SS.Unbox a, SU.Unbox a, S.Shape n)
+         => Convert (SS.Array n a) (SU.Array m b) where
+  -- INLINE: for uniformity, see convert from S.Array to SU.Array above.
+  {-# INLINE convert #-}
+  convert (SS.A g@(SG.A t)) =
+    SU.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) fromStorableT
+                         (SG.shapeL g) t))
+  -- INLINE: for uniformity, see convertE from S.Array to SU.Array above.
+  {-# INLINE convertE #-}
+  convertE x = Right $! convert x
+
+instance (a ~ b, n ~ m, SS.Unbox a, SU.Unbox a, S.Shape n)
+         => Convert (SU.Array n a) (SS.Array m b) where
+  -- INLINE: for uniformity, see convert from S.Array to SU.Array above.
+  {-# INLINE convert #-}
+  convert (SU.A g@(SG.A t)) =
+    SS.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
   -- INLINE: for uniformity, see convertE from S.Array to SU.Array above.
   {-# INLINE convertE #-}
   convertE x = Right $! convert x
@@ -342,6 +400,42 @@ instance (a ~ b, SS.Rank sh ~ n, SS.Shape sh)
   -- INLINE: see convertE from D.Array to R.Array above.
   {-# INLINE convertE #-}
   convertE (RS.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SS.A (SG.A t)
+
+------
+
+instance (a ~ b) => Convert (RU.Array n a) (DU.Array b) where
+  {-# INLINE convert #-}
+  convert (RU.A (RG.A sh t)) = DU.A (DG.A sh t)
+  convertE x = Right $! convert x
+
+instance (a ~ b, KnownNat n) => Convert (DU.Array a) (RU.Array n b) where
+  -- INLINE: see convertE from D.Array to R.Array above.
+  {-# INLINE convertE #-}
+  convertE (DU.A (DG.A sh t)) = rankedE (Proxy :: Proxy n) sh $ RU.A (RG.A sh t)
+
+instance (a ~ b, SU.Shape sh) => Convert (SU.Array sh a) (DU.Array b) where
+  {-# INLINE convert #-}
+  convert (SU.A a@(SG.A t)) = DU.A (DG.A (SG.shapeL a) t)
+  {-# INLINABLE convertE #-}
+  convertE x = Right $! convert x
+
+instance (a ~ b, SU.Rank sh ~ n, SU.Shape sh)
+         => Convert (SU.Array sh a) (RU.Array n b) where
+  {-# INLINE convert #-}
+  convert (SU.A a@(SG.A t)) = RU.A (RG.A (SG.shapeL a) t)
+  {-# INLINABLE convertE #-}
+  convertE x = Right $! convert x
+
+instance (a ~ b, SU.Shape sh) => Convert (DU.Array a) (SU.Array sh b) where
+  -- INLINE: see convertE from D.Array to R.Array above.
+  {-# INLINE convertE #-}
+  convertE (DU.A (DG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SU.A (SG.A t)
+
+instance (a ~ b, SU.Rank sh ~ n, SU.Shape sh)
+         => Convert (RU.Array n a) (SU.Array sh b) where
+  -- INLINE: see convertE from D.Array to R.Array above.
+  {-# INLINE convertE #-}
+  convertE (RU.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SU.A (SG.A t)
 
 ------
 

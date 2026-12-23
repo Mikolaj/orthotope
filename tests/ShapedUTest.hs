@@ -18,7 +18,9 @@
 -- See DynamicSTest's header for what these modules carry.
 module ShapedUTest(test) where
 
+import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Internal.ShapedU as SUI
+import qualified Data.Array.RankedU as RU
 import qualified Data.Array.Shaped as S
 import Data.Array.ShapedU
 import qualified Data.Vector.Unboxed as V
@@ -214,6 +216,13 @@ test = testGroup "ShapedU" $
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (S.toList $ unravel $ ravel
                                     $ S.fromList @'[3] [a1,a1,a1])
+      -- The conversion to the Unboxed Ranked module, as the boxed modules' is,
+      -- and convertE of it.
+      convert_3 = do
+        assertEqual "convert" (RU.fromList [3,2] [1,4,2,5,3,6])
+                              (convert a2 :: RU.Array 2 Int)
+        assertEqual "convertE" (Right (RU.fromList [2,3] [1..6]))
+                               (convertE a1 :: Either String (RU.Array 2 Int))
       a6 :: Array [4,5] Int
       a6 = fromList [1..20]
       window_1 = assertEqual "1" (fromList @[2,3,3,3] [1,2,3,
@@ -433,6 +442,7 @@ test = testGroup "ShapedU" $
         , testCase "append_1" append_1
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
+        , testCase "convert_3" convert_3
         , testCase "window_1" window_1
         , testCase "stride_1" stride_1
         , testCase "rotate_1" rotate_1
