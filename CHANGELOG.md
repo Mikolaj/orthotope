@@ -44,6 +44,7 @@
 - These operations return their argument, a view of a part of it or a view of their function's result uncopied: normalize where one part of the vector has the elements in the linearization order, pad with no padding, append with an array of outer extent 0, update with no updates, concatOuter and ravel of one array, rerank and rerank2 over one outer index, and rotate with k = 1 or along a dimension the array broadcasts; the new force copies an array out of the vectors it shares, and it clashes with the force of Control.DeepSeq where both are imported unqualified
 - On arrays of differing shapes, the errors of ravel, rerank and rerank2 name the first array's shape and the first that differs
 - rev fails on a dimension given twice, which it reversed once
+- broadcast fails where an extent of the array is not that of the dimension it is put into, where it checked only that the numbers of elements agree
 - prettyShow keeps the lines of an element in their places to one another, where it moved the shorter ones to the right
 - What operations hand on for an element:
   - reduce, sumA, productA, maximumA, minimumA, anyA, allA, toList, foldrA, traverseA, convert to boxed, mapA and the zips of Storable arrays hand on each element read and forced to weak head normal form rather than a thunk holding the vector

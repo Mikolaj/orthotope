@@ -48,6 +48,9 @@ Each of the type variants has several storage variants, indicated by a suffix of
 the module names.
 
 *   `G` The generic array type where you can provide your own storage.
+    An import of a module of one of the storages below, such
+    as `import Data.Array.DynamicS ()`, brings the `Vector` instance of its
+    vectors.
 
 *   `S` Uses `Data.Vector.Storable` for storage.
 
@@ -76,7 +79,8 @@ is the operation's result, and its documentation says when it occurs,
 with "Fails if" or with "must". The error's call stack reaches the line
 that called the operation where the error names it, or names the operation
 of the same name in another module that it wraps; where the error names
-an operation it called, the stack may stop at a line inside the operation. Some
+an operation it called, the stack may stop at a line inside the operation,
+and that of `convert`, a method of a class, stops in its module. Some
 failures hold throughout and go unsaid: a shape with a negative extent
 or with more elements than an `Int` counts, extents or paddings summing past
 `maxBound`, and, in the `Ranked` modules, a rank other than the one the types
@@ -91,7 +95,8 @@ fails where it is read. Unless the operation checks it itself, such a shape
 or number fails in the `Shape` class or a function beside it, with an error
 that names `Shape` rather than the operation and, for a shape, a call stack
 that stops in `Shape`. An operation makes these checks before it returns,
-so no array an operation returns has a shape that fails.
+so no array an operation returns has a shape that fails. A result too large
+for the memory fails instead in the vector package or in the runtime.
 
 The functions of `Data.Array.Internal` have contracts, which the operations
 establish before calling them. A call that breaks one is a bug, in orthotope
@@ -298,8 +303,8 @@ array will have rank 1.
 └───────────────────────────┘
 ```
 
-The `foldr` operation reduces an array to something of the element type.
-Using `reduce` you will instead get an array result.
+The `foldr` operation reduces an array to a value of any type, by a right fold.
+Using `reduce`, a strict left fold, you will instead get an array result.
 ```
 > pp $ reduce (+) 0 a
 ┌───┐
@@ -412,11 +417,13 @@ The tests need GHC 9.6 or later; the benchmark also builds with GHC 9.0 and 9.2.
 
 `cabal test` runs the test suite, whose top-level groups are `Dynamic`,
 `DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
-`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects the tests whose
-name, or that of a group they are in, contains the text given: `-t Ranked`
-selects `RankedS`, `RankedU` and `RankedG` too, the rows of `BenchRows` named
-for them and the cases of `BenchViews` named for `Ranked`, in its groups
-`specialisation` and `walks`. `-l` lists the tests.
+`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` takes a pattern
+of `test-framework`, where `/`, `*` and a leading `!` have meanings of their
+own, so that `-t /small/` selects nothing. Any other text selects the tests
+whose name, or that of a group they are in, contains it: `-t Ranked` selects
+`RankedS`, `RankedU` and `RankedG` too, the rows of `BenchRows` named for them
+and the cases of `BenchViews` named for `Ranked`, in its groups `specialisation`
+and `walks`. `-l` lists the tests.
 
 ```
 cabal test --test-options='-t BenchViews'
