@@ -346,12 +346,14 @@ prop_rotate =
       else rot 0 (RG.rotate @0 @2 k (toR x :: RG.Array 2 v a))
            .&&. rot 1 (RG.rotate @1 @1 k (toR x :: RG.Array 2 v a))
 
--- The Arbitrary instance's arrays of rank 2 hold as many elements as their
--- shapes say, and some of them are empty.
+-- The Arbitrary instance's arrays hold as many elements as their shapes say,
+-- and some of them, but not many, are empty, at a rank where extents drawn
+-- apart would nearly always have a 0 among them or a product that wraps.
 prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_arbitrary = checkCoverage $
-  forAll (arbitrary :: Gen (RG.Array 2 v a)) $ \ x ->
+  forAll (arbitrary :: Gen (RG.Array 12 v a)) $ \ x ->
   cover 2 (null (RG.toList x)) "empty" $
+  cover 85 (not (null (RG.toList x))) "not empty" $
     length (RG.toList x) === product (RG.shapeL x)
 
 -- fromVector makes an array of the elements of a vector, here a slice of a

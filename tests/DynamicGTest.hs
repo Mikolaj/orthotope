@@ -645,9 +645,10 @@ prop_vZipWith =
   where gen = choose (0, 4) >>= genElems (-9, 9) :: Gen [a]
 
 -- The Arbitrary instance's arrays hold as many elements as their shapes say,
--- and some of them are empty.
+-- and some of them, but not many, are empty.
 prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_arbitrary = checkCoverage $
   forAll (arbitrary :: Gen (Array v a)) $ \ x ->
   cover 2 (null (toList x)) "empty" $
+  cover 85 (not (null (toList x))) "not empty" $
     length (toList x) === product (shapeL x)

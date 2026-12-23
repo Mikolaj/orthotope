@@ -39,7 +39,7 @@
   - Folding in the order of the vector can change whether anyA, allA and allSameA of a boxed array throw on an undefined element, so allSameA can disagree with allSame of its list on a transposed or reversed view
   - == of two views of the same strides compares the parts they read whole in the order of their vectors, so on a boxed array or at DoNotUnboxLazy it can throw on an undefined element where compare returns, and return False where compare and 0.1.8.0's == throw
 - rnf of an array of the boxed modules Dynamic, Ranked and Shaped forces only the elements of the view, and convert converts only the part of the vector a view reads
-- The Arbitrary instances of the Dynamic and Ranked arrays generate extents of 0, and so empty arrays
+- The Arbitrary instances of the Dynamic and Ranked arrays generate empty arrays too, about one in ten, and no longer fail at high ranks, where the product of the extents could wrap
 - These operations return their argument, a view of a part of it or a view of their function's result uncopied: pad with no padding, append with an array of outer extent 0, update with no updates, concatOuter and ravel of one array, rerank and rerank2 over one outer index, and rotate with k = 1 or along a dimension the array broadcasts; the new force copies an array out of the vectors it shares
 - On arrays of differing shapes, the errors of ravel, rerank and rerank2 name the first array's shape and the first that differs
 - rev fails on a dimension given twice, which it reversed once

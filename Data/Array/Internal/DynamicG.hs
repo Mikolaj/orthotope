@@ -58,7 +58,6 @@ module Data.Array.Internal.DynamicG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
-import Control.Monad (replicateM)
 import Data.Data (Data)
 #if MIN_VERSION_base(4,15,0)
 import GHC.Exts (noinline)
@@ -784,10 +783,7 @@ instance (Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array v a) where
   {-# INLINABLE arbitrary #-}
   arbitrary = do
     r <- choose (0, 5)  -- Don't generate huge ranks
-    -- Don't generate huge number of elements; an extent of 0 makes an empty
-    -- array
-    ss <- replicateM r (getSmall . getNonNegative <$> arbitrary)
-      `suchThat` ((< 10000) . product)
+    ss <- arbitraryShape r
     fromList ss <$> vector (product ss)
 
 -- | Sum of all elements.
