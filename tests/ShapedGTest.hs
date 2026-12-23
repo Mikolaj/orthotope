@@ -260,6 +260,21 @@ ops =
   , ( "ravel of rev [0] of unravel of [3,0]"
     , const (obs (SG.ravel (SG.rev @'[0] u30)))
     , const (obsD (DG.fromList [3,0] [] :: DG.Array v a)) )
+  -- Over one outer index, where ravel returns a view of the one array, and
+  -- rerank and rerank2 a view of what their function returns.
+  , ( "ravel of slice [(1,1)] of unravel"
+    , \ a -> obs (SG.ravel (SG.slice @'[ '(1,1) ] (uS a)))
+    , \ x -> obsD (DG.slice [(1,1)] x) )
+  , ( "rerank 1 (transpose [1,0]) of slice [(1,1)]"
+    , \ a -> obs (SG.rerank @1 (\ r -> SG.transpose @'[1,0] r)
+                    (SG.slice @'[ '(1,1) ] a))
+    , \ x -> obsD (DG.transpose [0,2,1] (DG.slice [(1,1)] x)) )
+  , ( "rerank2 2 (zipWithA (-)) of reshape [1,1,4,6] and its rev [2]"
+    , \ a -> obs (SG.rerank2 @2 (\ p q -> SG.zipWithA (-) p q)
+                    (SG.reshape @'[1,1,4,6] a)
+                    (SG.rev @'[2] (SG.reshape @'[1,1,4,6] a)))
+    , \ x -> let y = DG.reshape [1,1,4,6] x
+             in  obsD (DG.zipWithA (-) y (DG.rev [2] y)) )
   , ( "rerank 1 (transpose [1,0])"
     , \ a -> obs (SG.rerank @1 (\ r -> SG.transpose @'[1,0] r) a)
     , \ x -> obsD (DG.rerank 1 (\ r -> DG.transpose [1,0] r) x) )
