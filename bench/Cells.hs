@@ -115,20 +115,22 @@ cellName :: Cell -> String
 cellName (Cell nm _ _ _ _) = nm
 
 -- The cells of the selection that the options keep but those the output file
--- has, each with its N where tables are given, the names the selection lists
--- that no cell has, and the names of the cells kept to which the tables give no
--- time, filed holding the names of the file of --cells file:PATH.  Every list
--- of cells is local and built anew at each call, full laziness being off in
--- this module, so that none of them, nor the tables, stays live while the cells
--- are measured: as a list of strings the names of every cell took some 30 MB,
--- which each major collection inside a batch copied.
+-- has, each with its N where tables are given, whether the selection lists
+-- cells but the options keep none of them, the names it lists that no cell
+-- has, and the names of the cells kept to which the tables give no time, filed
+-- holding the names of the file of --cells file:PATH.  Every list of cells is
+-- local and built anew at each call, full laziness being off in this module, so
+-- that none of them, nor the tables, stays live while the cells are measured:
+-- as a list of strings the names of every cell took some 30 MB, which each
+-- major collection inside a batch copied.
 {-# NOINLINE select #-}
 select :: Options -> Selection -> [String] -> S.Set String
-       -> Maybe (Table, Table) -> IO (Packed, [String], [String])
+       -> Maybe (Table, Table) -> IO (Packed, Bool, [String], [String])
 select o sel filed have tables = do
   todo <- packed [ (c, n) | (c, Just n) <- withN ]
   _ <- evaluate (length missing + length untimed)
-  return (todo, missing, untimed)
+  let !none = null kept && not (null listed)
+  return (todo, none, missing, untimed)
  where
   remaining = [ c | c <- sharded, not (S.member (cellName c) have) ]
   withN = case tables of
@@ -158,8 +160,9 @@ select o sel filed have tables = do
     Just (i, k) -> [ c | (j, c) <- zip [0 :: Int ..] kept, j `mod` k == i ]
 
 -- | A run of cells, given every argument, and its exit: 2 where an option, a
--- table, the file of names or a listed name is wrong, the CPU could not be
--- taken, a cell kept has no time in the tables or a cell was not counted.
+-- table, the file of names or a listed name is wrong, cells are listed but the
+-- options keep none of them, the CPU could not be taken, a cell kept has no
+-- time in the tables or a cell was not counted.
 cellsMain :: [String] -> IO ExitCode
 cellsMain args = case options defaults args of
   Left e -> failed e
@@ -185,7 +188,8 @@ cellsMain args = case options defaults args of
           have <- case optOut o of
             Just f | not (optList o) -> written f
             _ -> return S.empty
-          (cells, missing, untimed) <- select o sel names have tables
+          (cells, none, missing, untimed) <- select o sel names have tables
+          when none $ hPutStrLn stderr "no cell selected"
           forM_ missing $ \ nm -> hPutStrLn stderr $ "no cell " ++ nm
           forM_ untimed $ \ nm ->
             hPutStrLn stderr $ "no time of " ++ nm ++ " in the tables"
@@ -196,8 +200,8 @@ cellsMain args = case options defaults args of
                                ++ if isJust tables then '\t' : show n else ""
                   return True
                 else run o cells
-          return $ if ok && null missing && null untimed then ExitSuccess
-                   else ExitFailure 2
+          return $ if ok && not none && null missing && null untimed
+                   then ExitSuccess else ExitFailure 2
  where
   failed e = hPutStrLn stderr e >> return (ExitFailure 2)
 

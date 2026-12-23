@@ -121,8 +121,12 @@
 -- file:PATH, so that --count counts alone the cells whose bytes a change moved.
 --
 -- A cell is not counted, its status 2, where the kernel gave the hardware's
--- counters to other events, such as those of a perf run, during a part of one
--- of its batches.
+-- counters to other events, such as those of a perf run, during a part of
+-- one of its batches.  The exit is 2 where a cell is not counted, where the
+-- arguments of the table select neither a row nor a probe, and where those of a
+-- run of --cells keep none of the cells listed, before --shard and --out leave
+-- any out.  An empty PATH, as --compare-bytes gives where no bytes moved, lists
+-- no cell: the run then does nothing and exits 0.
 --
 -- The two tables, forced and summed, are compared and never combined: where
 -- they lead to different conclusions about a change, the divergence is
@@ -203,11 +207,11 @@
 --   $A --compare moved.a moved.b
 module Main (main) where
 
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import Data.List (isInfixOf, isPrefixOf, tails)
 import System.Environment (getArgs)
 import System.Exit (ExitCode(..), exitWith)
-import System.IO (hPutStr, stderr)
+import System.IO (hPutStr, hPutStrLn, stderr)
 import Text.Printf (printf)
 
 import Call (Form(..), allocatedSecond)
@@ -279,6 +283,9 @@ unknown a = do
 table :: Mode -> [String] -> IO ()
 table mode args = do
   let rows = [ r | r@(row, _, _) <- Rows.rows, selected row ]
+  when (null rows && null (probed probes) && null (probed probesU)) $ do
+    hPutStrLn stderr $ "no row's name contains any of " ++ unwords args
+    exitWith $ ExitFailure 2
   unless (null rows) $ do
     printf "%-48s %s, the result %s\n" ""
            "ns, then bytes, an element at the large size, a call at the others"
@@ -296,18 +303,19 @@ table mode args = do
   probeTable "Unboxed" probesU
  where
   selected row = null args || any (`isInfixOf` row) args
-  -- The probes of the kind named that the arguments select, in a table of
-  -- their own.
+  -- The probes that the arguments select.
+  probed :: [Probe a] -> [Probe a]
+  probed ps = case mode of
+    Summing -> []
+    Forced -> [ p | p@(Probe row _ _ _) <- ps, selected row ]
+  -- Those of the kind named, in a table of their own.
   probeTable :: String -> [Probe a] -> IO ()
   probeTable kind ps = do
-    let probed = case mode of
-          Summing -> []
-          Forced -> [ p | p@(Probe row _ _ _) <- ps, selected row ]
-    unless (null probed) $
+    unless (null (probed ps)) $
       printf "\n%-48s %s\n" ""
         ("bytes a call at " ++ kind
          ++ ": as compiled, the value built, the difference")
-    forM_ probed $ \ (Probe row f g a) -> do
+    forM_ (probed ps) $ \ (Probe row f g a) -> do
       af <- allocatedSecond f a
       ag <- allocatedSecond g a
       printf "%-48s %9d%9d%9d\n" row af ag (ag - af)
