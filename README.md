@@ -99,6 +99,18 @@ or in code calling that module directly; where it is caught, the error names
 the function whose contract it is and says `violated contract`, or an assertion
 fails in a build that keeps asserts.
 
+The array types have a contract as well: only an array whose view of its vector
+has one stride per dimension and every element within the vector is permitted.
+The haddock of the type `T` in `Data.Array.Internal` states it in full.
+The operations rely on it, need not check it, and return only such arrays. Code
+that builds an array by hand, from the constructors that the `*Internal*`
+modules export, has to meet the contract, or an operation can return a wrong
+result, read outside the vector or crash: `checkedT` returns a view that meets
+it and fails on any other. It does not check that the shape of a `Ranked` array
+has the rank that its type gives, which the contract of that type adds. An error
+that names `checkedT` says that a view breaks this contract, whichever function
+finds it.
+
 ### Evaluation
 
 The operations evaluate only the elements they compute themselves, as `iota`

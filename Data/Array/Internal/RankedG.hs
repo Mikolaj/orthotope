@@ -72,6 +72,11 @@ import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.Shape (natT)
 
 -- | Arrays stored in a /v/ with values of type /a/.
+--
+-- __Contract.__  Only an array whose shape has /n/ extents, and whose shape
+-- and t'T' meet the contract of the type t'T', is permitted, and any function
+-- may rely on that.  Code that applies @A@ by hand has to meet both, and can
+-- have the second checked by 'checkedT': @A sh (checkedT sh t)@.
 type role Array nominal representational nominal
 data Array (n :: Nat) v a = A !ShapeL {-# UNPACK #-} !(T v a)
   deriving (Generic, Data)
@@ -621,7 +626,7 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
           error $ "slice: slice list too long " ++ show (asl, ash)
         slc [] sh _ = (ao, sh)
         slc _ _ _ =
-          error "slice: violated contract: not one stride per dimension"
+          error "checkedT: violated contract: not one stride per dimension"
 
 -- Over an empty outer dimension f is never applied, so the inner shape
 -- is known only for scalars.

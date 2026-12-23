@@ -407,12 +407,34 @@ test = testGroup "DynamicS" $
         assertEqual "fill" [0, 2, 4, 1, 3, 5]
                            (V.toList (I.fillStrided axes 0 6 v))
         assertThrowsIn "count" "fillStrided" (I.fillStrided axes 0 5 v)
-        assertThrowsIn "outside" "fillStrided" (I.fillStrided axes 5 6 v)
+        assertThrowsIn "outside" "checkedT" (I.fillStrided axes 5 6 v)
         assertThrowsIn "extent" "fillStrided" (I.fillStrided (axesOf 0) 0 0 v)
         assertThrowsIn "negative extent" "fillStrided"
                        (I.fillStrided (axesOf (-3)) 0 6 v)
-        assertThrowsIn "below" "fillStrided"
+        assertThrowsIn "below" "checkedT"
                        (I.fillStrided (I.Axes (-1) 3 (I.InnerFirst [])) 1 3 v)
+
+      -- checkedT returns a T that meets the contract of the type, up to either
+      -- end of its vector or empty and past it, and fails on one that breaks
+      -- a part of the contract.
+      checkedT_1 = do
+        let v = V.fromList [0 .. 23 :: Int]
+            list sh ts o = I.toListT sh (I.checkedT sh (I.T ts o v))
+            fails (what, sh, ts, o) =
+              assertThrowsIn what "checkedT" (list sh ts o)
+        assertEqual "last" [14, 16, 18, 19, 21, 23] (list [2, 3] [5, 2] 14)
+        assertEqual "first" [5, 7, 9, 0, 2, 4] (list [2, 3] [-5, 2] 5)
+        assertEqual "broadcast" [23, 23] (list [2] [0] 23)
+        assertEqual "scalar" [23] (list [] [] 23)
+        assertEqual "empty" [] (list [0, 3] [5, 2] 99)
+        mapM_ fails
+          [ ("above", [2, 3], [5, 2], 15)
+          , ("below", [2, 3], [-5, 2], 4)
+          , ("scalar above", [], [], 24)
+          , ("too few strides", [2, 3], [5], 0)
+          , ("too many strides", [2], [1, 1], 0)
+          , ("negative extent", [-1, 0], [1, 1], 0)
+          , ("size past maxBound", [2^(32 :: Int), 2^(32 :: Int)], [0, 0], 0) ]
 
       -- Rows of 600 Word8s reach the fill's whole-run copy, which starts at 16
       -- elements.
@@ -611,6 +633,7 @@ test = testGroup "DynamicS" $
         , testCase "decode_1" decode_1
         , testCase "decode_2" decode_2
         , testCase "fillStrided_1" fillStrided_1
+        , testCase "checkedT_1" checkedT_1
         , testCase "wholeRuns_1" wholeRuns_1
         , testCase "bitcast_1" bitcast_1
         , testCase "bitcast_2" bitcast_2

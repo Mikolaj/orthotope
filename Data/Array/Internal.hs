@@ -388,12 +388,26 @@ prettyShowL l = render . pPrintPrec l 0
 -- To find where item /i,j/ of the two outermost dimensions is you
 -- calculate vector index @offset + i*strides[0] + j*strides[1]@, etc.
 --
--- Every element of a view lies in its vector: where the view has any element,
--- each vector index so computed is at least 0 and below the vector's length.
--- The operations here rely on this, and at the vector instances read and
--- slice unchecked, so a view built by hand that reaches outside its vector
--- reads whatever memory lies there, unless vector's unsafe checks are on, as
--- cabal.project.checks sets them.
+-- __Contract.__  A @T@ does not hold its shape, which the functions here take
+-- beside it, and the array types hold or have in the type.  Only a @T@ that
+-- meets, with that shape, all of the following is permitted:
+--
+-- * the shape has no negative extent and no more elements than an 'Int' counts;
+--
+-- * the @T@ has one stride per dimension of the shape;
+--
+-- * every element lies in the vector: where the shape has any, each vector
+--   index computed as above is at least 0 and below the vector's length.
+--
+-- Any function may rely on this without checking it.  At the vector instances
+-- the operations may read and slice unchecked, so given a @T@ that breaks
+-- the contract they can return a wrong result or, unless vector's unsafe
+-- checks are on, as cabal.project.checks sets them, read whatever memory lies
+-- outside the vector, or crash.  Code that builds a @T@ by hand, by its
+-- constructor or by a generic traversal, has to meet the contract, and can
+-- have it checked by 'checkedT':
+-- @checkedT sh (T strides offset vector)@.  An error naming 'checkedT' says
+-- that a @T@ breaks the contract, whichever function finds that.
 --
 -- The functions here have contracts, as README's Errors section says.  An
 -- argument a caller keeping every contract can pass, and that has no result,
@@ -913,34 +927,52 @@ constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
 
 -- | Materialize a strided view in row-major order, checked.  The arguments
 -- are the view's axes (as t'Axes', as 'canonicalizeT' gives them), the
--- offset, the total element count and the source vector.  The contract,
--- which 'vUnsafeFillStrided' relies on and this function checks before
--- calling it: every extent in the axes is positive, the count is their
--- product, and every element the axes address from the offset lies in the
--- source vector.  A call that breaks it fails here with an error saying
--- "violated contract", where 'vUnsafeFillStrided', whose vector-backed
--- instances check none of it but for an assertion of a positive count that
--- an optimised build drops unless asserts are kept, would read outside the
--- source or write outside the result, which can corrupt memory.  The
--- operations of the array modules call 'vUnsafeFillStrided' directly, on axes
--- taken from a view that keeps the contract already.
+-- offset, the total element count and the source vector.  The contract, which
+-- 'vUnsafeFillStrided' relies on and this function checks before calling
+-- it: every extent in the axes is positive, the count is their product, and
+-- every element the axes address from the offset lies in the source vector,
+-- which 'checkedT' checks.  A call that breaks it fails here with an error
+-- saying "violated contract", where 'vUnsafeFillStrided', whose vector-backed
+-- instances check none of it but for an assertion of a positive count that an
+-- optimised build drops unless asserts are kept, would read outside the source
+-- or write outside the result, which can corrupt memory.  The operations of the
+-- array modules call 'vUnsafeFillStrided' directly, on axes taken from a view
+-- that keeps the contract already.
 {-# INLINE fillStrided #-}
 fillStrided :: (Vector v, VecElem v a) => Axes -> Int -> Int -> v a -> v a
 fillStrided axes@(Axes st n outer) ao l v
   | any ((<= 0) . axisExtent) axs = bad "an extent that is not positive"
   | product (map (toInteger . axisExtent) axs) /= toInteger l =
       bad "a count other than the extents' product"
-  | toInteger ao + lo < 0 || toInteger ao + hi >= toInteger (vLength v) =
-      bad "an element outside the source vector"
-  | otherwise = vUnsafeFillStrided axes ao l v
+  | otherwise = checkedT (map axisExtent axs) (T (map axisStride axs) ao v)
+                `seq` vUnsafeFillStrided axes ao l v
   where axs = Axis st n : innerFirst outer
-        reach = [ toInteger (axisStride a) * toInteger (axisExtent a - 1)
-                | a <- axs ]
-        lo = sum (map (min 0) reach)
-        hi = sum (map (max 0) reach)
         bad what = error $ "fillStrided: violated contract: " ++ what ++ ": "
                            ++ show ([ (axisStride a, axisExtent a) | a <- axs ]
                                    , ao, l, vLength v)
+
+-- | The @T@ given, if with the shape given it meets the contract of the type
+-- t'T'.  One that breaks it fails here, with an error saying "violated
+-- contract" and which part it breaks, where an operation on it could return
+-- a wrong result, read outside the vector or crash.  This is for code that
+-- builds a @T@ by hand: the operations of the array modules rely on
+-- the contract and do not call it.
+{-# INLINABLE checkedT #-}
+checkedT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
+checkedT sh t@(T ats ao v)
+  | any (< 0) sh = bad "a negative extent"
+  | product (map toInteger sh) > toInteger (maxBound :: Int) =
+      bad "more elements than an Int counts"
+  | length ats /= length sh = bad "not one stride per dimension"
+  | 0 `notElem` sh, lowest < 0 || highest >= toInteger (vLength v) =
+      bad "an element outside the vector"
+  | otherwise = t
+  where -- In Integer, so that nothing wraps.
+        reach = [ toInteger st * toInteger (n - 1) | (st, n) <- zip ats sh ]
+        lowest = toInteger ao + sum (map (min 0) reach)
+        highest = toInteger ao + sum (map (max 0) reach)
+        bad what = error $ "checkedT: violated contract: " ++ what ++ ": "
+                           ++ show (sh, ats, ao, vLength v)
 
 -- The vector in a new one of its length, copied into once: vector's
 -- 'Data.Vector.Generic.force' fills a new Storable or unboxed vector with zeros
@@ -3041,7 +3073,7 @@ reverseT rs sh (T ats ao v) = T rts ro v
                                      in  (o', t' : ts')
                     | otherwise   -> (o, t : ts')
         rev _ _ _ =
-          error "reverseT: violated contract: not one stride per dimension"
+          error "checkedT: violated contract: not one stride per dimension"
 
 -- Reduction of all array elements, in row-major order, which the function may
 -- need.  A view that no slice serves, which 'toVectorListT' would fill into
@@ -3333,7 +3365,7 @@ simpleReshape osts os ns
       loop (1:ss)     sts  = 0  : loop ss sts
       loop (_:ss) (st:sts) = st : loop ss sts
       loop _ _ = error $
-        "simpleReshape: violated contract: not one stride per dimension "
+        "checkedT: violated contract: not one stride per dimension "
           ++ show (osts, os, ns)
 simpleReshape _ _ _ = Nothing
 

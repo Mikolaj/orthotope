@@ -73,6 +73,11 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 import Data.Array.Internal
 
 -- | Arrays stored in a /v/ with values of type /a/.
+--
+-- __Contract.__  Only an array whose shape and t'T' meet the contract
+-- of the type t'T' is permitted, and any function may rely on that.  Code that
+-- applies @A@ by hand has to meet it, and can have it checked by 'checkedT':
+-- @A sh (checkedT sh t)@.
 type role Array representational nominal
 data Array v a = A !ShapeL {-# UNPACK #-} !(T v a)
   deriving (Generic, Data)
@@ -191,8 +196,9 @@ toVector (A sh t) = toVectorT sh t
 -- arguments on to one, as the wrappers in the other modules do, so that the
 -- error shows the line the operation was called from.  A contract check,
 -- whose error says "violated contract", adds none, nor does an assert, both
--- guarding against a bug in the library, and class methods take none, as a
--- stack on one would bind every instance.
+-- guarding against a bug in the library or in code that calls
+-- Data.Array.Internal directly, and class methods take none, as a stack on one
+-- would bind every instance.
 -- | Convert from a list with the elements given in the linearization order.
 -- Fails if the given shape does not have the same number of elements as the list.
 -- O(n) time.
@@ -637,7 +643,7 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
           error $ "slice: slice list too long " ++ show (asl, ash)
         slc [] sh _ = (ao, sh)
         slc _ _ _ =
-          error "slice: violated contract: not one stride per dimension"
+          error "checkedT: violated contract: not one stride per dimension"
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
