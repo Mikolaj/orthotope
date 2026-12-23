@@ -107,6 +107,11 @@ test = testGroup "Shaped" $
       fromList_5 = assertThrowsIn "5" "Shape"
                                   (fromList [1,2,3]
                                      :: Array '[9223372036854775811] Int)
+      -- The message shows the inner extent too, itself past maxBound.
+      fromList_6 = assertThrowsWith "6"
+        ("Shape: a shape ending in [9223372036854775808,9223372036854775808]"
+         ++ " has an extent or a size past maxBound")
+        (fromList [] :: Array [9223372036854775808, 9223372036854775808] Int)
       fromVector_1 = assertEqual "1" a1 (fromVector $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector (V.fromList [1..5])
@@ -648,6 +653,7 @@ test = testGroup "Shaped" $
         , testCase "fromList_3" fromList_3
         , testCase "fromList_4" fromList_4
         , testCase "fromList_5" fromList_5
+        , testCase "fromList_6" fromList_6
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "read_1" read_1

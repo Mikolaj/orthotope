@@ -270,7 +270,7 @@ instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
 {-# NOINLINE sizeError #-}
 sizeError :: Shape s => Integer -> Proxy s -> Int
 sizeError n p = error $ "Shape: a shape ending in "
-                        ++ show (n : map toInteger (shapeP p))
+                        ++ show (n : natsP p)
                         ++ " has an extent or a size past maxBound"
 
 -- | Whether a shape passes the check of 'shapeP': every inner part of it, the
