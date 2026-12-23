@@ -733,11 +733,13 @@ reverseT rs sh (T ats ao v) = T rts ro v
         rev _ _ _ =
           error "reverseT: violated contract: not one stride per dimension"
 
--- Reduction of all array elements.
+-- Reduction of all array elements.  The result is evaluated before the array
+-- holds it.  A boxed array would otherwise hold the unevaluated fold, and with
+-- it the vector of the array reduced.
 {-# INLINE reduceT #-}
 reduceT :: (Vector v, VecElem v a) =>
            ShapeL -> (a -> a -> a) -> a -> T v a -> T v a
-reduceT sh f z = scalarT . foldl' (vFold f) z . toVectorListT sh
+reduceT sh f z a = scalarT $! foldl' (vFold f) z (toVectorListT sh a)
 
 -- Right fold via toListT.
 {-# INLINE foldrT #-}

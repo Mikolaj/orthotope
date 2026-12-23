@@ -618,6 +618,8 @@ rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs, allDistinct rs =
   where n = length sh
 
 -- | Reduce all elements of an array into a rank 0 array.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
+-- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}

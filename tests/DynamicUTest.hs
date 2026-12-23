@@ -355,23 +355,30 @@ test = testGroup "DynamicU" $
             return (b, w)
       -- So does one of a zip with a view whose vector has one element, here a
       -- row of a longer vector: with the result unforced, nothing holds the
-      -- source's first element, which is outside the row.
+      -- source's first element, which is outside the row.  Nor does the result
+      -- of reduce, whose element is evaluated.
       lazyElems_3 = do
-        held <- heldAfterGC make
-        assertEqual "the first source element held, after zipWithA" False held
+        held <- mapM (heldAfterGC . make)
+                     [ \ a -> zipWithA const (stretch [2] a)
+                     , \ a r -> reduce const (unScalar (index r 0)) a ]
+        assertEqual "the first source element held, after zipWithA and reduce"
+                    [False, False] held
         where
           -- NOINLINE, so that what make allocates stays reachable only
           -- through what it returns.
           {-# NOINLINE make #-}
-          make :: IO (Array (V.DoNotUnboxLazy (IORef Int)), Weak (IORef Int))
-          make = do
+          make :: (Array (V.DoNotUnboxLazy (IORef Int))
+                   -> Array (V.DoNotUnboxLazy (IORef Int))
+                   -> Array (V.DoNotUnboxLazy (IORef Int)))
+               -> IO (Array (V.DoNotUnboxLazy (IORef Int)), Weak (IORef Int))
+          make op = do
             r0 <- newIORef 0
             r1 <- newIORef 1
             w <- mkWeakIORef r0 (return ())
             let a = normalize (index (fromList [2, 1] [V.DoNotUnboxLazy r0,
                                                        V.DoNotUnboxLazy r1]) 1)
                 two = fromList [2] [V.DoNotUnboxLazy r1, V.DoNotUnboxLazy r1]
-            b <- evaluate (zipWithA const (stretch [2] a) two)
+            b <- evaluate (op a two)
             return (b, w)
 
       tests =

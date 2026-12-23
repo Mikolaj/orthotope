@@ -385,6 +385,8 @@ rev :: (HasCallStack) => [Int] -> Array a -> Array a
 rev rs = A . G.rev rs . unA
 
 -- | Reduce all elements of an array into a rank 0 array.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
+-- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 reduce :: (Unbox a) => (a -> a -> a) -> a -> Array a -> Array a

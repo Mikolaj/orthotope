@@ -459,6 +459,8 @@ rev a@(A t) | allDistinct rs = A (reverseT rs sh t)
         sh = shapeL a
 
 -- | Reduce all elements of an array into a rank 0 array.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
+-- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}
