@@ -33,14 +33,20 @@ import Text.Read (readMaybe)
 
 -- | The comparison of file B with file A, each named by its path, with the
 -- worst of the cells worse by 0.2% and the highest of those up from 0, as many
--- of either as the count given; exit 2 where a file cannot be read, a figure is
--- no number or the files mix times and counts.
+-- of either as the count given; exit 2 where a file cannot be read or has whole
+-- lines but none of a cell, a figure is no number or the files mix times and
+-- counts.
 compareFiles :: FilePath -> FilePath -> Int -> IO ExitCode
 compareFiles a b k = do
   got <- try ((,) <$> readFile' a <*> readFile' b)
   case got of
     Left e -> do
       hPrint stderr (e :: IOException)
+      return $ ExitFailure 2
+    Right (ta, tb) | f : _ <- [ f | (f, t) <- [(a, ta), (b, tb)]
+                                  , not (null (complete t)), null (modes t) ]
+                   -> do
+      hPutStrLn stderr $ "no line of a cell in " ++ f
       return $ ExitFailure 2
     Right (ta, tb) | length (nub (modes ta ++ modes tb)) > 1 -> do
       hPutStrLn stderr $ "times and counts mixed in " ++ a ++ " and " ++ b
@@ -66,7 +72,7 @@ compareFiles a b k = do
 load :: ([String] -> [String]) -> String
      -> Either String (M.Map String (Maybe Double))
 load order text = M.fromList <$> mapM figure
-  [ fs | l <- lines text, let fs = splitTabs l, length fs `elem` [3, 4] ]
+  [ fs | l <- complete text, let fs = splitTabs l, length fs `elem` [3, 4] ]
  where
   figure [] = Left ""
   figure (c : fs) = case order fs of

@@ -83,7 +83,10 @@
 -- its user-space instructions a call of the process's own thread, by Linux's
 -- perf_event_open, a status, 0 for a cell counted, 1 for one whose repetitions'
 -- differences spread over 1% of its figure and 2 for one not counted, and its
--- bytes a call, by the thread's allocation counter.  The times are the table's,
+-- bytes a call, by the thread's allocation counter, the loop's included, 40
+-- a call forced and 32 summed on GHC HEAD 10.1.20261120 (2026-12-23), so that
+-- a small figure's ratio in --compare is nearer 1 than the call's, and none
+-- goes up from 0.  The times are the table's,
 -- in lines that --out keeps across a stopped run and --compare reads; the
 -- counts are for comparing two builds, whose times measure no change.  Each
 -- is the lowest count at 2N calls less the lowest at N, over N, of --reps R
@@ -92,7 +95,7 @@
 -- sized from the cell's time in the table of its mode, a cell kept that has
 -- no time there going to the standard error and the exit being 2, else sized
 -- from the cell's time taken first as above; sized, N calls take about 20
--- ms, a call taken at 100 ns at least, from 10 to 300000.  The counter takes
+-- ms, a call taken at 100 ns at least, from 10 to 200000.  The counter takes
 -- a batch's calls alone, after the major collection that the bytes' count
 -- makes, all in the one process, whose heap earlier batches have used: in fresh
 -- processes, a batch each, run on nursery blocks used for the first time,
@@ -129,7 +132,8 @@
 -- any out.  An empty PATH, as --compare-bytes gives where no bytes moved, lists
 -- no cell: the run then does nothing and exits 0.  A file of --out has the
 -- lines of runs of one kind, timed or counted: where --out names a file with
--- lines of the other kind, or --compare is given files of both, the exit is 2.
+-- lines of the other kind, or --compare is given files of both or one that has
+-- whole lines and none of a cell, the exit is 2.
 --
 -- The two tables, forced and summed, are compared and never combined: where
 -- they lead to different conclusions about a change, the divergence is

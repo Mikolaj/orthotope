@@ -174,6 +174,8 @@ cellsMain args = case options defaults args of
              failed "--iters and --tables each give N: one of them"
            | isJust (optTables o) && not (optCount o || optList o) ->
              failed "--tables sizes the counts of --count"
+           | "--reps" `elem` args && not (optCount o) ->
+             failed "--reps repeats the counts of --count"
     Just sel -> do
       got <- traverse readTables (optTables o)
       filed <- case sel of
@@ -321,9 +323,9 @@ timeCells out cells = forM_ (map fst (unpacked cells)) $
                 (fromIntegral a / fromIntegral per :: Double)
 
 -- The N of a cell whose call takes the nanoseconds given: about 20 ms of calls,
--- a call taken at 100 ns at least, from 10 to 300000 calls.
+-- a call taken at 100 ns at least, so from 10 to 200000 calls.
 callsFor :: Double -> Int
-callsFor ns = max 10 (min 300000 (truncate (2e7 / max ns 100)))
+callsFor ns = max 10 (truncate (2e7 / max ns 100))
 
 -- The N of a cell timed at the nanoseconds given, a call's, the time read
 -- as its table prints it.
