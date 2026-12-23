@@ -199,6 +199,9 @@ instance Functor (Array n) where
 
 instance Foldable (Array n) where
   foldr = foldrA
+  -- length and null use the shape instead of walking the elements.
+  length = size
+  null = (== 0) . size
 
 instance Traversable (Array n) where
   traverse = traverseA

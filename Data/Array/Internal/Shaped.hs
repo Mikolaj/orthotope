@@ -202,6 +202,9 @@ instance (Shape sh) => Functor (Array sh) where
 
 instance (Shape sh) => Foldable (Array sh) where
   foldr = foldrA
+  -- length and null use the shape instead of walking the elements.
+  length = size
+  null = (== 0) . size
 
 instance (Shape sh) => Traversable (Array sh) where
   traverse = traverseA

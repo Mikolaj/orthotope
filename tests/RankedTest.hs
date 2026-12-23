@@ -69,6 +69,9 @@ test = testGroup "Ranked" $
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
         where e = (fromList [2,0] [] :: Array 2 Int)
+      -- So they take no time on a huge extent.
+      foldable_2 = assertEqual "2" (maxBound, False) (length c, null c)
+        where c = constant [maxBound] 0 :: Array 1 Int
       -- A rank past maxBound fails where it is read, and convertE to it
       -- returns Left.
       rank_3 = do
@@ -749,6 +752,7 @@ test = testGroup "Ranked" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "foldable_1" foldable_1
+        , testCase "foldable_2" foldable_2
         , testCase "rank_3" rank_3
         , testCase "maximumA_empty" maximumA_empty
         , testCase "index_1" index_1

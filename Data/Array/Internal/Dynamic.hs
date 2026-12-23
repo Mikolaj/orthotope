@@ -245,6 +245,9 @@ instance Functor Array where
 
 instance Foldable Array where
   foldr = foldrA
+  -- length and null use the shape instead of walking the elements.
+  length = size
+  null = (== 0) . size
 
 instance Traversable Array where
   traverse = traverseA
