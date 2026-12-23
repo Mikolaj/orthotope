@@ -130,7 +130,27 @@ test = testGroup "TypeApp"
   , testCase "stride" $
       assertEqual "RG" [1, 3]
         (RG.toList (RG.stride @1 @V.Vector @Int [2] (RG.fromList [4] [1 .. 4])))
-  , testCase "rerank2" $
+  , testCase "rerank2" $ do
+      assertEqual "S" [63, 157]
+        (S.toList (S.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @Int @Double @Float
+                      (\ p q -> S.scalar (plus (S.sumA p) (S.sumA q)))
+                      (S.fromList [1 .. 4]) (S.fromList [10, 20 .. 60])))
+      assertEqual "SS" [63, 157]
+        (SS.toList (SS.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @Int @Double @Float
+                      (\ p q -> SS.scalar (plus (SS.sumA p) (SS.sumA q)))
+                      (SS.fromList [1 .. 4]) (SS.fromList [10, 20 .. 60])))
+      assertEqual "SU" [63, 157]
+        (SU.toList (SU.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @Int @Double @Float
+                      (\ p q -> SU.scalar (plus (SU.sumA p) (SU.sumA q)))
+                      (SU.fromList [1 .. 4]) (SU.fromList [10, 20 .. 60])))
+      assertEqual "SG" [63, 157]
+        (SG.toList (SG.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @V.Vector @Int @Double @Float
+                      (\ p q -> SG.scalar (plus (SG.sumA p) (SG.sumA q)))
+                      (SG.fromList [1 .. 4]) (SG.fromList [10, 20 .. 60])))
       assertEqual "RG" [33, 77]
         (RG.toList (RG.rerank2 @1 @2 @0 @V.Vector @Int @Double @Float sumPlus
                       (RG.fromList [2, 2, 1] [1 .. 4])
