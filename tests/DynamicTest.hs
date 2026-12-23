@@ -16,6 +16,7 @@
 module DynamicTest(test) where
 
 import Control.DeepSeq hiding (force)
+import Control.Exception (evaluate)
 import Data.Array.Convert (convert)
 import Data.Array.Dynamic
 import qualified Data.Array.DynamicG as G
@@ -24,12 +25,14 @@ import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
+import Data.IORef (IORef, mkWeakIORef, newIORef)
 import Data.List (nub, sort)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
 import GHC.Exts (isTrue#, reallyUnsafePtrEquality#)
+import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
@@ -38,7 +41,7 @@ import Test.QuickCheck (Property, choose, classify, conjoin, counterexample,
 import Text.Read (readMaybe)
 import Views (Owns(..), View(..), assertCalledFrom, assertOrdAsG,
               assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn, failsWith,
-              genRawView, mkView, testPropertyN, valuesG)
+              genRawView, heldAfterGC, mkView, testPropertyN, valuesG)
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -147,6 +150,27 @@ test = testGroup "Dynamic" $
               row = index big 1
               row1 = reshape [1,1000] row
               shares a = sameStorage (toVector a) (toVector big)
+      -- force of a view that skips elements copies those it reads, not reads of
+      -- the vector: with the elements unforced, nothing holds the first element
+      -- of the source, which lies outside the view; the view itself, by its
+      -- vector, does hold it.
+      force_1 = do
+        held <- mapM (heldAfterGC . make) [force, id]
+        assertEqual "the first source element held, after force and by the view"
+                    [False, True] held
+        where
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make :: (Array (IORef Int) -> Array (IORef Int))
+               -> IO (Array (IORef Int), Weak (IORef Int))
+          make op = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r0 (return ())
+            b <- evaluate (op (index (transpose [1, 0]
+                                        (fromList [2, 2] [r0, r1, r1, r1])) 1))
+            return (b, w)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
                                   (reshape [1,2,3,1] a2)
@@ -264,6 +288,29 @@ test = testGroup "Dynamic" $
         where m = fromList [10,100] [1..1000] :: Array Int
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
+      -- An unforced element of a zip holds the elements it is made from, not the
+      -- vector of one element that an array brings, here a part of a longer
+      -- vector whose first element nothing holds but that vector.
+      zipWithA_5 = do
+        held <- mapM (heldAfterGC . make)
+                  [ \ a _ -> zipWithA const a a
+                  , \ a b -> zipWithA const (stretch [2] a) b
+                  , \ a b -> zipWithA (\ _ y -> y) b (stretch [2] a)
+                  , \ a _ -> zipWith3A (\ x _ _ -> x) a a a, const ]
+        assertEqual "the first source element held, after four zips and by the row"
+                    [False, False, False, False, True] held
+        where
+          -- NOINLINE, as at force_1.
+          {-# NOINLINE make #-}
+          make :: (Array (IORef Int) -> Array (IORef Int) -> Array (IORef Int))
+               -> IO (Array (IORef Int), Weak (IORef Int))
+          make op = do
+            r0 <- newIORef 0
+            r1 <- newIORef 1
+            w <- mkWeakIORef r0 (return ())
+            let a = normalize (index (fromList [2, 1] [r0, r1]) 1)
+            b <- evaluate (op a (fromList [2] [r1, r1]))
+            return (b, w)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       zipWith3A_2 = do
         assertThrowsIn "first" "zipWith3A" (zipWith3A f3 a2 a1 a1)
@@ -792,6 +839,7 @@ test = testGroup "Dynamic" $
         , testCase "vSlice_2" vSlice_2
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
+        , testCase "force_1" force_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
         , testCase "reshape_3" reshape_3
@@ -822,6 +870,7 @@ test = testGroup "Dynamic" $
         , testCase "mapA_3" mapA_3
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
+        , testCase "zipWithA_5" zipWithA_5
         , testCase "zipWith3A_1" zipWith3A_1
         , testCase "zipWith3A_2" zipWith3A_2
         , testCase "pad_1" pad_1

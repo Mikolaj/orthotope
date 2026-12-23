@@ -23,18 +23,16 @@ import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicU
 import qualified Data.Array.Internal.DynamicU as DU
 import Data.IORef (IORef, mkWeakIORef, newIORef)
-import Data.Maybe (isJust)
 import qualified Data.Vector as VB
 import qualified Data.Vector.Unboxed as V
 import Data.Word (Word8)
-import System.Mem (performMajorGC)
-import System.Mem.Weak (Weak, deRefWeak)
+import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
 import Views (Owns(..), View, assertOrdAsG, assertThrowsIn, assertThrowsWith,
-              forAllView, testPropertyN, valuesG)
+              forAllView, heldAfterGC, testPropertyN, valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $
@@ -582,16 +580,6 @@ test = testGroup "DynamicU" $
         , testCase "wrappers_1" wrappers_1
         ]
   in  tests ++ [testPropertyN "prop_convert" prop_convert]
-
--- Whether the weak pointer the action returns still finds its key after a
--- major collection, the array the action returns kept past the collection.
-heldAfterGC :: Unbox a => IO (Array a, Weak k) -> IO Bool
-heldAfterGC make = do
-  (b, w) <- make
-  performMajorGC
-  held <- isJust <$> deRefWeak w
-  _ <- evaluate (length (toList b))  -- the result kept past the collection
-  return held
 
 -- convert of a view to the boxed module and back keeps its shape and its
 -- elements in order, and the vector converted is no longer than the view.

@@ -25,7 +25,7 @@ module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
             , opShape, opSource, genBadOp, opName, View(..), viewShape, mkView
             , applyOpG, mkViewG, mkViewUpTo, forAllView, forAllSliced
             , wrongLengths, genRawView, genOps
-            , valuesG, obsD, nested, Owns(..)) where
+            , valuesG, obsD, nested, Owns(..), heldAfterGC) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall(..), catch, evaluate, try)
@@ -33,11 +33,13 @@ import Control.Exception (ErrorCall(..), catch, evaluate, try)
 import Control.Exception (ExceptionWithContext(..), tryWithContext)
 import Control.Exception.Context (displayExceptionContext)
 #endif
+import Control.Monad.Primitive (touch)
 import Data.Array.Dynamic
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (nub, sort)
+import Data.Maybe (isJust)
 import qualified Data.Primitive.Array as P
 import Data.Primitive.ByteArray (ByteArray(..), sizeofByteArray)
 import qualified Data.Vector as V
@@ -50,6 +52,8 @@ import Foreign.Storable (Storable, sizeOf)
 import GHC.Exts (Int(I#), getSizeofMutableByteArray#, isTrue#, runRW#,
                  sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
 import GHC.ForeignPtr (ForeignPtr(..), ForeignPtrContents(..))
+import System.Mem (performMajorGC)
+import System.Mem.Weak (Weak, deRefWeak)
 import Test.Framework (Test, TestOptions'(..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
@@ -477,3 +481,13 @@ instance Owns (VU.Vector Word8) where
 sameBytes :: ByteArray -> ByteArray -> Bool
 sameBytes (ByteArray b) (ByteArray b') =
   isTrue# (sameMutableByteArray# (unsafeCoerce# b) (unsafeCoerce# b'))
+
+-- Whether the weak pointer the action returns still finds its key after a
+-- major collection, the array the action returns kept past the collection.
+heldAfterGC :: IO (a, Weak k) -> IO Bool
+heldAfterGC make = do
+  (b, w) <- make
+  performMajorGC
+  held <- isJust <$> deRefWeak w
+  touch b
+  return held
