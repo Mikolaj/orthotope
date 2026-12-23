@@ -824,11 +824,15 @@ minimumA a@(A sh t) | size a > 0 = minimumT sh t
                     | otherwise  = error $ "minimumA: empty array " ++ show sh
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @anyA@ fails depends on the array's layout.
 {-# INLINE anyA #-}
 anyA :: (Vector v, VecElem v a) => (a -> Bool) -> Array v a -> Bool
 anyA p (A sh t) = anyT sh p t
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @allA@ fails depends on the array's layout.
 {-# INLINE allA #-}
 allA :: (Vector v, VecElem v a) => (a -> Bool) -> Array v a -> Bool
 allA p (A sh t) = allT sh p t

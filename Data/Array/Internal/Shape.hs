@@ -342,6 +342,9 @@ withShapeP sh0 f0 = go sh0 f0
               go ns (\ (_ :: Proxy ns) -> f (Proxy :: Proxy (n ': ns)))
             _ -> error $ "withShapeP: bad size: " ++ show n
 
+-- | As 'withShapeP', but the function takes the shape as its type argument
+-- alone.  With @TypeAbstractions@ a lambda can bind it since GHC 9.10, as in
+-- @withShape [2, 3] (\\ \@sh -> f \@sh)@; for older GHCs use 'withShapeP'.
 withShape :: (HasCallStack) => [Int] -> (forall sh . (Shape sh) => r) -> r
 withShape sh f | n : _ <- filter (< 0) sh =
                    error $ "withShape: bad size: " ++ show n

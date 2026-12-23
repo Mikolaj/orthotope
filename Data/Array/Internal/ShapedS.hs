@@ -201,6 +201,8 @@ reshape !a = A (G.reshape (unA a))
 -- | Change the size of dimensions with size 1.  These dimensions can be changed
 -- to any size.
 -- All other dimensions, which the types check, remain the same.
+-- Where one of those is a type variable, the caller's context needs
+-- @ValidStretch sh sh'@, a class of "Data.Array.Shape".
 -- O(1) time.
 {-# INLINE stretch #-}
 stretch :: forall sh' sh a . (Shape sh', ValidStretch sh sh') =>
@@ -489,11 +491,15 @@ minimumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @anyA@ fails depends on the array's layout.
 {-# INLINE anyA #-}
 anyA :: (Shape sh, Unbox a) => (a -> Bool) -> Array sh a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @allA@ fails depends on the array's layout.
 {-# INLINE allA #-}
 allA :: (Shape sh, Unbox a) => (a -> Bool) -> Array sh a -> Bool
 allA p = G.allA p . unA

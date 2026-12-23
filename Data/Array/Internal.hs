@@ -81,8 +81,10 @@ data LengthMismatch = TooShort Int  -- ^ The list is shorter, of this length.
 -- 'VecElem' is the constraint the vector type needs on its elements, such as
 -- unboxed vectors' 'Unbox', or a class every type has where it needs none.
 -- 'vConcat' of the empty list has to be the empty vector: concatOuter, ravel,
--- rerank and rerank2 of Shaped arrays may concatenate no vectors where an outer
--- extent is 0.
+-- rerank and rerank2 of Shaped arrays may concatenate no vectors where an
+-- outer extent is 0.  'vIndex' and 'vUnsafeIndex' should take constant time:
+-- operations such as '==' read every element by them.  'vFold' has to be a
+-- strict left fold from the first element, for reduce to be one.
 class Vector v where
   type VecElem v :: Type -> Constraint
   vIndex    :: (VecElem v a) => v a -> Int -> a
@@ -375,6 +377,9 @@ prettyShowL l = render . pPrintPrec l 0
 -- A @T@ is a view of its vector: it reads the vector through the offset
 -- and the strides and copies nothing, so a slice, a transposition or
 -- a broadcast of an array is another @T@ view over the same vector.
+-- Its 'Show', 'Data' and 'Generic' instances show the strides, the offset and
+-- the whole vector, elements outside the view included: two equal arrays can
+-- differ there.
 -- The comments below say /view/ for a @T@ taken with its shape; /walk/
 -- for one traversal of a view, of some of its axes or of a list;
 -- /innermost run/ for what one walk of a view's innermost axis yields,
@@ -3513,6 +3518,7 @@ extremumT name op vop sh t@(T _ _ v)
                               (\ s k !acc -> k (vFold op acc s)) id x0
   where !l = product sh
 
+-- Note: assumes || is commutative, which it is not where the predicate fails.
 -- The parts in turn, stopping at the first that decides: a slice, or on
 -- 'RFill' an element.  The one slice is taken through 'wholeOrSliceT' and not
 -- through 'routeSlicesT', whose arm for the whole vector, on GHC HEAD
@@ -3541,7 +3547,8 @@ anyT sh p t@(T _ _ v)
         anySlice :: v a -> Bool
         anySlice s = vAny p s
 
--- Folded as 'anyT' folds.
+-- Note: assumes && is commutative, as 'anyT' assumes || is.  Folded as 'anyT'
+-- folds.
 {-# INLINE allT #-}
 allT :: forall v a. (Vector v, VecElem v a)
      => ShapeL -> (a -> Bool) -> T v a -> Bool

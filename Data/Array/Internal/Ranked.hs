@@ -483,11 +483,15 @@ minimumA :: forall r a . (HasCallStack, Ord a) => Array r a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @anyA@ fails depends on the array's layout.
 {-# INLINE anyA #-}
 anyA :: forall r a . (a -> Bool) -> Array r a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @allA@ fails depends on the array's layout.
 {-# INLINE allA #-}
 allA :: forall r a . (a -> Bool) -> Array r a -> Bool
 allA p = G.allA p . unA

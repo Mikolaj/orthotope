@@ -247,6 +247,8 @@ reshape' sh sh' (A t) = A $ reshapeT sh (tail (getStridesT sh)) sh' t
 -- | Change the size of dimensions with size 1.  These dimensions can be changed
 -- to any size.
 -- All other dimensions, which the types check, remain the same.
+-- Where one of those is a type variable, the caller's context needs
+-- @ValidStretch sh sh'@, a class of "Data.Array.Shape".
 -- O(1) time.
 {-# INLINE stretch #-}
 stretch :: forall sh' sh v a . (Shape sh', ValidStretch sh sh') =>
@@ -697,12 +699,16 @@ minimumA :: forall sh v a .
 minimumA a@(A t) = minimumT (shapeL a) t
 
 -- | Test if the predicate holds for any element.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @anyA@ fails depends on the array's layout.
 {-# INLINE anyA #-}
 anyA :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
         (a -> Bool) -> Array sh v a -> Bool
 anyA p a@(A t) = anyT (shapeL a) p t
 
 -- | Test if the predicate holds for all elements.
+-- The elements are tested in no particular order, so where the predicate fails
+-- on one of them, whether @allA@ fails depends on the array's layout.
 {-# INLINE allA #-}
 allA :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
         (a -> Bool) -> Array sh v a -> Bool
