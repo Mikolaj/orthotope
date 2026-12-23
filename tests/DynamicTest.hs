@@ -95,6 +95,9 @@ test = testGroup "Dynamic" $
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
         where e = (fromList [2,0] [] :: Array Int)
+      -- So they take no time on a huge extent.
+      foldable_2 = assertEqual "2" (maxBound, False) (length c, null c)
+        where c = constant [maxBound] 0 :: Array Int
       index_1 = assertEqual "1" (fromList [3] [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [2] [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
@@ -131,24 +134,27 @@ test = testGroup "Dynamic" $
                                                    (I.vSlice o n [1,2,3::Int]))
                        [(2,5), (4,0), (-1,1), (0,-1)]
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0, and which force copies the row out of, as it copies
-      -- a normal array.
+      -- toVector of a row, of a dense array of shape [n,1] and of a slice of
+      -- that one is a slice of the whole vector, which normalize keeps, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0,
+      -- and which force copies the row out of, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
         assertEqual "reshape index" True (shares row1)
         assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "reshape reshape" True (shares col)
+        assertEqual "slice reshape reshape" True
+          (shares (slice [(1000,2000)] col))
         assertEqual "normalize" True (shares (normalize big))
-        assertEqual "normalize reshape reshape" True
-          (shares (normalize (reshape [4000,1] (reshape [4000] big))))
+        assertEqual "normalize reshape reshape" True (shares (normalize col))
         assertEqual "force index" False (shares (force row))
         assertEqual "force reshape index" False (shares (force row1))
         assertEqual "force" False (shares (force big))
         where big = fromList [4,1000] [1..4000] :: Array Int
               row = index big 1
               row1 = reshape [1,1000] row
+              col = reshape [4000,1] (reshape [4000] big)
               shares a = sameStorage (toVector a) (toVector big)
       -- force of a view that skips elements copies those it reads, not reads of
       -- the vector: with the elements unforced, nothing holds the first element
@@ -633,6 +639,9 @@ test = testGroup "Dynamic" $
                    (rerank 1 (\ a -> constant [unScalar a] (0 :: Int))
                            (fromList [2] [1,2 :: Int]))
       rerank_7 = assertThrowsIn "7" "rerank" (rerank 4 box a5)
+      -- Over an extent of 0 within a huge one, rerank fails at once.
+      rerank_8 = assertThrowsIn "8" "rerank"
+                   (rerank 2 id (constant [maxBound, 0, 3] (0 :: Int)))
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [2,3] [40,200,488,904,1448,2120])
@@ -645,6 +654,9 @@ test = testGroup "Dynamic" $
                                  (rerank2 1 const (fromList [3,2] [1..6 :: Int])
                                           (fromList [2,2] [1..4 :: Int]))
       rerank2_4 = assertThrowsIn "4" "rerank2" (rerank2 4 dot a5 a7)
+      -- As rerank_8.
+      rerank2_5 = assertThrowsIn "5" "rerank2" (rerank2 2 const a a)
+        where a = constant [maxBound, 0, 3] (0 :: Int)
       rev_1 = assertEqual "1" (fromList [2,3] [3,2,1,6,5,4])
                               (rev [1] a1)
       rev_2 = assertEqual "2" (fromList [2,3] [6,5,4,3,2,1])
@@ -822,6 +834,7 @@ test = testGroup "Dynamic" $
         , testCase "rank_1" rank_1
         , testCase "rank_2" rank_2
         , testCase "foldable_1" foldable_1
+        , testCase "foldable_2" foldable_2
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -940,10 +953,12 @@ test = testGroup "Dynamic" $
         , testCase "rerank_5" rerank_5
         , testCase "rerank_6" rerank_6
         , testCase "rerank_7" rerank_7
+        , testCase "rerank_8" rerank_8
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
         , testCase "rerank2_3" rerank2_3
         , testCase "rerank2_4" rerank2_4
+        , testCase "rerank2_5" rerank2_5
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_3" rev_3
@@ -1126,7 +1141,8 @@ prop_lazy v@(View sh _) =
 -- The reductions of views of runs of 32 elements or more, which the boxed
 -- instance folds out of line a run at a time, agree with the list's: rows
 -- of a slice of columns, runs apart, and the overlapping runs of a window,
--- over random elements and over equal ones with at most one changed.
+-- over random elements and over zeros and over ones with at most one changed,
+-- the ones giving products other than 0 and an allA that holds.
 prop_longRuns :: Property
 prop_longRuns =
   forAll (choose (1, 4)) $ \ r ->
@@ -1137,13 +1153,13 @@ prop_longRuns =
   forAll (choose (0, 3)) $ \ t ->
   let views ys = let a = fromList [r, n + k] ys :: Array Int
                  in  [slice [(0, r), (k, n)] a, window [n] (index a (r - 1))]
-      ones = [ if j == i then 1 else 0 | j <- [0 .. r * (n + k) - 1] ]
+      raised y = [ if j == i then y + 1 else y | j <- [0 .. r * (n + k) - 1] ]
       check x = let l = toList x
                 in  sumA x === sum l .&&. productA x === product l
                     .&&. anyA (> t) x === any (> t) l
                     .&&. allA (> t) x === all (> t) l
                     .&&. allSameA x === and (zipWith (==) l (drop 1 l))
-  in  conjoin (map check (views xs ++ views ones))
+  in  conjoin (map check (concatMap views [xs, raised 0, raised 1]))
 
 -- allSameA evaluates no element of the view itself, handing each to == as
 -- stored, and reads none of an empty view.

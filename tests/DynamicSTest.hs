@@ -13,6 +13,7 @@
 -- limitations under the License.
 
 {-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The Storable and Unboxed modules carry some of their boxed module's edge
@@ -25,24 +26,35 @@
 module DynamicSTest(test) where
 
 import Control.DeepSeq hiding (force)
+import Control.Exception (evaluate)
 import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicS
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicS as DS
+import qualified Data.Array.Ranked as R
+import qualified Data.Array.RankedS as RS
+import qualified Data.Array.Shaped as S
+import qualified Data.Array.ShapedS as SS
 import Data.Int (Int8)
+import Data.IORef (IORef, mkWeakIORef)
 import qualified Data.Vector as VB
 import qualified Data.Vector.Storable as V
 import Data.Word (Word16, Word32, Word8)
+import Foreign.ForeignPtr (mallocForeignPtrArray, withForeignPtr)
+import Foreign.Marshal.Array (pokeArray)
 import Foreign.Ptr (castPtr)
 import Foreign.Storable (Storable(..))
+import GHC.ForeignPtr (Finalizers, ForeignPtr(..), ForeignPtrContents(..))
+import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual)
+import Test.HUnit (assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
 import Views (Elem, Owns(..), View, assertOrdAsG, assertThrowsIn,
-              assertThrowsWith, failsWith, forAllView, testPropertyN, valuesG)
+              assertThrowsWith, failsWith, forAllView, heldAfterGC,
+              testPropertyN, valuesG)
 
 -- A Storable of one byte whose peek fails, naming E, on a byte it does not
 -- decode.
@@ -107,28 +119,68 @@ test = testGroup "DynamicS" $
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0, and which force copies the row out of, as it copies
-      -- a normal array.
+      -- toVector of a row, of a dense array of shape [n,1] and of a slice of
+      -- that one is a slice of the whole vector, which normalize keeps, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0,
+      -- and which force copies the row out of, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
         assertEqual "reshape index" True (shares row1)
         assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "reshape reshape" True (shares col)
+        assertEqual "slice reshape reshape" True
+          (shares (slice [(1000,2000)] col))
         assertEqual "normalize" True (shares (normalize big))
-        assertEqual "normalize reshape reshape" True
-          (shares (normalize (reshape [4000,1] (reshape [4000] big))))
+        assertEqual "normalize reshape reshape" True (shares (normalize col))
         assertEqual "force index" False (shares (force row))
         assertEqual "force reshape index" False (shares (force row1))
         assertEqual "force" False (shares (force big))
         where big = fromList [4,1000] [1..4000] :: Array Int
               row = index big 1
               row1 = reshape [1,1000] row
+              col = reshape [4000,1] (reshape [4000] big)
               shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
                                   (reshape [1,2,3,1] a2)
+      -- convert of a slice and of every other element to each boxed module,
+      -- and the first elements of toList of a dense array, hold the elements
+      -- they read and not the vector; the slice itself does hold it.
+      source_1 = do
+        converted <- concat <$> sequence
+          [ held (convert :: Array Int -> D.Array Int)
+          , held (convert . ranked :: Array Int -> R.Array 1 Int)
+          , held (convert . shaped :: Array Int -> S.Array '[4] Int) ]
+        listed <- heldAfterGC (make (first3 . toList))
+        sliced <- heldAfterGC (make part)
+        assertEqual "the source held, after converts, a toList and a slice"
+                    (replicate 6 False, False, True) (converted, listed, sliced)
+        where
+          held :: (Array Int -> b) -> IO [Bool]
+          held op = mapM (heldAfterGC . make . (op .)) [part, stride [2]]
+          -- Views of the same vector.
+          ranked :: Array Int -> RS.Array 1 Int
+          ranked = convert
+          shaped :: Array Int -> SS.Array '[4] Int
+          shaped = convert
+          part = slice [(2,4)]
+          -- The first three elements, their list forced and they not.
+          first3 xs = let ys = take 3 xs in length ys `seq` ys
+          -- NOINLINE, so that what make allocates stays reachable only
+          -- through what it returns.
+          {-# NOINLINE make #-}
+          make :: (Array Int -> b) -> IO (b, Weak (IORef Finalizers))
+          make op = do
+            p <- mallocForeignPtrArray 8
+            withForeignPtr p $ \ q -> pokeArray q [0 .. 7]
+            -- The IORef lies in the vector's pointer, beside its memory.
+            r <- case p of
+              ForeignPtr _ (MallocPtr _ r) -> return r
+              _ -> assertFailure "mallocForeignPtrArray's pointer"
+            w <- mkWeakIORef r (return ())
+            b <- evaluate (op (fromVector [8] (V.unsafeFromForeignPtr0 p 8)))
+            return (b, w)
       a3, a4 :: Array Int
       a3 = fromList [1] [5]
       a4 = fromList [] [5]
@@ -571,6 +623,7 @@ test = testGroup "DynamicS" $
         , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
+        , testCase "source_1" source_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
         , testCase "stretch_1" stretch_1

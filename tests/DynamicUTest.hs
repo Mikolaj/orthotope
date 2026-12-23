@@ -71,24 +71,27 @@ test = testGroup "DynamicU" $
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0, and which force copies the row out of, as it copies
-      -- a normal array.
+      -- toVector of a row, of a dense array of shape [n,1] and of a slice of
+      -- that one is a slice of the whole vector, which normalize keeps, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0,
+      -- and which force copies the row out of, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
         assertEqual "reshape index" True (shares row1)
         assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "reshape reshape" True (shares col)
+        assertEqual "slice reshape reshape" True
+          (shares (slice [(1000,2000)] col))
         assertEqual "normalize" True (shares (normalize big))
-        assertEqual "normalize reshape reshape" True
-          (shares (normalize (reshape [4000,1] (reshape [4000] big))))
+        assertEqual "normalize reshape reshape" True (shares (normalize col))
         assertEqual "force index" False (shares (force row))
         assertEqual "force reshape index" False (shares (force row1))
         assertEqual "force" False (shares (force big))
         where big = fromList [4,1000] [1..4000] :: Array Int
               row = index big 1
               row1 = reshape [1,1000] row
+              col = reshape [4000,1] (reshape [4000] big)
               shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])

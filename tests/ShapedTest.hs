@@ -67,6 +67,9 @@ test = testGroup "Shaped" $
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
         where e = (fromList [] :: Array [2,0] Int)
+      -- So they take no time on a huge extent.
+      foldable_2 = assertEqual "2" (maxBound, False) (length c, null c)
+        where c = constant 0 :: Array '[9223372036854775807] Int
       index_1 = assertEqual "1" (fromList [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
@@ -343,8 +346,18 @@ test = testGroup "Shaped" $
                         "concatOuter: outer extent mismatch ([],2)"
                         (concatOuter ([] :: [Array [0,3] Int])
                            :: Array [2,3] Int)
+      -- As append_2, of a size past maxBound, its extents within it.
+      concatOuter_14 = assertWhnfThrowsIn "14" "Shape"
+                         (concatOuter [a, a]
+                            :: Array [2, 4611686018427387904] Int)
+        where a = constant 0 :: Array [1, 4611686018427387904] Int
       ravel_1 = assertEqual "1" (fromList @[3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                 (ravel $ fromList @'[3] [a1,a1,a1])
+      -- As concatOuter_14.
+      ravel_4 = assertWhnfThrowsIn "4" "Shape"
+                                   (ravel $ fromList @'[2] [a62, a62])
+      a62 :: Array '[4611686018427387904] Int
+      a62 = constant 0
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (toList $ unravel $ ravel $ fromList @'[3] [a1,a1,a1])
       a6 :: Array [4,5] Int
@@ -457,6 +470,13 @@ test = testGroup "Shaped" $
       rerank_5 = assertThrowsIn "5" "f"
                    (rerank @2 (\ _ -> error "f" :: Array '[0] Int)
                       (constant 0 :: Array '[4294967296, 4294967296, 0] Int))
+      -- Over an extent of 0 within a huge one, rerank returns at once.
+      rerank_8 = assertEqual "8" []
+                   (toList (rerank @2 id
+                      (constant 0 :: Array [4611686018427387904, 0, 3] Int)))
+      -- As concatOuter_14.
+      rerank_9 = assertWhnfThrowsIn "9" "Shape"
+                   (rerank @1 (const a62) (fromList [1,2] :: Array '[2] Int))
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [40,200,488,904,1448,2120])
@@ -468,6 +488,12 @@ test = testGroup "Shaped" $
                                      (fromList [10,20,30,40,50,60]
                                         :: Array [2,3] Float)
                                    :: Array [2,3] Float)
+      -- As rerank_8 and concatOuter_14.
+      rerank2_5 = assertEqual "5" [] (toList (rerank2 @2 const a a))
+        where a = constant 0 :: Array [4611686018427387904, 0, 3] Int
+      rerank2_6 = assertWhnfThrowsIn "6" "Shape"
+                                     (rerank2 @1 (\ _ _ -> a62) a a)
+        where a = fromList [1,2] :: Array '[2] Int
       rev_1 = assertEqual "1" (fromList [3,2,1,6,5,4])
                               (rev @'[1] a1)
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
@@ -671,6 +697,7 @@ test = testGroup "Shaped" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "foldable_1" foldable_1
+        , testCase "foldable_2" foldable_2
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -738,7 +765,9 @@ test = testGroup "Shaped" $
         , testCase "concatOuter_11" concatOuter_11
         , testCase "concatOuter_12" concatOuter_12
         , testCase "concatOuter_13" concatOuter_13
+        , testCase "concatOuter_14" concatOuter_14
         , testCase "ravel_1" ravel_1
+        , testCase "ravel_4" ravel_4
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
         , testCase "window_6" window_6
@@ -756,8 +785,12 @@ test = testGroup "Shaped" $
         , testCase "rerank_3" rerank_3
         , testCase "rerank_4" rerank_4
         , testCase "rerank_5" rerank_5
+        , testCase "rerank_8" rerank_8
+        , testCase "rerank_9" rerank_9
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
+        , testCase "rerank2_5" rerank2_5
+        , testCase "rerank2_6" rerank2_6
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_4" rev_4
