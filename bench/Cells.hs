@@ -357,8 +357,9 @@ tableCalls (forced, summed) (Cell nm mode per _ k) = do
 
 -- Each cell counted at N and 2N calls, R times, a line of its name, the
 -- instructions a call, the status, 0 where counted, 1 where the repetitions'
--- differences spread over 1% of the figure and 2 where none was counted, and
--- the bytes a call; whether every cell was counted.
+-- differences spread over 1% of the figure and 2 where a batch was not counted
+-- or was counted in part, or the figure is below 0, and the bytes a call;
+-- whether every cell was counted.
 countCells :: Options -> (String -> IO ()) -> Packed -> IO Bool
 countCells o out cells = do
   counter <- Counter.open
@@ -376,11 +377,11 @@ countCells o out cells = do
         once !k = do
           i <- case counter of
             Right ctr -> do
-              got <- newIORef 0
+              got <- newIORef Nothing
               let around b = Counter.counted ctr (void b) >>= writeIORef got
                              >> return 0
               _ <- measureAround around mode (Just k) x
-              Just <$> readIORef got
+              readIORef got
             Left _ -> void (measure mode (Just k) x) >> return Nothing
           a <- getAllocationCounter
           return (i, maxBound - a)

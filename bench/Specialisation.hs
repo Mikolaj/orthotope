@@ -120,6 +120,10 @@
 -- or the two builds' tables list different rows.  Its output is for --cells
 -- file:PATH, so that --count counts alone the cells whose bytes a change moved.
 --
+-- A cell is not counted, its status 2, where the kernel gave the hardware's
+-- counters to other events, such as those of a perf run, during a part of one
+-- of its batches.
+--
 -- The two tables, forced and summed, are compared and never combined: where
 -- they lead to different conclusions about a change, the divergence is
 -- investigated, and one that cannot be removed gets a note at the code

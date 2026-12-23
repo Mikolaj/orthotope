@@ -29,10 +29,11 @@ import Data.Char (isDigit)
 import Data.Word (Word32, Word8)
 import Foreign.C.Error (errnoToIOError, getErrno)
 import Foreign.C.Types (CInt(..), CLong(..), CSize(..), CULong(..))
-import Foreign.Marshal.Alloc (alloca, allocaBytes)
+import Foreign.Marshal.Alloc (allocaBytes)
+import Foreign.Marshal.Array (allocaArray)
 import Foreign.Marshal.Utils (fillBytes)
 import Foreign.Ptr (Ptr)
-import Foreign.Storable (peek, pokeByteOff)
+import Foreign.Storable (peekElemOff, pokeByteOff)
 import System.Directory (listDirectory)
 import System.Posix.Types (CSsize(..))
 #else
@@ -44,8 +45,9 @@ import Data.Word (Word64)
 newtype Counter = Counter CInt
 
 -- | The instructions the counter's thread executes in user space running the
--- action.
-counted :: Counter -> IO () -> IO Word64
+-- action, or Nothing where the kernel gave the hardware's counters to other
+-- events for a part of that time, which the count then misses.
+counted :: Counter -> IO () -> IO (Maybe Word64)
 
 -- | A counter of the calling thread's instructions, or why there is none.
 open :: IO (Either String Counter)
@@ -64,6 +66,10 @@ foreign import capi "linux/perf_event.h value PERF_COUNT_HW_INSTRUCTIONS"
   hwInstructions :: Word64
 foreign import capi "linux/perf_event.h value PERF_ATTR_SIZE_VER0"
   attrSizeVer0 :: Word32
+foreign import capi "linux/perf_event.h value PERF_FORMAT_TOTAL_TIME_ENABLED"
+  formatEnabled :: Word64
+foreign import capi "linux/perf_event.h value PERF_FORMAT_TOTAL_TIME_RUNNING"
+  formatRunning :: Word64
 foreign import capi "linux/perf_event.h value PERF_EVENT_IOC_RESET"
   iocReset :: CULong
 foreign import capi "linux/perf_event.h value PERF_EVENT_IOC_ENABLE"
@@ -91,28 +97,40 @@ failure what = do
   return $! show (errnoToIOError what e Nothing Nothing)
 
 -- The attributes, the first PERF_ATTR_SIZE_VER0 bytes of a struct
--- perf_event_attr, are its type, its size, its config and, at byte 40, its
--- flags: disabled (bit 0), exclude_kernel (bit 5) and exclude_hv (bit 6),
--- those of perf's :u.  The counter is the thread's (pid 0) on any CPU (-1).
+-- perf_event_attr, are its type, its size, its config, at byte 32 what a read
+-- gives after the count, the time the counter was enabled and the time it was
+-- running, and at byte 40 its flags: disabled (bit 0), exclude_kernel (bit 5)
+-- and exclude_hv (bit 6), those of perf's :u.  The counter is the thread's (pid
+-- 0) on any CPU (-1).
 open = allocaBytes (fromIntegral attrSizeVer0) $ \ p -> do
   fillBytes p 0 (fromIntegral attrSizeVer0)
   pokeByteOff p 0 typeHardware
   pokeByteOff p 4 attrSizeVer0
   pokeByteOff p 8 hwInstructions
+  pokeByteOff p 32 (formatEnabled .|. formatRunning)
   pokeByteOff p 40 (1 .|. shiftL 1 5 .|. shiftL 1 6 :: Word64)
   fd <- perfEventOpen sysPerfEventOpen p 0 (-1) (-1) 0
   if fd < 0
     then Left <$> failure "perf_event_open"
     else return $ Right $ Counter $ fromIntegral fd
 
-counted (Counter fd) act = do
+-- A reset leaves the two times as they are, so they are read before the action
+-- too.  Each excludes the time the thread is not running, and they rise alike
+-- where the counter counted all the time it was enabled.
+counted (Counter fd) act = allocaArray 3 $ \ b -> do
+  let reading = do
+        r <- readFd fd b 24
+        if r == 24
+          then (,,) <$> peekElemOff b 0 <*> peekElemOff b 1 <*> peekElemOff b 2
+          else ioError (userError "read of the counter")
+  (_, enabled0, running0) <- reading
   _ <- ioctl fd iocReset 0
   _ <- ioctl fd iocEnable 0
   act
   _ <- ioctl fd iocDisable 0
-  alloca $ \ b -> do
-    r <- readFd fd b 8
-    if r == 8 then peek b else ioError (userError "read of the counter")
+  (n, enabled1, running1) <- reading
+  return $! if enabled1 - enabled0 == running1 - running0 then Just n
+            else Nothing
 
 -- Each thread of /proc/self/task, the RTS's ticker among them, is pinned; a
 -- thread started later inherits its starter's mask.
@@ -138,7 +156,7 @@ pin cpu
 #else
 open = return $ Left "perf_event_open: not on Linux"
 
-counted _ act = act >> return 0
+counted _ act = act >> return Nothing
 
 pin _ = return $ Left "sched_setaffinity: not on Linux"
 #endif
