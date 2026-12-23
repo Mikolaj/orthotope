@@ -411,11 +411,10 @@ prop_reduceRows =
   in  check x .&&. check (rev [k] x) .&&. check (rev [0] x)
       .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
 
--- normalize of a non-empty view shares its vector exactly if the elements lie
--- in it one after another in order, whatever the strides of the dimensions of
--- extent 1, and a slice of the vector shares it, as one of a list does not.
--- toVector shares it only then, and copies some views with other strides at
--- such dimensions.  force never shares it.
+-- toVector and normalize of a non-empty view share its vector exactly if the
+-- elements lie in it one after another in order, whatever the strides of the
+-- dimensions of extent 1, and a slice of the vector shares it, as one of a list
+-- does not.  force never shares it.
 prop_share :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
               View -> Property
 prop_share v =
@@ -427,9 +426,8 @@ prop_share v =
       part = I.vSlice o n w
       shared = o + n <= len && I.vToList part == l && sameStorage part w
   in  n > 0 ==>
-      sameStorage (valuesG (normalize x)) w === shared
-      .&&. counterexample "toVector shares a vector out of order"
-             (shared || not (sameStorage (toVector x) w))
+      sameStorage (toVector x) w === shared
+      .&&. sameStorage (valuesG (normalize x)) w === shared
       .&&. counterexample "force shares its vector"
              (not (sameStorage (valuesG (force x)) w))
 

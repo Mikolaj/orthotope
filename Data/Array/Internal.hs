@@ -469,17 +469,27 @@ toVectorListT sh a@(T ats ao v) =
   in  if l == 0 then
         -- An empty array, no vector
         []
-      else if ats == ts' && vLength v == l then
-        -- All strides are normal, return entire vector
-        [v]
-      else if null sh then
-        [vSlice ao 1 v]
+      else if normalStrides l ats ts' then
+        -- The elements lie one after another, return the vector or a slice
+        if vLength v == l then [v] else let !s = vSlice ao l v in [s]
       else if oks !! (length sh - 1) then  -- Special case for speed.
-        -- Innermost dimension is normal, so slices are non-trivial.
+        -- Innermost dimension is normal, so slices are non-trivial, unless its
+        -- extent is 1.
         DL.toList $ loop oks sh ats ao
       else
         -- All slices would have length 1, going via a list is faster.
         [vFromListN l $ toListT sh a]
+
+-- Whether the strides of a view are the given ones, except those of its
+-- dimensions of extent 1, which can be any.  A dimension has extent 1 if its
+-- given stride equals that of the dimension before it, which is the first
+-- argument, or for the first dimension equals the size.  The size must not be
+-- 0.
+normalStrides :: Int -> [Int] -> [Int] -> Bool
+normalStrides !p (t:ts) (t':ts') =
+  (t == t' || p == t') && normalStrides t' ts ts'
+normalStrides _ [] [] = True
+normalStrides _ _ _ = False
 
 -- The view as a slice of its vector, if its elements lie there one after
 -- another in the linearization order.  An empty view gives Nothing, because its

@@ -158,24 +158,27 @@ test = testGroup "Dynamic" $
                                                    (I.vSlice o n [1,2,3::Int]))
                        [(2,5), (4,0), (-1,1), (0,-1)]
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the original vector.  normalize keeps
-      -- it, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0.  force copies the row out of the vector, as it copies a
-      -- normal array.
+      -- toVector of a row, of a dense array of shape [n,1] and of a slice of
+      -- that one is a slice of the original vector.  normalize keeps it, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0.
+      -- force copies the row out of the vector, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
         assertEqual "reshape index" True (shares row1)
         assertEqual "normalize reshape index" True (shares (normalize row1))
+        assertEqual "reshape reshape" True (shares col)
+        assertEqual "slice reshape reshape" True
+          (shares (slice [(1000,2000)] col))
         assertEqual "normalize" True (shares (normalize big))
-        assertEqual "normalize reshape reshape" True
-          (shares (normalize (reshape [4000,1] (reshape [4000] big))))
+        assertEqual "normalize reshape reshape" True (shares (normalize col))
         assertEqual "force index" False (shares (force row))
         assertEqual "force reshape index" False (shares (force row1))
         assertEqual "force" False (shares (force big))
         where big = fromList [4,1000] [1..4000] :: Array Int
               row = index big 1
               row1 = reshape [1,1000] row
+              col = reshape [4000,1] (reshape [4000] big)
               shares a = sameStorage (toVector a) (toVector big)
       -- An empty view whose stride wrapped to 0, which is also the stride of a
       -- dense view of its shape.  Its offset lies past the end of its vector.
