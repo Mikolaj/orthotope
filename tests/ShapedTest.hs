@@ -378,6 +378,24 @@ test = testGroup "Shaped" $
       window_6 = assertWhnfThrowsIn "6" "Shape"
                    (window @'[0]
                       (constant 0 :: Array '[9223372036854775807] Int))
+      -- The cases of DynamicTest's sharing_1, but for the shapes, which are
+      -- in the types here.
+      sharing_1 = do
+        assertEqual "shares" (replicate 10 True)
+          [ shares (pad @'[ '(0,0), '(0,0) ] 0 a1)
+          , shares (append a1 a03), shares (append a03 a1)
+          , shares (concatOuter [a1] :: Array [2,3] Int)
+          , shares (update a1 [])
+          , shares (ravel (fromList @'[1] [a1]))
+          , shares (rerank @1 id a123), shares (rerank2 @1 const a123 a123)
+          , shares (rotate @0 @1 a1), not (shares (force a1)) ]
+        assertEqual "elements" (replicate 6 (toList a1))
+          [ toList (ravel (fromList @'[1] [a1])), toList (rerank @1 id a123)
+          , toList (rotate @0 @1 a1), toList (rotate @1 @1 a1)
+          , toList (pad @'[ '(0,0) ] 0 a1), toList (force a1) ]
+        where shares b = sameStorage (toVector b) (toVector a1)
+              a03 = fromList [] :: Array [0,3] Int
+              a123 = reshape a1 :: Array [1,2,3] Int
       stride_1 = assertEqual "1" (fromList @[2,2,2] [1,3,
                                                     9,11,
 
@@ -715,6 +733,7 @@ test = testGroup "Shaped" $
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
         , testCase "window_6" window_6
+        , testCase "sharing_1" sharing_1
         , testCase "stride_1" stride_1
         , testCase "stride_7" stride_7
         , testCase "rotate_1" rotate_1
