@@ -56,6 +56,7 @@
   - Conversions from RankedS to DynamicS, from ShapedS to RankedS, between DynamicU, RankedU and ShapedU, and between the Storable and the Unboxed arrays of each type variant
   - The Shape methods natsP and validP, the functions natT and listP, and the function validShape, which returns whether a shape passes the Shape class's check
   - A default for vFromListN, and the Vector methods vFromListExactN and vUnsafeWithElem, with defaults
+  - The function checkedT, in Data.Array.Internal, which checks a view built by hand against the contract of the type T
   - Helper operations added and exposed in Data.Array.Internal
 - The library depends on vector from 0.12.1.2
 - Many bugfixes, some speedups, and fewer constraints on some operations and instances

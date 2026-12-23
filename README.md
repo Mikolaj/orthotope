@@ -108,6 +108,18 @@ establish before calling them. A call that breaks one is a bug, in orthotope or
 in code that calls that module directly. If it is caught, the error names the
 function whose contract it is and says `violated contract`.
 
+The array types have a contract as well: an array is permitted only if its
+view of its vector has one stride per dimension and every element within the
+vector. The haddock of the type `T` in `Data.Array.Internal` states it in full.
+The operations rely on it, need not check it, and return only such arrays. Code
+that builds an array by hand, from the constructors that the `*Internal*`
+modules export, has to meet the contract, or an operation can fail with an error
+of a function it calls or return a wrong result. `checkedT` returns a view that
+meets it and fails on any other. It does not check that the shape of a `Ranked`
+array has the rank that its type gives, which the contract of that type adds. An
+error that names `checkedT` says that a view breaks this contract, whichever
+function finds it.
+
 ### Evaluation
 
 A view, such as `index`, `slice` or `transpose` makes, shares the vector of

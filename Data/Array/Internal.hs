@@ -210,6 +210,28 @@ prettyShowL l = render . pPrintPrec l 0
 -- To find where item /i,j/ of the two outermost dimensions is you
 -- calculate vector index @offset + i*strides[0] + j*strides[1]@, etc.
 --
+-- __Contract.__  A @T@ does not contain its shape.  The functions here take the
+-- shape as a separate argument, and the array types have it in a field or in
+-- the type.  Only a @T@ that, with that shape, meets all of the following is
+-- permitted:
+--
+-- * the shape has no negative extent and no more elements than an 'Int' counts;
+--
+-- * the @T@ has one stride per dimension of the shape;
+--
+-- * every element lies in the vector: if the shape has any elements, each
+--   vector index computed as above is at least 0 and below the length of the
+--   vector.
+--
+-- Any function may rely on this without checking it.  At the vector instances,
+-- the operations read and slice under the bounds checks of the vector package.
+-- Given a @T@ that breaks the contract, they can fail with an error of that
+-- package or of another function, or return a wrong result.  Code that builds
+-- a @T@ by hand, by its constructor or by a generic traversal, has to meet the
+-- contract, and 'checkedT' checks it:
+-- @checkedT sh (T strides offset vector)@.  An error that names 'checkedT' says
+-- that a @T@ breaks the contract, whichever function finds that.
+--
 -- The functions here have contracts, as the Errors section of the README says.
 -- A caller that keeps every contract can still pass an argument for which there
 -- is no result.  The operation that takes such an argument checks it before any
@@ -442,6 +464,29 @@ unScalarT (T _ o v) = vIndex v o
 constantT :: (Vector v, VecElem v a) => ShapeL -> a -> T v a
 constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
 
+-- | The given @T@, if with the given shape it meets the contract of the
+-- type t'T'.  One that breaks it fails here, with an error saying "violated
+-- contract" and which part it breaks.  An operation on it could fail with
+-- another error or return a wrong result.  This is for code that builds a @T@
+-- by hand: the operations of the array modules rely on the contract and do not
+-- call it.
+{-# INLINABLE checkedT #-}
+checkedT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
+checkedT sh t@(T ats ao v)
+  | any (< 0) sh = bad "a negative extent"
+  | product (map toInteger sh) > toInteger (maxBound :: Int) =
+      bad "more elements than an Int counts"
+  | length ats /= length sh = bad "not one stride per dimension"
+  | 0 `notElem` sh, lowest < 0 || highest >= toInteger (vLength v) =
+      bad "an element outside the vector"
+  | otherwise = t
+  where -- In Integer, so that nothing wraps.
+        reach = [ toInteger st * toInteger (n - 1) | (st, n) <- zip ats sh ]
+        lowest = toInteger ao + sum (map (min 0) reach)
+        highest = toInteger ao + sum (map (max 0) reach)
+        bad what = error $ "checkedT: violated contract: " ++ what ++ ": "
+                           ++ show (sh, ats, ao, vLength v)
+
 -- Convert an array to a list of vectors, which together contain
 -- all the elements in the natural order.
 --
@@ -463,7 +508,7 @@ toVectorListT sh a@(T ats ao v) =
           -- Strides are not normal, collect slices.
           DL.concat [ loop bs ss ts (i*t + o) | i <- [0 .. s-1] ]
       loop _ _ _ _ =  -- due to how @loop@ is called
-        error "toVectorListT: violated contract: not one stride per dimension"
+        error "checkedT: violated contract: not one stride per dimension"
   in  if l == 0 then
         -- An empty array, no vector
         []
@@ -759,7 +804,7 @@ reverseT rs sh (T ats ao v) = T rts ro v
                             | otherwise   = (o,            t : ts')
           where (o, ts') = rev (r+1) ms ts
         rev _ _ _ =
-          error "reverseT: violated contract: not one stride per dimension"
+          error "checkedT: violated contract: not one stride per dimension"
 
 -- Reduction of all array elements.  The result is evaluated before the array
 -- holds it.  A boxed array would otherwise hold the unevaluated fold, and with

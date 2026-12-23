@@ -34,6 +34,7 @@ import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicS
 import qualified Data.Array.DynamicU as DU
+import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicS as DS
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
@@ -436,6 +437,28 @@ test = testGroup "DynamicS" $
       -- A strided view of elements of size 0.
       unit_1 = let u = fromList [2,3] (replicate 6 ()) :: Array ()
                in  assertEqual "1" 6 (V.length (toVector (transpose [1,0] u)))
+      -- checkedT returns a T that meets the contract of the type, also one up
+      -- to either end of its vector, or empty and past it, and fails on one
+      -- that breaks a part of the contract.
+      checkedT_1 = do
+        let v = V.fromList [0 .. 23 :: Int]
+            list sh ts o = I.toListT sh (I.checkedT sh (I.T ts o v))
+            fails (what, sh, ts, o) =
+              assertThrowsIn what "checkedT" (list sh ts o)
+        assertEqual "last" [14, 16, 18, 19, 21, 23] (list [2, 3] [5, 2] 14)
+        assertEqual "first" [5, 7, 9, 0, 2, 4] (list [2, 3] [-5, 2] 5)
+        assertEqual "broadcast" [23, 23] (list [2] [0] 23)
+        assertEqual "scalar" [23] (list [] [] 23)
+        assertEqual "empty" [] (list [0, 3] [5, 2] 99)
+        mapM_ fails
+          [ ("above", [2, 3], [5, 2], 15)
+          , ("below", [2, 3], [-5, 2], 4)
+          , ("scalar above", [], [], 24)
+          , ("too few strides", [2, 3], [5], 0)
+          , ("too many strides", [2], [1, 1], 0)
+          , ("negative extent", [-1, 0], [1, 1], 0)
+          , ("size past maxBound", [2^(32 :: Int), 2^(32 :: Int)], [0, 0], 0) ]
+
       -- Rows of 600 Word8s, 600 bytes.
       wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
                                     | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
@@ -633,6 +656,7 @@ test = testGroup "DynamicS" $
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
         , testCase "unit_1" unit_1
+        , testCase "checkedT_1" checkedT_1
         , testCase "wholeRuns_1" wholeRuns_1
         , testCase "bitcast_1" bitcast_1
         , testCase "bitcast_2" bitcast_2

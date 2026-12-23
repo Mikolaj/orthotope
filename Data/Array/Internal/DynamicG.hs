@@ -55,6 +55,11 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 import Data.Array.Internal
 
 -- | Arrays stored in a /v/ with values of type /a/.
+--
+-- __Contract.__  Only an array whose shape and t'T' meet the contract
+-- of the type t'T' is permitted, and any function may rely on that.  Code that
+-- applies @A@ by hand has to meet it, and can have it checked by 'checkedT':
+-- @A sh (checkedT sh t)@.
 type role Array representational nominal
 data Array v a = A !ShapeL !(T v a)
   deriving (Generic, Data)
@@ -132,8 +137,9 @@ toVector (A sh t) = toVectorT sh t
 -- the functions of the same name that wrap one in another module.  The error
 -- then shows the line from which the operation was called.  A contract check,
 -- whose error says "violated contract", adds no HasCallStack, and neither does
--- an assert, because both guard against a bug in the library.  Class methods
--- have none, because it would bind every instance.
+-- an assert, because both guard against a bug in the library or in code that
+-- calls Data.Array.Internal directly.  Class methods have none, because it
+-- would bind every instance.
 -- | Convert from a list with the elements given in the linearization order.
 -- Fails if the given shape does not have the same number of elements as the list.
 -- O(n) time.

@@ -67,6 +67,11 @@ import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.Shape(natT)
 
 -- | Arrays stored in a /v/ with values of type /a/.
+--
+-- __Contract.__  Only an array whose shape has /n/ extents, and whose shape
+-- and t'T' meet the contract of the type t'T', is permitted, and any function
+-- may rely on that.  Code that applies @A@ by hand has to meet both, and can
+-- have the second checked by 'checkedT': @A sh (checkedT sh t)@.
 type role Array nominal representational nominal
 data Array (n :: Nat) v a = A !ShapeL !(T v a)
   deriving (Generic, Data)
