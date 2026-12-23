@@ -395,6 +395,8 @@ for shaped arrays.
 
 ## Tests and benchmark
 
+The tests need GHC 9.6 or later; the benchmark also builds with GHC 9.0 and 9.2.
+
 `cabal test` runs the test suite, whose top-level groups are `Dynamic`,
 `DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
 `TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects the tests whose
