@@ -387,6 +387,10 @@ test = testGroup "DynamicS" $
       decode_2 = do
         assertThrowsIn "toList" "E" (toList et)
         assertThrowsIn "foldrA" "E" (foldrA (\ _ n -> n + 1 :: Int) 0 et)
+        assertThrowsIn "foldrA at rank 3" "E"
+                       (foldrA (\ _ n -> n + 1 :: Int) 0
+                               (stride [2, 2, 2]
+                                       (bytesE [3, 3, 3] (replicate 27 5))))
         assertThrowsIn "mapA" "E" (mapA (const E0) et)
         assertThrowsIn "zipWithA" "E" (zipWithA (\ _ _ -> E0) et et)
         assertThrowsIn "zipWithA of one element" "E"
