@@ -741,7 +741,11 @@ transposeT is (T ss o v) = T (permute is ss) o v
 -- The shape argument should be a prefix of the array shape.
 {-# INLINE subArraysT #-}
 subArraysT :: ShapeL -> T v a -> [T v a]
-subArraysT sh ten = sub sh ten []
+subArraysT sh ten
+  -- No subarrays: with several dimensions down, those before an extent of 0
+  -- would be walked for none.
+  | _ : _ : _ <- sh, 0 `elem` sh = []
+  | otherwise = sub sh ten []
   where sub [] t = (t :)
         sub (n:ns) t = foldr (.) id [sub ns (indexT t i) | i <- [0..n-1]]
 

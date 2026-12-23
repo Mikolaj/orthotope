@@ -480,6 +480,10 @@ test = testGroup "Shaped" $
       rerank_5 = assertThrowsIn "5" "f"
                    (rerank @2 (\ _ -> error "f" :: Array '[0] Int)
                       (constant 0 :: Array '[4294967296, 4294967296, 0] Int))
+      -- Over an extent of 0 within a huge one, rerank returns at once.
+      rerank_8 = assertEqual "8" []
+                   (toList (rerank @2 id
+                      (constant 0 :: Array [4611686018427387904, 0, 3] Int)))
       -- As ravel_4.
       rerank_9 = assertWhnfThrowsIn "9" "Shape"
                    (rerank @1 (const a62) (fromList [1,2] :: Array '[2] Int))
@@ -498,6 +502,9 @@ test = testGroup "Shaped" $
                                      (fromList [10,20,30,40,50,60]
                                         :: Array [2,3] Float)
                                    :: Array [2,3] Float)
+      -- As rerank_8.
+      rerank2_5 = assertEqual "5" [] (toList (rerank2 @2 const a a))
+        where a = constant 0 :: Array [4611686018427387904, 0, 3] Int
       -- As ravel_4.
       rerank2_6 = assertWhnfThrowsIn "6" "Shape"
                                      (rerank2 @1 (\ _ _ -> a62) a a)
@@ -839,10 +846,12 @@ test = testGroup "Shaped" $
         , testCase "rerank_3" rerank_3
         , testCase "rerank_4" rerank_4
         , testCase "rerank_5" rerank_5
+        , testCase "rerank_8" rerank_8
         , testCase "rerank_9" rerank_9
         , testCase "rerank_10" rerank_10
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
+        , testCase "rerank2_5" rerank2_5
         , testCase "rerank2_6" rerank2_6
         , testCase "rerank2_7" rerank2_7
         , testCase "rev_1" rev_1

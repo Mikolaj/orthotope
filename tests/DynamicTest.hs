@@ -679,6 +679,9 @@ test = testGroup "Dynamic" $
                    (rerank 1 (\ a -> constant [unScalar a] (0 :: Int))
                            (fromList [2] [1,2 :: Int]))
       rerank_7 = assertThrowsIn "7" "rerank" (rerank 4 box a5)
+      -- Over an extent of 0 within a huge one, rerank fails at once.
+      rerank_8 = assertThrowsIn "8" "rerank"
+                   (rerank 2 id (constant [maxBound, 0, 3] (0 :: Int)))
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [2,3] [40,200,488,904,1448,2120])
@@ -691,6 +694,9 @@ test = testGroup "Dynamic" $
                                  (rerank2 1 const (fromList [3,2] [1..6 :: Int])
                                           (fromList [2,2] [1..4 :: Int]))
       rerank2_4 = assertThrowsIn "4" "rerank2" (rerank2 4 dot a5 a7)
+      -- As rerank_8.
+      rerank2_5 = assertThrowsIn "5" "rerank2" (rerank2 2 const a a)
+        where a = constant [maxBound, 0, 3] (0 :: Int)
       rev_1 = assertEqual "1" (fromList [2,3] [3,2,1,6,5,4])
                               (rev [1] a1)
       rev_2 = assertEqual "2" (fromList [2,3] [6,5,4,3,2,1])
@@ -1004,10 +1010,12 @@ test = testGroup "Dynamic" $
         , testCase "rerank_5" rerank_5
         , testCase "rerank_6" rerank_6
         , testCase "rerank_7" rerank_7
+        , testCase "rerank_8" rerank_8
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
         , testCase "rerank2_3" rerank2_3
         , testCase "rerank2_4" rerank2_4
+        , testCase "rerank2_5" rerank2_5
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_3" rev_3
