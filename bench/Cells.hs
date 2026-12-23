@@ -40,7 +40,7 @@ import Text.Printf (printf)
 import Text.Read (readMaybe)
 
 import Call (Call, Form(..))
-import Compare (fixed, splitTabs)
+import Compare (complete, fixed, splitTabs)
 import qualified Counter
 import Harness (Mode(..), measure, measureAround)
 import qualified Rows
@@ -160,9 +160,9 @@ select o sel filed have tables = do
     Just (i, k) -> [ c | (j, c) <- zip [0 :: Int ..] kept, j `mod` k == i ]
 
 -- | A run of cells, given every argument, and its exit: 2 where an option, a
--- table, the file of names or a listed name is wrong, cells are listed but the
--- options keep none of them, the CPU could not be taken, a cell kept has no
--- time in the tables or a cell was not counted.
+-- table, the file of names, that of --out or a listed name is wrong, cells are
+-- listed but the options keep none of them, the CPU could not be taken, a cell
+-- kept has no time in the tables or a cell was not counted.
 cellsMain :: [String] -> IO ExitCode
 cellsMain args = case options defaults args of
   Left e -> failed e
@@ -180,11 +180,15 @@ cellsMain args = case options defaults args of
         File path -> readNames path
         _ -> return (Right [])
       pinned <- maybe (return (Right ())) Counter.pin (optCpu o)
-      case (sequence got, filed, pinned) of
-        (Left e, _, _) -> failed $ "--tables: " ++ e
-        (_, Left e, _) -> failed $ "--cells file:" ++ e
-        (_, _, Left e) -> failed $ "--cpu: " ++ e
-        (Right tables, Right names, Right ()) -> do
+      begun <- case optOut o of
+        Just f | not (optList o) -> ofMode (optCount o) f
+        _ -> return (Right ())
+      case (sequence got, filed, pinned, begun) of
+        (Left e, _, _, _) -> failed $ "--tables: " ++ e
+        (_, Left e, _, _) -> failed $ "--cells file:" ++ e
+        (_, _, Left e, _) -> failed $ "--cpu: " ++ e
+        (_, _, _, Left e) -> failed $ "--out: " ++ e
+        (Right tables, Right names, Right (), Right ()) -> do
           have <- case optOut o of
             Just f | not (optList o) -> written f
             _ -> return S.empty
@@ -254,6 +258,17 @@ unpacked (Packed names ends nameless ns) =
         start = if i == 0 then 0 else ends VU.! (i - 1)
         n = ns VU.! i ]
 
+-- Whether the run's lines may be added to the file, or why not: it has some of
+-- the other mode, whose cells 'written' would take for measured.
+ofMode :: Bool -> FilePath -> IO (Either String ())
+ofMode counting f = do
+  got <- try (readFile' f) :: IO (Either IOException String)
+  return $ case got of
+    Right s | any ((== other) . length . splitTabs) (complete s) ->
+      Left $ f ++ " has lines of " ++ if counting then "times" else "counts"
+    _ -> Right ()
+  where other = if counting then 3 else 4
+
 -- The names of the cells of the file's complete lines, a line of a time three
 -- fields and one of a count four, but those of a count of status 2, cells not
 -- counted, whose lines the file loses, so that they are counted again; none
@@ -275,10 +290,6 @@ written f = do
       return $! S.fromList
         [ nm | l <- kept, let fs = splitTabs l, length fs `elem` [3, 4]
              , nm : _ <- [fs] ]
- where
-  complete s = case lines s of
-    ls | unterminated s -> init ls
-       | otherwise -> ls
 
 -- Whether the file's text ends in a line a stopped run left unfinished.
 unterminated :: String -> Bool

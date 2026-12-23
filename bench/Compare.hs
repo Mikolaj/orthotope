@@ -12,16 +12,17 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- Two output files of the specialisation benchmark's cells compared, figure
--- for figure: the cells with a figure in both, how many are worse by 0.2% and
--- by 1% and the worst, how many are better by 0.2% with their median ratio and
--- the best, and the cells either has no figure of, then the same of the bytes a
--- call where both files carry them.
-module Compare (compareFiles, fixed, splitTabs) where
+-- Two output files of the specialisation benchmark's cells compared, figure for
+-- figure: how many cells have a figure other than 0 in both, how many are worse
+-- by 0.2% and by 1% and the worst, how many are up from 0 and the highest of
+-- them, how many are better by 0.2% with their median ratio and the best, and
+-- for each file how many other cells have no figure or 0 in it, then the same
+-- of the bytes a call where either file has any.
+module Compare (compareFiles, complete, fixed, splitTabs) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (mfilter, when)
-import Data.List (sort, sortBy)
+import Data.List (nub, sort, sortBy)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe)
 import Data.Ord (Down(..), comparing)
@@ -30,15 +31,19 @@ import System.Exit (ExitCode(..))
 import System.IO (hPrint, hPutStrLn, readFile', stderr)
 import Text.Read (readMaybe)
 
--- | The comparison of file B with file A, the worst of the cells worse by 0.2%
--- shown to the count given, each file named by its path; exit 2 where a file
--- cannot be read or a figure is no number.
+-- | The comparison of file B with file A, each named by its path, with the
+-- worst of the cells worse by 0.2% and the highest of those up from 0, as many
+-- of either as the count given; exit 2 where a file cannot be read, a figure is
+-- no number or the files mix times and counts.
 compareFiles :: FilePath -> FilePath -> Int -> IO ExitCode
 compareFiles a b k = do
   got <- try ((,) <$> readFile' a <*> readFile' b)
   case got of
     Left e -> do
       hPrint stderr (e :: IOException)
+      return $ ExitFailure 2
+    Right (ta, tb) | length (nub (modes ta ++ modes tb)) > 1 -> do
+      hPutStrLn stderr $ "times and counts mixed in " ++ a ++ " and " ++ b
       return $ ExitFailure 2
     Right (ta, tb) ->
       case (,,,) <$> load id ta <*> load id tb
@@ -50,7 +55,7 @@ compareFiles a b k = do
         Right (ca, cb, aa, ab) -> do
           putStr $ unlines $ compareCounts a b ca cb k "cells measured"
           let allocating = any (maybe False (/= 0)) . M.elems
-          when (allocating aa && allocating ab) $ putStr $ unlines $
+          when (allocating aa || allocating ab) $ putStr $ unlines $
             compareCounts a b aa ab k "cells allocating, bytes a call,"
           return ExitSuccess
 
@@ -71,13 +76,26 @@ load order text = M.fromList <$> mapM figure
       Just x -> Right (c, Just x)
       Nothing -> Left v
 
+-- | The text's lines but a last one that a stopped run left unfinished.
+complete :: String -> [String]
+complete s | null s || last s == '\n' = lines s
+           | otherwise = init (lines s)
+
+-- The numbers of fields of the text's lines of cells, three for a time and four
+-- for a count.
+modes :: String -> [Int]
+modes text = nub [ n | l <- complete text, let n = length (splitTabs l)
+                     , n `elem` [3, 4] ]
+
 splitTabs :: String -> [String]
 splitTabs s = case break (== '\t') s of
   (f, _ : rest) -> f : splitTabs rest
   (f, []) -> [f]
 
--- The comparison's lines: a cell whose figure is absent or 0 in either file is
--- not compared.
+-- The comparison's lines: a cell with a figure other than 0 in both files is
+-- compared by the ratio of the two; one that goes from 0 to something is listed
+-- with its figure in B; and any other, one that falls to 0 among them though
+-- its ratio is 0, is counted under each file where its figure is absent or 0.
 compareCounts :: String -> String -> M.Map String (Maybe Double)
               -> M.Map String (Maybe Double) -> Int -> String -> [String]
 compareCounts a b ca cb k what =
@@ -88,6 +106,8 @@ compareCounts a b ca cb k what =
   ++ [ "    " ++ fixed 4 r ++ "  " ++ c ++ "  " ++ repr (value ca c) ++ " "
        ++ repr (value cb c)
      | (r, c) <- take k worse ]
+  ++ [ "  up from 0: " ++ show (length risen) | not (null risen) ]
+  ++ [ "    " ++ repr y ++ "  " ++ c | (y, c) <- take k risen ]
   ++ (case better of
         (r0, c0) : _ ->
           [ "  better by 0.2%: " ++ show (length better) ++ ", median ratio "
@@ -97,7 +117,7 @@ compareCounts a b ca cb k what =
   ++ [ "  no count under " ++ lab ++ ": " ++ show (length miss)
        ++ ", the first " ++ m
      | (lab, mine) <- [(a, ca), (b, cb)]
-     , let miss = [ c | c <- M.keys (M.union ca cb)
+     , let miss = [ c | c <- M.keys (M.difference (M.union ca cb) up)
                       , maybe True (== 0) (M.findWithDefault Nothing c mine) ]
      , m : _ <- [miss] ]
  where
@@ -108,6 +128,9 @@ compareCounts a b ca cb k what =
   worse = sortBy (comparing Down)
             [ (r, c) | (c, r) <- M.toList both, r - 1 >= move - 1e-12 ]
   better = sort [ (r, c) | (c, r) <- M.toList both, 1 - r >= move - 1e-12 ]
+  up = M.intersection (M.filter (> 0) (M.mapMaybe id cb))
+                      (M.filter (== Just 0) ca)
+  risen = sortBy (comparing Down) [ (y, c) | (c, y) <- M.toList up ]
   value m c = fromMaybe 0 (M.findWithDefault Nothing c m)
 
 median :: [Double] -> Double

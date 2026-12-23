@@ -110,15 +110,16 @@
 -- --cpu are for spreading one selection over K processes, each on a core and
 -- with an --out file of its own, the K files together holding each cell once.
 -- Given --compare A B [N], it compares two such files, B's figures against A's,
--- as Compare says, listing the N worst cells, 20 by default.  It is for judging
--- a change, A being the build before it and B the one after, both counted as
--- the recipes at the end of this comment count them.  Given --compare-bytes
--- FORCED_A SUMMED_A FORCED_B SUMMED_B, the tables of two builds A and B, it
--- prints the cells whose bytes a call differ between them, one a line in A's
--- tables' order and named as file:PATH takes them, passing over a cell to which
--- A's tables give no bytes, and the exit is 2 where a table cannot be read
--- or the two builds' tables list different rows.  Its output is for --cells
--- file:PATH, so that --count counts alone the cells whose bytes a change moved.
+-- as Compare says, listing the N worst cells and the N highest of those up from
+-- 0, 20 by default.  It is for judging a change, A being the build before it
+-- and B the one after, both counted as the recipes at the end of this comment
+-- count them.  Given --compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B, the
+-- tables of two builds A and B, it prints the cells whose bytes a call differ
+-- between them, one a line in A's tables' order and named as file:PATH takes
+-- them, passing over a cell to which A's tables give no bytes, and the exit is
+-- 2 where a table cannot be read or the two builds' tables list different rows.
+-- Its output is for --cells file:PATH, so that --count counts alone the cells
+-- whose bytes a change moved.
 --
 -- A cell is not counted, its status 2, where the kernel gave the hardware's
 -- counters to other events, such as those of a perf run, during a part of
@@ -126,7 +127,9 @@
 -- arguments of the table select neither a row nor a probe, and where those of a
 -- run of --cells keep none of the cells listed, before --shard and --out leave
 -- any out.  An empty PATH, as --compare-bytes gives where no bytes moved, lists
--- no cell: the run then does nothing and exits 0.
+-- no cell: the run then does nothing and exits 0.  A file of --out has the
+-- lines of runs of one kind, timed or counted: where --out names a file with
+-- lines of the other kind, or --compare is given files of both, the exit is 2.
 --
 -- The two tables, forced and summed, are compared and never combined: where
 -- they lead to different conclusions about a change, the divergence is
