@@ -317,6 +317,13 @@ compareT s x y = compare (toVectorT s x) (toVectorT s y)
 getStridesT :: ShapeL -> [Int]
 getStridesT = scanr (*) 1
 
+-- The shape to walk for the elements of a view: that of the view, or [0] for
+-- an empty one, whose outer dimensions would be walked for no element.  Not
+-- inlined, because toListT is, and would bring it into every client.
+walkedShape :: ShapeL -> ShapeL
+walkedShape sh = if 0 `elem` sh then [0] else sh
+{-# NOINLINE walkedShape #-}
+
 -- Convert an array to a list by indexing through all the elements, unless the
 -- array is its whole vector at the normal strides.  The indexing reads each
 -- element by 'vUnsafeWithElem', so that at the vector instances no element
@@ -337,7 +344,7 @@ toListT sh (T ss0 o0 v)
             (\i -> case indexT (T ss o v) i of T ss' o' _ -> go ns ss' o')
             rest
             [0..n-1]
-      in  go sh ss0 o0 nil
+      in  go (walkedShape sh) ss0 o0 nil
 
 -- | The start and the length of the contiguous slice of its vector that has
 -- exactly the elements a view accesses.  Each function that returns a Range
@@ -897,6 +904,11 @@ padT v aps ash at
   | otherwise = fromVectorT ss $ vConcat $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
         pad' [] sh _ t = toVectorListT sh t
+        -- These indices are walked even if the result is empty, so a huge
+        -- extent there keeps pad from returning in reasonable time.  Looking
+        -- for an extent of 0 in ss first cost pads of arrays with elements 31
+        -- to 52 more instructions a call, up to 0.8%, on GHC HEAD 10.1.20261120
+        -- (2026-12-23).
         pad' ((l,h):ps) (s:sh) (n:ns) t =
           [vReplicate (n*l) v] ++ concatMap (pad' ps sh ns . indexT t) [0..s-1] ++ [vReplicate (n*h) v]
         pad' _ _ _ _ = error $

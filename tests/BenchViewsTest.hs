@@ -19,7 +19,8 @@
 -- toList, the two lists of vectors and sumA return, what toVector and sumA
 -- allocate, what building the head of a list of vectors allocates, and what the
 -- lists have for an empty view.  They also check what == and mapA allocate on a
--- broadcast of a view that skips elements and on an empty view.
+-- broadcast of a view that skips elements and on an empty view, and what toList
+-- allocates on an empty view.
 --
 -- And they check that a client specialises the operations that the boxed and
 -- the Storable array modules share, at Double and, on some rows, at other
@@ -139,6 +140,11 @@ test = testGroup "BenchViews"
           (allocOver 32768 (\ a -> VS.map (+ 1) (toVector a)) scaledBcastmid)
       , testCase "empty view"
           (allocUnder 32768 (\ a -> mapA (+ 1) a) emptyView) ]
+    -- toList of an empty view returns at once too, while walking its outer
+    -- dimension allocates over 32768 bytes.
+  , testGroup "toList allocation"
+      [ testCase "empty view"
+          (allocUnder 32768 (\ a -> length (toList a)) emptyView) ]
     -- The lists of vectors of an empty view hold no vector.
   , testGroup "empty lists"
       [ testCase (vn ++ ", " ++ n) (assertBool "a vector" (null (f sh t)))
