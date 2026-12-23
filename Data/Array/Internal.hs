@@ -3258,6 +3258,12 @@ padCopyT v aps ash at =
         pad' [] sh _ t = [Right (sh, t)]
         pad' [(l,h)] (s:sh) (!n:_) t =
           [Left (n*l), Right (s:sh, t), Left (n*h)]
+        -- These indices are walked where the result is empty too, so there a
+        -- huge extent keeps pad from returning in reasonable time.  Of three
+        -- ways to test for it, len first, no parts where len is 0 and no index
+        -- where the inside is empty, each cost pads of arrays with elements
+        -- up to 4.2% to 5.1% more instructions on GHC HEAD 10.1.20261120
+        -- (2026-12-23).
         pad' ((l,h):ps) (s:sh) (!n:ns) t =
           Left (n*l) : concatMap (padS ps sh ns . indexT t) [0..s-1]
             ++ [Left (n*h)]
