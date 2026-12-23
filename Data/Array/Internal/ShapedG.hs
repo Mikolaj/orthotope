@@ -337,7 +337,7 @@ zipWith5A f a@(A t) (A t') (A t'') (A t''') (A t'''') =
 -- With no padding, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
 {-# INLINE pad #-}
-pad :: forall ps sh' sh a v .
+pad :: forall ps sh' sh v a .
        (HasCallStack, Vector v, VecElem v a, Padded ps sh sh', Shape sh) =>
        a -> Array sh v a -> Array sh' v a
 pad v a@(A at) | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h]) aps ash) =

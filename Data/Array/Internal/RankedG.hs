@@ -342,7 +342,7 @@ zipWith5A f (A s t) (A s' t') (A s'' t'') (A s''' t''') (A s'''' t'''')
 -- With no padding, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
 {-# INLINE pad #-}
-pad :: forall n a v . (HasCallStack, Vector v, VecElem v a) =>
+pad :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array n v a -> Array n v a
 pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: rank mismatch " ++ show (aps, ash)

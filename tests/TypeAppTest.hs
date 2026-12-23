@@ -12,16 +12,18 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The type arguments of every operation whose order of type variables changed
--- since 0.1.8.0, and of some whose constraints did, applied in the order issue
--- 11 (https://github.com/augustss/orthotope/issues/11) asks for, the shape or
--- rank before the element type, so that this module compiles only while that
+-- The type arguments of every operation whose order of type variables
+-- changed since 0.1.8.0, and of some whose constraints did, applied
+-- in the order they have now, the shape or rank, as issue 11
+-- (https://github.com/augustss/orthotope/issues/11) asks, and then the vector
+-- type before the element type, so that this module compiles only while that
 -- order holds.
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 module TypeAppTest(test) where
 
 import qualified Data.Array.Dynamic as D
+import qualified Data.Array.DynamicG as DG
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedG as RG
 import qualified Data.Array.RankedS as RS
@@ -96,6 +98,14 @@ test = testGroup "TypeApp"
         (RS.toList (RS.pad @1 @Int [(1, 1)] 0 (RS.fromList [2] [1, 2])))
       assertEqual "RU" [0, 1, 2, 0]
         (RU.toList (RU.pad @1 @Int [(1, 1)] 0 (RU.fromList [2] [1, 2])))
+      assertEqual "DG" [0, 1, 2, 0]
+        (DG.toList (DG.pad @V.Vector @Int [(1, 1)] 0 (DG.fromList [2] [1, 2])))
+      assertEqual "RG" [0, 1, 2, 0]
+        (RG.toList (RG.pad @1 @V.Vector @Int [(1, 1)] 0
+                      (RG.fromList [2] [1, 2])))
+      assertEqual "SG" [0, 1, 2, 0]
+        (SG.toList (SG.pad @'[ '(1, 1) ] @'[4] @'[2] @V.Vector @Int 0
+                      (SG.fromList [1, 2])))
   , testCase "ravel" $ do
       assertEqual "SG" [1, 2, 3, 4, 5, 6]
         (SG.toList (SG.ravel @'[2] @3 @V.Vector @[] @Int
@@ -133,7 +143,27 @@ test = testGroup "TypeApp"
   , testCase "stride" $
       assertEqual "RG" [1, 3]
         (RG.toList (RG.stride @1 @V.Vector @Int [2] (RG.fromList [4] [1 .. 4])))
-  , testCase "rerank2" $
+  , testCase "rerank2" $ do
+      assertEqual "S" [63, 157]
+        (S.toList (S.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @Int @Double @Float
+                      (\ p q -> S.scalar (plus (S.sumA p) (S.sumA q)))
+                      (S.fromList [1 .. 4]) (S.fromList [10, 20 .. 60])))
+      assertEqual "SS" [63, 157]
+        (SS.toList (SS.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @Int @Double @Float
+                      (\ p q -> SS.scalar (plus (SS.sumA p) (SS.sumA q)))
+                      (SS.fromList [1 .. 4]) (SS.fromList [10, 20 .. 60])))
+      assertEqual "SU" [63, 157]
+        (SU.toList (SU.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @Int @Double @Float
+                      (\ p q -> SU.scalar (plus (SU.sumA p) (SU.sumA q)))
+                      (SU.fromList [1 .. 4]) (SU.fromList [10, 20 .. 60])))
+      assertEqual "SG" [63, 157]
+        (SG.toList (SG.rerank2 @1 @'[2] @'[3] @'[] @'[2, 2] @'[2, 3] @'[2]
+                      @V.Vector @Int @Double @Float
+                      (\ p q -> SG.scalar (plus (SG.sumA p) (SG.sumA q)))
+                      (SG.fromList [1 .. 4]) (SG.fromList [10, 20 .. 60])))
       assertEqual "RG" [33, 77]
         (RG.toList (RG.rerank2 @1 @2 @0 @V.Vector @Int @Double @Float sumPlus
                       (RG.fromList [2, 2, 1] [1 .. 4])

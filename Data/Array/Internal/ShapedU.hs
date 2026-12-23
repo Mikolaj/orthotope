@@ -410,10 +410,12 @@ rerank f = A . G.rerank @n (unA . f . A) . unA
 -- Over one outer index, the result is a view of the function's result,
 -- sharing its vector; 'force' copies it out.
 {-# INLINE rerank2 #-}
-rerank2 :: forall n i o sh a b c .
+rerank2 :: forall n i1 i2 o sh1 sh2 r a b c .
            (Unbox c,
-            Drop n sh ~ i, Shape sh, KnownNat n, Shape o, Shape (Take n sh ++ o)) =>
-           (Array i a -> Array i b -> Array o c) -> Array sh a -> Array sh b -> Array (Take n sh ++ o) c
+            Drop n sh1 ~ i1, Drop n sh2 ~ i2, Shape sh1,
+            Take n sh1 ~ r, Take n sh2 ~ r,
+            KnownNat n, Shape o, Shape (r ++ o)) =>
+           (Array i1 a -> Array i2 b -> Array o c) -> Array sh1 a -> Array sh2 b -> Array (r ++ o) c
 rerank2 f ta tb = A $ G.rerank2 @n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.

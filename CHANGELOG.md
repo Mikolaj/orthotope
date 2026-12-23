@@ -23,7 +23,8 @@
   - A KnownNat constraint on the extent ShapedG's stretchOuter stretches to
   - The constraint 1 <= p on Ranked rotate
   - The shape or rank before the vector and element types among the type variables of the Ranked and Shaped operations, as issue 11 (https://github.com/augustss/orthotope/issues/11) asked
-  - Among the type variables, the output rank first in RankedG, RankedS and RankedU reshape and every Ranked window, the functor of the boxed traverseA after the element types and the vector type of RankedG rerank2 before them
+  - Among the type variables, the output rank first in RankedG, RankedS and RankedU reshape and every Ranked window, the functor of the boxed traverseA after the element types and the vector type of RankedG rerank2, and of pad in the generic modules, before them
+  - rerank2 of Shaped, ShapedS and ShapedU for two arrays that need agree only in the n outer dimensions, as ShapedG has it: its type variables are n i1 i2 o sh1 sh2 r a b c, and the shape of the second array no longer follows from that of the first
   - A boxed outer array in RankedU and ShapedU ravel and unravel
   - In Data.Array.Internal, isCanonicalT and revDropWhile removed and a second shape for equalT
   - In Data.Array.Internal, padT returning the padded T alone, and its argument when it pads nothing; and toVectorListT of an empty array returning []

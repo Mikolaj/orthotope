@@ -273,6 +273,13 @@ test = testGroup "ShapedS" $
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [40,200,488,904,1448,2120])
                                   (rerank2 @2 dot a5 a7)
+      -- Two arrays that agree in the outer dimensions alone.
+      rerank2_2 = assertEqual "2" (fromList [10,20,30,80,100,120])
+                                  (rerank2 @1 (\ r c -> mapA (* unScalar r) c)
+                                     (fromList [1,2] :: Array '[2] Float)
+                                     (fromList [10,20,30,40,50,60]
+                                        :: Array [2,3] Float)
+                                   :: Array [2,3] Float)
       rev_1 = assertEqual "1" (fromList [3,2,1,6,5,4])
                               (rev @'[1] a1)
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
@@ -452,6 +459,7 @@ test = testGroup "ShapedS" $
         , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "rerank2_1" rerank2_1
+        , testCase "rerank2_2" rerank2_2
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "reduce_1" reduce_1
