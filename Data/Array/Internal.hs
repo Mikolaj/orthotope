@@ -56,7 +56,7 @@ import Data.Kind (Type)
 #if !MIN_VERSION_base(4,20,0)
 import Data.List (foldl')
 #endif
-import Data.List (foldl1', sortOn, zipWith4, zipWith5)
+import Data.List (sortOn, unfoldr, zipWith4, zipWith5)
 import Data.Proxy
 import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
@@ -3167,11 +3167,13 @@ toRect = Rect . lines
 fromRect :: Rect -> String
 fromRect (Rect ls) = unlines ls
 
--- Make each Rect be of size h * w
+-- Make each Rect be of size h * w, its lines padded on the right to one width
+-- and only then on the left, so that they keep their places to one another.
 rectPad :: Int -> Int -> Rect -> Rect
-rectPad h w (Rect ls) = Rect $ map padL ls ++ replicate (h - length ls) mt
+rectPad h w r@(Rect ls) = Rect $ map padL ls ++ replicate (h - length ls) mt
   where mt = replicate w ' '
-        padL s = replicate (w - length s) ' ' ++ s
+        wr = rectWidth r
+        padL s = replicate (w - wr) ' ' ++ s ++ replicate (wr - length s) ' '
 
 -- Horizontal catenation.  Assumes input rectangle are padded.
 -- Adds empty space between Rects.
@@ -3217,15 +3219,17 @@ ppT_ show_ sh t = showsT sh t'
         t' :: T [] Rect
         t' = fromVectorT sh ss'
 
+-- In linear time: the subarrays split off one list, which reading each through
+-- 'indexT' would walk from its head, and joined by a right fold.
 showsT :: [Int] -> T [] Rect -> Rect
 showsT s      _ | 0 `elem` s = Rect []  -- no elements, no rows
 showsT []     t = unScalarT t
-showsT s@[_]  t = foldl1' hcatRect $ toListT s t
-showsT (n:ns) t = foldl1' vcat' rs
+showsT s@(n:ns) t = foldr1 (if null ns then hcatRect else vcat') rs
   where vcat' x y = vcatRect x (vcatRect spc y)
         spc = Rect $ replicate (length ns - 1)
                                (replicate (rectWidth (head rs)) ' ')
-        rs = [ showsT ns (indexT t i) | i <- [0..n-1] ]
+        rs = map (showsT ns . fromVectorT ns) $ take n $
+             unfoldr (Just . splitAt (product ns)) (toListT s t)
 
 data BoxMode = BoxMode { _bmBars, _bmUnicode, _bmHeader :: Bool }
 
