@@ -226,35 +226,48 @@ emptyOrT e f sh t | e = t `seq` I.emptyT sh
 
 instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
          => Convert (S.Array n a) (SU.Array m b) where
-  {-# INLINABLE convert #-}
+  -- INLINE: for uniformity with the Dynamic and Ranked conversions, which are
+  -- thin wrappers; under INLINABLE, on GHC HEAD 10.1.20261120 (2026-12-23),
+  -- converting a small array and summing the result allocated 32 bytes a call
+  -- more.
+  {-# INLINE convert #-}
   convert (S.A g@(SG.A t)) =
     SU.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
-  {-# INLINABLE convertE #-}
+  -- INLINE: on GHC HEAD 10.1.20261120 (2026-12-24), under INLINABLE,
+  -- converting a small boxed array to an Unboxed one by convertE and summing
+  -- the result allocated 64 bytes a call more: convertE's worker, with convert
+  -- inlined into it, returned the array built.
+  {-# INLINE convertE #-}
   convertE x = Right $! convert x
 
 instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
          => Convert (SU.Array n a) (S.Array m b) where
-  {-# INLINABLE convert #-}
+  -- INLINE: for uniformity, see convert from S.Array to SU.Array above.
+  {-# INLINE convert #-}
   convert (SU.A g@(SG.A t)) =
     S.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
-  {-# INLINABLE convertE #-}
+  -- INLINE: for uniformity, see convertE from S.Array to SU.Array above.
+  {-# INLINE convertE #-}
   convertE x = Right $! convert x
 
 -----
 
 instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
          => Convert (S.Array n a) (SS.Array m b) where
-  {-# INLINABLE convert #-}
+  -- INLINE: for uniformity, see convert from S.Array to SU.Array above.
+  {-# INLINE convert #-}
   convert (S.A g@(SG.A t)) =
     SS.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
 
 instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
          => Convert (SS.Array n a) (S.Array m b) where
-  {-# INLINABLE convert #-}
+  -- INLINE: for uniformity, see convert from S.Array to SU.Array above.
+  {-# INLINE convert #-}
   convert (SS.A g@(SG.A t)) =
     S.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) fromStorableT
                         (SG.shapeL g) t))
-  {-# INLINABLE convertE #-}
+  -- INLINE: for uniformity, see convertE from S.Array to SU.Array above.
+  {-# INLINE convertE #-}
   convertE x = Right $! convert x
 
 -----
