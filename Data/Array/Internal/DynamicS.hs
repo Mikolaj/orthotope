@@ -59,7 +59,9 @@ import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal (ShapeL, T(..), Vector(..), genericUnsafeConcatN,
+import Data.Array.Internal (ReadMode(..), ShapeL, T(..), Vector(..), genericAll,
+                            genericAny, genericFoldlFrom, genericMaximum,
+                            genericMinimum, genericUnsafeConcatN,
                             genericUnsafeFillStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
@@ -141,8 +143,11 @@ instance Vector V.Vector where
   vAppend = (V.++)
   {-# INLINE vConcat #-}
   vConcat = V.concat
+  -- The fold and the two tests apply a function of the client to each element,
+  -- so they read it as vToList does.  As loops over the indices, the tests, the
+  -- maximum and the minimum also need no SpecConstr, which -O1 leaves off.
   {-# INLINE vFold #-}
-  vFold = V.foldl'
+  vFold f z v = genericFoldlFrom f z 0 v
   {-# INLINE vSlice #-}
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
@@ -152,17 +157,17 @@ instance Vector V.Vector where
   {-# INLINE vProduct #-}
   vProduct = V.product
   {-# INLINE vMaximum #-}
-  vMaximum = V.maximum
+  vMaximum v = genericMaximum v
   {-# INLINE vMinimum #-}
-  vMinimum = V.minimum
+  vMinimum v = genericMinimum v
   {-# INLINE vUpdate #-}
   vUpdate = (V.//)
   {-# INLINE vGenerate #-}
   vGenerate = V.generate
   {-# INLINE vAll #-}
-  vAll = V.all
+  vAll = genericAll ReadForced
   {-# INLINE vAny #-}
-  vAny = V.any
+  vAny = genericAny ReadForced
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatN #-}

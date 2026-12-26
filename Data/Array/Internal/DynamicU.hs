@@ -56,7 +56,9 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import qualified Data.Array.DynamicG as G
-import Data.Array.Internal (ShapeL, Vector(..), genericMap,
+import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
+                            genericAny, genericFoldlStored, genericMap,
+                            genericMaximum, genericMinimum,
                             genericUnsafeConcatN, genericUnsafeFillStrided,
                             genericZipWith, genericZipWith3, genericZipWith4,
                             genericZipWith5)
@@ -107,8 +109,10 @@ instance Vector V.Vector where
   vAppend = (V.++)
   {-# INLINE vConcat #-}
   vConcat = V.concat
+  -- The fold, the maximum, the minimum and the two tests are loops over the
+  -- indices, which stand in for the SpecConstr that -O1 leaves off.
   {-# INLINE vFold #-}
-  vFold = V.foldl'
+  vFold = genericFoldlStored
   {-# INLINE vSlice #-}
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
@@ -118,17 +122,17 @@ instance Vector V.Vector where
   {-# INLINE vProduct #-}
   vProduct = V.product
   {-# INLINE vMaximum #-}
-  vMaximum = V.maximum
+  vMaximum v = genericMaximum v
   {-# INLINE vMinimum #-}
-  vMinimum = V.minimum
+  vMinimum v = genericMinimum v
   {-# INLINE vUpdate #-}
   vUpdate = (V.//)
   {-# INLINE vGenerate #-}
   vGenerate = V.generate
   {-# INLINE vAll #-}
-  vAll = V.all
+  vAll = genericAll ReadAsStored
   {-# INLINE vAny #-}
-  vAny = V.any
+  vAny = genericAny ReadAsStored
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatN #-}

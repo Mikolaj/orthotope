@@ -40,6 +40,7 @@ import Data.List (foldl')
 #endif
 import Data.List (sortOn, unfoldr, zipWith4, zipWith5)
 import Data.Proxy
+import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
 import GHC.Exts (Constraint, SpecConstrAnnotation(..), build)
@@ -963,6 +964,77 @@ genericZipWith5 f a b c d e =
                   `min` VG.length d `min` VG.length e) $ \ i ->
     f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
       <*> VG.unsafeIndexM d i <*> VG.unsafeIndexM e i
+
+-- | How a loop over the indices of a vector reads an element: as stored, or
+-- forced where vector's read leaves a thunk that keeps the vector alive, as at
+-- Storable vectors (https://github.com/haskell/vector/issues/570).
+data ReadMode = ReadForced | ReadAsStored
+
+-- An element of a vector, read as the mode says, in a box, which a case takes
+-- apart.
+{-# INLINE readBoxT #-}
+readBoxT :: VG.Vector w a => ReadMode -> w a -> Int -> Box a
+readBoxT ReadForced v i = let !x = VG.unsafeIndex v i in Box x
+readBoxT ReadAsStored v i = VG.unsafeIndexM v i
+
+-- Fold a function over the elements of a vector from the given index on, by
+-- a loop over the indices in the order of vector's foldl'.  Each element is
+-- forced as it is read.
+{-# INLINE genericFoldlFrom #-}
+genericFoldlFrom :: VG.Vector w a => (b -> a -> b) -> b -> Int -> w a -> b
+genericFoldlFrom f z !i0 v = go z i0
+  where !n = VG.length v
+        go !acc !i | i >= n = acc
+                   | otherwise =
+                       let !x = VG.unsafeIndex v i in go (f acc x) (i + 1)
+
+-- Fold a function over a non-empty vector from its first element, by a loop
+-- over the indices in the order of vector's foldl1'.  Each element is forced.
+{-# INLINE genericFoldl1 #-}
+genericFoldl1 :: VG.Vector w a => (a -> a -> a) -> w a -> a
+genericFoldl1 f v = let !x0 = VG.unsafeIndex v 0 in genericFoldlFrom f x0 1 v
+
+-- Fold a function over the elements of a vector, by a loop over the indices in
+-- the order of vector's foldl'.  Each element is read as stored.
+{-# INLINE genericFoldlStored #-}
+genericFoldlStored :: VG.Vector w a => (b -> a -> b) -> b -> w a -> b
+genericFoldlStored f z v = go z 0
+  where !n = VG.length v
+        go !acc !i | i >= n = acc
+                   | otherwise = case VG.unsafeIndexM v i of
+                       Box x -> go (f acc x) (i + 1)
+
+-- The maximum and the minimum by 'genericFoldl1'.  No reduction here passes an
+-- empty vector.
+{-# INLINE genericMaximum #-}
+genericMaximum :: (VG.Vector w a, Ord a) => w a -> a
+genericMaximum v | VG.null v =
+                     error "vMaximum: violated contract: empty vector"
+                 | otherwise = genericFoldl1 max v
+
+{-# INLINE genericMinimum #-}
+genericMinimum :: (VG.Vector w a, Ord a) => w a -> a
+genericMinimum v | VG.null v =
+                     error "vMinimum: violated contract: empty vector"
+                 | otherwise = genericFoldl1 min v
+
+-- Whether every element satisfies the predicate, and whether any does, each
+-- read by index in the given mode.
+{-# INLINE genericAll #-}
+genericAll :: VG.Vector w a => ReadMode -> (a -> Bool) -> w a -> Bool
+genericAll mode q v = go 0
+  where !n = VG.length v
+        go !i | i >= n = True
+              | otherwise = case readBoxT mode v i of
+                  Box x -> q x && go (i + 1)
+
+{-# INLINE genericAny #-}
+genericAny :: VG.Vector w a => ReadMode -> (a -> Bool) -> w a -> Bool
+genericAny mode q v = go 0
+  where !n = VG.length v
+        go !i | i >= n = False
+              | otherwise = case readBoxT mode v i of
+                  Box x -> q x || go (i + 1)
 
 -- | The route of a canonicalized non-empty view: what its consumer does with
 -- it.  Consumers of a view in this module dispatch on it, some with the axes of
