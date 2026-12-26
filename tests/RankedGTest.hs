@@ -257,9 +257,10 @@ rankOf v = length (viewShape v)
 -- rotate, rerank, rerank2, unravel, ravel, stretch and stretchOuter,
 -- whose types fix the ranks they take, give what Dynamic's do on the
 -- random views of rank 3, or fail as they do: rotate for any dimension
--- and a number of rotations from -2 up, stretch and stretchOuter to
--- an outer extent from 0 up.  constant, generate, iota and iterateN,
--- at that extent, give what Dynamic's do too.  Over an empty outer
+-- and a number of rotations from -2 up, ravel also of the view beside
+-- its elements in another shape, stretch and stretchOuter to an outer
+-- extent from 0 up.  constant, generate, iota and iterateN, at that
+-- extent, give what Dynamic's do too.  Over an empty outer
 -- dimension, rerank and rerank2 of a function that returns scalars give
 -- the empty array, where Dynamic's, which cannot know the shape of the
 -- function's results, fail.
@@ -273,6 +274,12 @@ prop_rank3 =
       e = max 0 k  -- an extent
       ur = RG.unravel r :: RG.Array 1 V.Vector (RG.Array 2 v a)
       ud = DG.unravel x :: DG.Array V.Vector (DG.Array v a)
+      -- The view and its elements in another shape.
+      flat = [product xsh, 1, 1]
+      r2 = RG.fromList [2] [r, RG.reshape flat r]
+             :: RG.Array 1 V.Vector (RG.Array 3 v a)
+      d2 = DG.fromList [2] [x, DG.reshape flat x]
+             :: DG.Array V.Vector (DG.Array v a)
       rot :: Int -> RG.Array 4 v a -> Property
       rot d a = same ("rotate " ++ show d) a (DG.rotate d k x)
       -- Over the first n dimensions, of a function that returns scalars.
@@ -296,6 +303,7 @@ prop_rank3 =
              (sameAs (nested (map obs (RG.toList ur)))
                      (nested (map obsD (DG.toList ud))))
       .&&. same "ravel" (RG.ravel ur) (DG.ravel ud)
+      .&&. same "ravel of two shapes" (RG.ravel r2) (DG.ravel d2)
       .&&. same "stretch" (RG.stretch (e : xsh) (RG.reshape @4 @3 (1 : xsh) r))
                 (DG.stretch (e : xsh) (DG.reshape (1 : xsh) x))
       .&&. same "stretchOuter"
