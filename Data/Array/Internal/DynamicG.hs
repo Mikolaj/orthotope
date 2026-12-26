@@ -558,12 +558,12 @@ rotate d k a@(A sh at@T{values = v})
   | badShape sh' = error $ "rotate: bad shape " ++ show sh'
   | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
   | k == 1 = A sh' (insertUnitsT d 1 at)  -- one rotation: a view of the array
-  | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
   -- Along a dimension of stride 0 every rotation equals the array, so the
   -- result is a view, as with k = 1: copied, rotate 0 2 of a scalar broadcast
   -- to 200000 Doubles ran about 3000 times the instructions of the view, on GHC
   -- HEAD 10.1.20261019 (2026-10-22).
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
+  | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
   -- Each rotation as two slices of its subarray, every subarray's rotations
   -- the last first, all copied once into the result.  Stretched into windows
   -- that rerank ravelled, a subarray's elements were copied three times along

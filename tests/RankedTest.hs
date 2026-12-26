@@ -407,14 +407,16 @@ test = testGroup "Ranked" $
           (window [0] (constant [maxBound] 0 :: Array 1 Int) :: Array 2 Int)
       -- The cases of DynamicTest's sharing_1.
       sharing_1 = do
-        assertEqual "shares" (replicate 10 True)
+        assertEqual "shares" (replicate 11 True)
           [ shares (pad [(0,0),(0,0)] 0 a1)
           , shares (append a1 (fromList [0,3] []))
           , shares (append (fromList [0,3] []) a1), shares (concatOuter [a1])
           , shares (update a1 [])
           , shares (ravel (fromList [1] [a1]))
           , shares (rerank @1 id a123), shares (rerank2 @1 const a123 a123)
-          , shares (rotate @0 @2 1 a1), not (shares (force a1)) ]
+          , shares (rotate @0 @2 1 a1)
+          , shares (index (index (rotate @0 @3 2 a323) 0) 0)
+          , not (shares (force a1)) ]
         assertEqual "elements" (replicate 6 (toList a1))
           [ toList (ravel (fromList [1] [a1])), toList (rerank @1 id a123)
           , toList (rotate @0 @2 1 a1), toList (rotate @1 @1 1 a1)
@@ -424,6 +426,7 @@ test = testGroup "Ranked" $
           , shapeL (rotate @1 @1 1 a1) ]
         where shares b = sameStorage (toVector b) (toVector a1)
               a123 = reshape [1,2,3] a1 :: Array 3 Int
+              a323 = stretchOuter 3 a123
       stride_1 = assertEqual "1" (fromList [2,2,2] [1,3,
                                                     9,11,
 

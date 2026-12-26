@@ -500,7 +500,7 @@ test = testGroup "Dynamic" $
       -- out.  The vector itself is a record, and on GHC 9.0.2 and 9.2.8
       -- update and rotate return a different one.
       sharing_1 = do
-        assertEqual "shares" (replicate 10 True)
+        assertEqual "shares" (replicate 11 True)
           [ shares (pad [(0,0),(0,0)] 0 a1)
           , shares (append a1 (fromList [0,3] []))
           , shares (append (fromList [0,3] []) a1), shares (concatOuter [a1])
@@ -509,7 +509,9 @@ test = testGroup "Dynamic" $
           , shares (rerank 1 id (reshape [1,2,3] a1))
           , shares (rerank2 1 (\ x _ -> x) (reshape [1,2,3] a1)
                             (reshape [1,2,3] a1))
-          , shares (rotate 0 1 a1), not (shares (force a1)) ]
+          , shares (rotate 0 1 a1)
+          , shares (index (index (rotate 0 2 a323) 0) 0)
+          , not (shares (force a1)) ]
         assertEqual "elements" (replicate 6 (toList a1))
           [ toList (ravel (fromList [1] [a1]))
           , toList (rerank 1 id (reshape [1,2,3] a1))
@@ -519,6 +521,7 @@ test = testGroup "Dynamic" $
           [shapeL (ravel (fromList [1] [a1])), shapeL (rotate 0 1 a1),
            shapeL (rotate 1 1 a1)]
         where shares b = sameStorage (valuesOf b) (valuesOf a1)
+              a323 = stretchOuter 3 (reshape [1,2,3] a1)
       -- maximumA and minimumA fail on an empty array.
       maximumA_empty = do
         assertThrowsIn "max" "maximumA"
