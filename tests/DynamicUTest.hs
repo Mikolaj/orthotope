@@ -338,6 +338,9 @@ test = testGroup "DynamicU" $
         assertEqual "toList" 4 (length (toList lzT))
         assertEqual "foldrA" 4 (foldrA (\ _ n -> n + 1 :: Int) 0 lzT)
         assertEqual "anyA" True (anyA (const True) lzT)
+        assertEqual "reduce" [7]
+                    [ x | V.DoNotUnboxLazy x
+                            <- toList (reduce const (V.DoNotUnboxLazy 7) lz) ]
         where lz = fromList [2] (map V.DoNotUnboxLazy [undefined, 1 :: Int])
               lzT = transpose [1, 0]
                       (fromList [2, 2]
