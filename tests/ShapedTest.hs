@@ -482,6 +482,10 @@ test = testGroup "Shaped" $
       -- As concatOuter_14.
       rerank_9 = assertWhnfThrowsIn "9" "Shape"
                    (rerank @1 (const a62) (fromList [1,2] :: Array '[2] Int))
+      -- Of the two outer dimensions one has extent 1, as in shapes that
+      -- DynamicGTest's prop_rerank and RankedGTest's prop_rank3 draw.
+      rerank_10 = assertEqual "10" (reshape @[2,1,12] a5)
+                                   (rerank @2 id (reshape @[2,1,12] a5))
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [40,200,488,904,1448,2120])
@@ -499,6 +503,10 @@ test = testGroup "Shaped" $
       rerank2_6 = assertWhnfThrowsIn "6" "Shape"
                                      (rerank2 @1 (\ _ _ -> a62) a a)
         where a = fromList [1,2] :: Array '[2] Int
+      -- As rerank_10.
+      rerank2_7 = assertEqual "7" (reshape @[1,2,12] a5)
+                                  (rerank2 @2 const a a)
+        where a = reshape @[1,2,12] a5
       rev_1 = assertEqual "1" (fromList [3,2,1,6,5,4])
                               (rev @'[1] a1)
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
@@ -820,10 +828,12 @@ test = testGroup "Shaped" $
         , testCase "rerank_5" rerank_5
         , testCase "rerank_8" rerank_8
         , testCase "rerank_9" rerank_9
+        , testCase "rerank_10" rerank_10
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
         , testCase "rerank2_5" rerank2_5
         , testCase "rerank2_6" rerank2_6
+        , testCase "rerank2_7" rerank2_7
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_4" rev_4
