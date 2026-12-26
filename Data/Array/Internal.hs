@@ -475,9 +475,14 @@ cmpElemT a b
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
+-- Each stride is evaluated as the list is built, while scanr would store it as
+-- a thunk.
 {-# INLINE getStridesT #-}
 getStridesT :: ShapeL -> [Int]
-getStridesT = scanr (*) 1
+getStridesT = foldr step [1]
+  where step s r = case r of
+          m : _ -> let !x = s * m in x : r
+          [] -> []
 
 -- Convert an array to a list of its elements in row-major order.
 -- The first argument is the array shape.
