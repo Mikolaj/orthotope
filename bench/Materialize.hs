@@ -82,7 +82,7 @@ calls unwrap =
     , ("Route", "routePartsT", route I.routeT parts id
                              , route I.routeT parts built)
     , ("Range", "readRangeT", readRange id, readRange built)
-    , ("Range", "sameRangeT", sameRange id, sameRange built)
+    , ("Range", "stridesRangeT", sameStrides id, sameStrides built)
     , ("Range", "range3T", range3 id, range3 built)
     , ("Axes", "canonicalizeT", canonicalize id, canonicalize built)
     , ("Axes", "sortAxesT", sortAxes id, sortAxes built)
@@ -148,9 +148,9 @@ readRange :: (I.Range -> I.Range) -> DG.Array v Double -> Int
 readRange b (DG.A sh t) = rangeSum (b $! I.readRangeT sh t)
 
 -- INLINE: Range, A3: see route.
-{-# INLINE sameRange #-}
-sameRange :: (I.Range -> I.Range) -> DG.Array v Double -> Int
-sameRange b (DG.A sh t) = rangeSum (b $! I.sameRangeT sh sh t t)
+{-# INLINE sameStrides #-}
+sameStrides :: (I.Range -> I.Range) -> DG.Array v Double -> Int
+sameStrides b (DG.A sh t) = rangeSum (b $! I.stridesRangeT sh t t)
 
 -- INLINE: Range, A3: see route.
 {-# INLINE range3 #-}

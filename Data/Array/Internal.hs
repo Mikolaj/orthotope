@@ -953,21 +953,6 @@ readRangeT sh (T ats ao _) = case reachAxesAndStartT [] ao ats sh of
               Axis st' n' : axs' -> go lo hi' st' n' axs'
               [] -> Range lo (hi' + 1)
 
--- INLINE: Range, A3: it returns the Range its callers take apart.
---
--- readRangeT of the first view where the second has its shape and strides,
--- and NoRange where it has not.
-{-# INLINE sameRangeT #-}
-sameRangeT :: ShapeL -> ShapeL -> T v a -> T v a -> Range
-sameRangeT [n] [m] (T [s] ao _) (T [t] _ _) =
-  if n == m && s == t then range3T n s 1 1 1 1 ao else NoRange
-sameRangeT [n1, n2] [m1, m2] (T [s1, s2] ao _) (T [t1, t2] _ _) =
-  if n1 == m1 && n2 == m2 && s1 == t1 && s2 == t2
-  then range3T n1 s1 n2 s2 1 1 ao
-  else NoRange
-sameRangeT sh sh' x y | sh == sh' && strides x == strides y = readRangeT sh x
-                      | otherwise = NoRange
-
 -- INLINE: A3: its result is what one of its three continuations makes.
 --
 -- Of two views of the shapes given: differ where the shapes differ, else
