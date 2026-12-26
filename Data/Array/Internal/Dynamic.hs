@@ -73,7 +73,8 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import qualified Data.Array.DynamicG as G
 import Data.Array.Internal (None, ShapeL, Vector(..), genericUnsafeFillStrided,
-                            rnfViewT)
+                            genericZipLoop, genericZipWith, genericZipWith3,
+                            genericZipWith4, genericZipWith5, rnfViewT)
 import qualified Data.Array.Internal.DynamicG as DG
 
 instance Vector V.Vector where
@@ -94,16 +95,22 @@ instance Vector V.Vector where
   vSingleton = V.singleton
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
+  -- vector's loop: with one over the indices, as in DynamicU, mapA and fmap
+  -- of large arrays ran up to 5% more instructions on GHC HEAD 10.1.20261120
+  -- (2026-12-26).
   {-# INLINE vMap #-}
   vMap = fmap
+  -- The zips are loops over the indices, which stand in for the SpecConstr that
+  -- -O1 leaves off, as in DynamicU.  They read each element as stored and write
+  -- each result unevaluated, as vector's zips do.
   {-# INLINE vZipWith #-}
-  vZipWith = V.zipWith
+  vZipWith = genericZipWith
   {-# INLINE vZipWith3 #-}
-  vZipWith3 = V.zipWith3
+  vZipWith3 = genericZipWith3
   {-# INLINE vZipWith4 #-}
-  vZipWith4 = V.zipWith4
+  vZipWith4 = genericZipWith4
   {-# INLINE vZipWith5 #-}
-  vZipWith5 = V.zipWith5
+  vZipWith5 = genericZipWith5
   {-# INLINE vAppend #-}
   vAppend = (V.++)
   {-# INLINE vConcat #-}
@@ -124,8 +131,9 @@ instance Vector V.Vector where
   vMinimum = V.minimum
   {-# INLINE vUpdate #-}
   vUpdate = (V.//)
+  -- As in DynamicU.
   {-# INLINE vGenerate #-}
-  vGenerate = V.generate
+  vGenerate n g = genericZipLoop (max 0 n) (\ i -> return (g i))
   {-# INLINE vAll #-}
   vAll = V.all
   {-# INLINE vAny #-}

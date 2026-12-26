@@ -162,8 +162,9 @@ instance Vector V.Vector where
   vMinimum v = genericMinimum v
   {-# INLINE vUpdate #-}
   vUpdate = (V.//)
+  -- By the loop of the map and the zips, for the reason given in DynamicU.
   {-# INLINE vGenerate #-}
-  vGenerate = V.generate
+  vGenerate n g = indexLoop (max 0 n) g
   {-# INLINE vAll #-}
   vAll = genericAll ReadForced
   {-# INLINE vAny #-}

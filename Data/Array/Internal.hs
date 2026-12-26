@@ -924,9 +924,9 @@ genericZipLoop !n g = VG.create $ do
                 go (i + 1)
   go 0
 
--- The map and the zips of the Unboxed instance, by 'genericZipLoop'.  Each
--- element is read as stored, by unsafeIndexM, and each result is written
--- unevaluated.  The instance says why.
+-- The map of the Unboxed instance and the zips of the boxed and Unboxed ones,
+-- by 'genericZipLoop'.  Each element is read as stored, by unsafeIndexM, and
+-- each result is written unevaluated.  The instances say why.
 {-# INLINE genericMap #-}
 genericMap :: (VG.Vector w a, VG.Vector w b) => (a -> b) -> w a -> w b
 genericMap f v = genericZipLoop (VG.length v) $ \ i -> f <$> VG.unsafeIndexM v i

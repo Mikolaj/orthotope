@@ -60,8 +60,8 @@ import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
                             genericAny, genericFoldlStored, genericMap,
                             genericMaximum, genericMinimum,
                             genericUnsafeConcatN, genericUnsafeFillStrided,
-                            genericZipWith, genericZipWith3, genericZipWith4,
-                            genericZipWith5)
+                            genericZipLoop, genericZipWith, genericZipWith3,
+                            genericZipWith4, genericZipWith5)
 import qualified Data.Array.Internal.Dynamic as D
 
 type Unbox = V.Unbox
@@ -127,8 +127,12 @@ instance Vector V.Vector where
   vMinimum v = genericMinimum v
   {-# INLINE vUpdate #-}
   vUpdate = (V.//)
+  -- By the loop of the map and the zips, which has one counter.
+  -- vector's loop keeps the position it writes beside the index of
+  -- its stream.  The two are always equal, but GHC does not merge them
+  -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/4470).
   {-# INLINE vGenerate #-}
-  vGenerate = V.generate
+  vGenerate n g = genericZipLoop (max 0 n) (\ i -> return (g i))
   {-# INLINE vAll #-}
   vAll = genericAll ReadAsStored
   {-# INLINE vAny #-}
