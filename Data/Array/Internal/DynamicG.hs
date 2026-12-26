@@ -378,20 +378,13 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
 {-# INLINE ravel #-}
 ravel :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' (Array v a)) =>
          Array v' (Array v a) -> Array v a
-ravel aa | rank aa /= 1 =
-             error $ "ravel: outermost array does not have rank 1 "
-                     ++ show (shapeL aa)
-         | otherwise =
-  case toList aa of
-    [] -> error "ravel: empty array"
-    [A sh t] -> A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
-    as | badShape sh' -> error $ "ravel: bad shape " ++ show sh'
-       | s : _ <- filter (/= sh) shs ->
-           error $ "ravel: non-conforming inner dimensions: " ++ show [sh, s]
-       | otherwise ->
-           fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
-      where shs@(sh:_) = map shapeL as
-            sh' = length as : sh
+ravel aa = case shapeL aa of
+  [1] | A sh t <- unScalar (index aa 0) ->
+          A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
+  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalar (index aa 0)))
+                              (toList aa)
+      | otherwise -> error "ravel: empty array"
+  sh -> error $ "ravel: outermost array does not have rank 1 " ++ show sh
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
@@ -550,11 +543,17 @@ rerank n f (A sh t) | n < 0 || n > length sh =
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
-ravelOuter name osh as@(a : _)
+ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) as
+
+-- 'ravelOuter' given the shape that every array must have.  'ravel' gets it
+-- without taking the head of the list, so that the list fuses with the copy.
+{-# INLINE ravelOuterOf #-}
+ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
+                String -> ShapeL -> ShapeL -> [Array v a] -> Array v a
+ravelOuterOf name osh sh as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
   | otherwise = fromVector sh' $ vUnsafeConcatN (product sh') $ map vec as
-  where sh = shapeL a
-        sh' = osh ++ sh
+  where sh' = osh ++ sh
         vec x@(A s _)
           | s == sh = toVector x
           | otherwise = error $

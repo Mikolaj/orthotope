@@ -417,17 +417,12 @@ ravel :: forall n v v' a .
          (HasCallStack, Vector v, Vector v', VecElem v a,
           VecElem v' (Array n v a), KnownNat (1+n)) =>
          Array 1 v' (Array n v a) -> Array (1+n) v a
-ravel aa =
-  case toList aa of
-    [] -> error "ravel: empty array"
-    [A sh t] -> A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
-    as | badShape sh' -> error $ "ravel: bad shape " ++ show sh'
-       | s : _ <- filter (/= sh) shs ->
-           error $ "ravel: non-conforming inner dimensions: " ++ show [sh, s]
-       | otherwise ->
-           fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
-      where shs@(sh:_) = map shapeL as
-            sh' = length as : sh
+ravel aa = case shapeL aa of
+  [1] | A sh t <- unScalar (index aa 0) ->
+          A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
+  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalar (index aa 0)))
+                              (toList aa)
+  _ -> error "ravel: empty array"
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
@@ -602,11 +597,16 @@ rerank f (A sh t)
 ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
-ravelOuter name osh as@(a : _)
+ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) as
+
+-- As DynamicG's ravelOuterOf.
+{-# INLINE ravelOuterOf #-}
+ravelOuterOf :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+                String -> ShapeL -> ShapeL -> [Array n v a] -> Array m v a
+ravelOuterOf name osh sh as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
   | otherwise = fromVector sh' $ vUnsafeConcatN (product sh') $ map vec as
-  where sh = shapeL a
-        sh' = osh ++ sh
+  where sh' = osh ++ sh
         vec x@(A s _)
           | s == sh = toVector x
           | otherwise = error $

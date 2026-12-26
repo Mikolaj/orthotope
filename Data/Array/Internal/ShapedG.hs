@@ -402,9 +402,11 @@ ravel :: forall sh s v v' a .
          (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
          , Shape sh, KnownNat s) =>
          Array '[s] v' (Array sh v a) -> Array (s:sh) v a
-ravel aa = case toList aa of
-  [A t] -> A (insertUnitsT 0 1 t)  -- one array: a view of it
-  as -> fromVector $ vUnsafeConcatN (sizeT @(s:sh)) $ map toVector as
+ravel aa@(A ta)
+  | natT @s == 1, A t <- unScalarT ta =
+    A (insertUnitsT 0 1 t)  -- one array: a view of it
+  | otherwise = fromVector $ vUnsafeConcatN (sizeT @(s:sh)) $
+                map toVector $ toList aa
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
