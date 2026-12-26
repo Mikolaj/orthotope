@@ -1944,23 +1944,30 @@ zipWith5T sh f t t' t'' t''' t'''' = fromVectorT sh $
 transposeT :: [Int] -> T v a -> T v a
 transposeT is (T ss o v) = T (permute is ss) o v
 
--- Return all subarrays n dimensions down.
--- The shape argument should be a prefix of the array shape.
+-- Return all subarrays n dimensions down.  The shape argument should be a
+-- prefix of the array shape.  They are in row-major order, in one 'build'
+-- walked by 'offsetsT', so that a consumer that folds the list fuses with the
+-- walk.  If an outer dimension is empty, there are none.  If there is no outer
+-- dimension, the walk has one level of extent 1, instead of a separate equation
+-- as in 'outerOffsetsT'.  The consumer's step then has one use, so GHC inlines
+-- there a function given to rerank, and can do its work on the shape of the
+-- subarrays once for all.
 {-# INLINE subArraysT #-}
 subArraysT :: ShapeL -> T v a -> [T v a]
-subArraysT sh ten
-  -- No subarrays: with several dimensions down, those before an extent of 0
-  -- would be walked for none.
-  | _ : _ : _ <- sh, 0 `elem` sh = []
-  | otherwise = sub sh ten []
-  where sub [] t = (t :)
-        sub (n:ns) t = foldr (.) id [sub ns (indexT t i) | i <- [0..n-1]]
+subArraysT sh (T ts o v) = build $ \ cons nil ->
+  if 0 `elem` sh then nil
+  else case innermost (reverse (zipWith Axis ts sh)) of
+    (axis, above) ->
+      let !its = drop (length sh) ts
+      in  offsetsT axis above o (\ p rest -> cons (T its p v) rest) nil
+  where innermost [] = (Axis 0 1, [])
+        innermost (axis : above) = (axis, above)
 
 -- The only subarray n dimensions down of an array whose outer n dimensions all
--- have extent 1.  'subArraysT' would return it too, but it builds a list, with
--- an 'indexT' for each dimension.  Callers bind it with a bang.  Bound lazily,
--- it leaves the caller lazy in the array, and the caller's worker then takes
--- the array boxed and takes it apart in its other branch.
+-- have extent 1.  'subArraysT' would return it too, but by a walk that builds
+-- the axes, their reverse and a lazy list.  Callers bind it with a bang.  Bound
+-- lazily, it leaves the caller lazy in the array, and the caller's worker then
+-- takes the array boxed and takes it apart in its other branch.
 {-# INLINE oneSubArrayT #-}
 oneSubArrayT :: Int -> T v a -> T v a
 oneSubArrayT n (T ts o v) = T (drop n ts) o v
