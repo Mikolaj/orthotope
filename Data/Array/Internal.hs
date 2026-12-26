@@ -1956,6 +1956,15 @@ subArraysT sh ten
   where sub [] t = (t :)
         sub (n:ns) t = foldr (.) id [sub ns (indexT t i) | i <- [0..n-1]]
 
+-- The only subarray n dimensions down of an array whose outer n dimensions all
+-- have extent 1.  'subArraysT' would return it too, but it builds a list, with
+-- an 'indexT' for each dimension.  Callers bind it with a bang.  Bound lazily,
+-- it leaves the caller lazy in the array, and the caller's worker then takes
+-- the array boxed and takes it apart in its other branch.
+{-# INLINE oneSubArrayT #-}
+oneSubArrayT :: Int -> T v a -> T v a
+oneSubArrayT n (T ts o v) = T (drop n ts) o v
+
 -- Reverse the given dimensions.
 {-# INLINE reverseT #-}
 reverseT :: [Int] -> ShapeL -> T v a -> T v a
