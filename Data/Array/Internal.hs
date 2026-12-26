@@ -190,16 +190,6 @@ class Vector v where
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = k (vUnsafeIndex v i)
 
-  -- | 'vUnsafeWithElem' for a continuation that answers False whenever
-  -- the element is unequal to itself, as one comparing it by '==' with every
-  -- element of a view that holds it does ('allSameT').  The instance may
-  -- compare the element with itself before the continuation, which then gives
-  -- the same answer: the default does not, and the boxed vector instance does,
-  -- so that the continuation's comparisons take the element evaluated.
-  vUnsafeWithElemEq :: (VecElem v a, Eq a) => v a -> Int -> (a -> Bool) -> Bool
-  {-# INLINE vUnsafeWithElemEq #-}
-  vUnsafeWithElemEq = vUnsafeWithElem
-
   -- | Whether reading an element can evaluate it, as at a boxed vector, whose
   -- elements are stored unevaluated: the order-free reductions then fold each
   -- run of a view of long runs out of line ('runOutOfLineT'), and 'compareT'
@@ -3145,15 +3135,19 @@ allSameT sh t@(T _ ao v)
   -- scalar broadcast to [3, 3] allocated 152 bytes a call where 32.
   | vLength v == 1 = vUnsafeWithElem v 0 $ \ x -> x == x
   | otherwise =
-    -- Order does not matter, so the unordered parts, which are one slice
-    -- for a dense view under any transposition.  The element at index
-    -- zero sits at the offset, so no slice is held for it.  The fold stops
-    -- at the first element that differs.  The element is read as
-    -- the instance reads it: evaluated at a primitive representation, so
-    -- that it is unboxed once rather than at every comparison, and as stored
-    -- at a boxed one, for == alone to evaluate, which the boxed instance has
-    -- it do once, before the fold.
-    vUnsafeWithElemEq v ao $ \ x ->
+    -- Order does not matter, so the unordered parts, which are one slice for
+    -- a dense view under any transposition.  The element at index zero sits
+    -- at the offset, so no slice is held for it.  The fold stops at the first
+    -- element that differs.  The element is read as the instance reads it:
+    -- evaluated at a primitive representation, so that it is unboxed once
+    -- rather than at every comparison, and as stored at a boxed one, for ==
+    -- alone to evaluate.  Compared with itself first, it is evaluated once,
+    -- before the fold, and the answer is the same, since an element unequal
+    -- to itself makes it False: without, allSameA of [400, 500] equal boxed
+    -- Doubles ran 20 instructions an element where 15, and on a view of runs 24
+    -- where 14, on GHC HEAD 10.1.20261120 (2026-12-15).
+    vUnsafeWithElem v ao $ \ x ->
+      (not (vLazyElems v) || x == x) &&
       let {-# INLINE fold #-}
           fold route = routeFoldT v route (\ s r -> vAll (x ==) s && r)
                                   (\ y r -> x == y && r) True
@@ -3165,11 +3159,11 @@ allSameT sh t@(T _ ao v)
               | otherwise -> fold (RRuns axes o l')
             RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
-        -- Out of line, as 'runOutOfLineT' says.  The element is compared
-        -- with itself before the loop, as the boxed 'vUnsafeWithElemEq' does:
-        -- a bang would evaluate it where == does not, and with neither
-        -- the loop evaluates it at every comparison.  The bang passes the slice
-        -- unboxed, which, being used only after the &&, it would not be.
+        -- Out of line, as 'runOutOfLineT' says.  The element is compared with
+        -- itself before the loop, as above: a bang would evaluate it where ==
+        -- does not, and with neither the loop evaluates it at every comparison.
+        -- The bang passes the slice unboxed, which, being used only after the
+        -- &&, it would not be.
         {-# NOINLINE sameSlice #-}
         sameSlice :: a -> v a -> Bool
         sameSlice x !s = x == x && vAll (x ==) s
