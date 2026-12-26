@@ -34,7 +34,7 @@
 -- INLINABLE, as their types give them, cost the specialisation benchmark up
 -- to 1960 bytes a call (the conversions), 624 (liftA2), 560 (concatOuter)
 -- and 384 (pad); productT, maximumT and minimumT INLINABLE, with
--- Data.Array.Internal.DynamicU's vMaximum and vMinimum, ran productA,
+-- vMaximum and vMinimum of the Unboxed vectors, ran productA,
 -- maximumA and minimumA in up to 1.6 times the instructions, though in up to
 -- 3% fewer at boxed Dynamic and Ranked arrays, and permute without a pragma
 -- ran Ranked transpose in up to 1.08 times.  Those it leaves out keep the
@@ -112,32 +112,167 @@ class Vector v where
   vAll      :: (VecElem v a) => (a -> Bool) -> v a -> Bool
   vAny      :: (VecElem v a) => (a -> Bool) -> v a -> Bool
 
-  {-# INLINABLE vFromListN #-}
-  vFromListN n = vFromList . take n
+  -- The defaults that follow, of methods above, are for an instance over the
+  -- vector package.  Any other instance has to define these methods.
+  --
+  -- Point-free, as are the point-free methods of the instances, for the reason
+  -- at the boxed one in Data.Array.Internal.Dynamic.
+  default vIndex :: (VecElem v a, VG.Vector v a) => v a -> Int -> a
+  {-# INLINE vIndex #-}
+  vIndex = (VG.!)
+  default vLength :: (VecElem v a, VG.Vector v a) => v a -> Int
+  {-# INLINE vLength #-}
+  vLength = VG.length
+  -- Named, for the bang: on GHC HEAD 10.1.20260918 (2026-10-16) the
+  -- specialisation benchmark's boxed and Unboxed foldrA and traverseA and boxed
+  -- fold, foldr, traverse and sequenceA at [3, 3] ran 8 instructions a call
+  -- fewer with it, 0.3 to 1.6%.  A build over the indices, each element read
+  -- as stored, ran as many instructions on boxed toList, foldr and fold on GHC
+  -- HEAD 10.1.20261019 (2026-10-24).
+  default vToList :: (VecElem v a, VG.Vector v a) => v a -> [a]
+  {-# INLINE vToList #-}
+  vToList !v = VG.toList v
+  default vFromList :: (VecElem v a, VG.Vector v a) => [a] -> v a
+  {-# INLINE vFromList #-}
+  vFromList = VG.fromList
+  -- By one foldr, for the reason at 'genericFromListN'.
+  default vFromListN :: (VG.Vector v a) => Int -> [a] -> v a
+  {-# INLINE vFromListN #-}
+  vFromListN = genericFromListN
+  -- vector's replicate, whose elemseq forces an element at vector's
+  -- DoNotUnboxLazy (https://github.com/haskell/vector/issues/575).
+  default vReplicate :: (VecElem v a, VG.Vector v a) => Int -> a -> v a
+  {-# INLINE vReplicate #-}
+  vReplicate = VG.replicate
+  -- The map and the zips write each result over the indices, as the function
+  -- gives it, each element read as stored.  This stands in for the SpecConstr
+  -- that -O1 leaves off, without which the state of vector's own streams, an
+  -- index for each vector and the element held between them, stays boxed.  No
+  -- fusion is given up, as at the Storable instance's map and zips.
+  --
+  -- At boxed elements, on GHC HEAD with vector patched as issue 570 proposes,
+  -- on views of 200000 Doubles, zipWithA to zipWith5A took 0.44 to 0.82 of
+  -- their time at -O1 and rerank2 of zipWithA 0.62; with -fspec-constr,
+  -- 0.94 to 1.03, but zipWith5A, whose stream SpecConstr leaves boxed
+  -- (https://github.com/haskell/vector/issues/579), 0.50 to 0.62, allocating
+  -- 120 bytes an element where 528.  Against vector's map, on GHC HEAD
+  -- 10.1.20261019 (2026-10-21) the specialisation benchmark's forced mapA and
+  -- fmap ran 58 instructions a call fewer at [3, 3] and 6 an element fewer at
+  -- [400, 500], 3.7 to 5.3%.
+  --
+  -- At Unboxed elements vector's zipWith on Doubles allocates 72 bytes an
+  -- element against 8, taking through zipWithA 13 to 15 times as long; and its
+  -- zipWith5 allocates so with -fspec-constr too, 496 bytes an element against
+  -- 8, on GHC HEAD 10.1.20261019 (2026-10-24).  An element is read in ST before
+  -- the function takes it, strictly for the primitive representations and as
+  -- stored for vector's DoNotUnboxLazy, so that such a result holds, until
+  -- forced, the elements its function reads and not the vectors they come from:
+  -- written as 'g i', by a loop of their own or by generate, it held those (the
+  -- test lazyElems_2).  Against that, on GHC HEAD 10.1.20261019 (2026-10-21),
+  -- the specialisation benchmark's forced zipWithA ran 24 instructions a call
+  -- fewer at [3, 3] and 2 an element fewer at [400, 500], 1.5 to 17%, and
+  -- zipWith5A 8 a call fewer, mapA, zipWith3A and zipWith4A as many.  Reading
+  -- each element before the function takes it saves allocation, as at the
+  -- Storable instance, whose figures were measured at both kinds.
+  default vMap :: (VG.Vector v a, VG.Vector v b) => (a -> b) -> v a -> v b
+  {-# INLINE vMap #-}
+  vMap = genericMap ReadAsStored
+  default vZipWith :: (VG.Vector v a, VG.Vector v b, VG.Vector v c)
+                   => (a -> b -> c) -> v a -> v b -> v c
+  {-# INLINE vZipWith #-}
+  vZipWith = genericZipWith ReadAsStored
+  default vZipWith3 :: ( VG.Vector v a, VG.Vector v b, VG.Vector v c
+                       , VG.Vector v d )
+                    => (a -> b -> c -> d) -> v a -> v b -> v c -> v d
+  {-# INLINE vZipWith3 #-}
+  vZipWith3 = genericZipWith3 ReadAsStored
+  default vZipWith4 :: ( VG.Vector v a, VG.Vector v b, VG.Vector v c
+                       , VG.Vector v d, VG.Vector v e )
+                    => (a -> b -> c -> d -> e)
+                    -> v a -> v b -> v c -> v d -> v e
+  {-# INLINE vZipWith4 #-}
+  vZipWith4 = genericZipWith4 ReadAsStored
+  default vZipWith5 :: ( VG.Vector v a, VG.Vector v b, VG.Vector v c
+                       , VG.Vector v d, VG.Vector v e, VG.Vector v f )
+                    => (a -> b -> c -> d -> e -> f)
+                    -> v a -> v b -> v c -> v d -> v e -> v f
+  {-# INLINE vZipWith5 #-}
+  vZipWith5 = genericZipWith5 ReadAsStored
+  default vAppend :: (VecElem v a, VG.Vector v a) => v a -> v a -> v a
+  {-# INLINE vAppend #-}
+  vAppend = (VG.++)
+  -- INLINE: not for fusion; F1 reads no fusion here: VG.concat hands its list
+  -- to vector's fromVectors, which refers to it three times, so it fuses with
+  -- no producer.
+  default vConcat :: (VecElem v a, VG.Vector v a) => [v a] -> v a
+  {-# INLINE vConcat #-}
+  vConcat = VG.concat
+  default vSlice :: (VecElem v a, VG.Vector v a) => Int -> Int -> v a -> v a
+  {-# INLINE vSlice #-}
+  vSlice = VG.slice
+  -- INLINE: see the header of this module, where these two are measured with
+  -- productT, maximumT and minimumT.
+  --
+  -- The maximum and the minimum fold over the indices, in the order of vector's
+  -- foldl1', which stands in for the SpecConstr that -O1 leaves off.  At
+  -- Unboxed elements, on GHC HEAD with vector patched as issue 570 proposes,
+  -- minimumA took 0.67 to 0.72 of its time at -O1 and maximumA as long as with
+  -- vector's own, and with -fspec-constr, on a view of runs, 0.71 and 0.85
+  -- of it, elsewhere as long, vFold folding the runs now.  At Storable ones,
+  -- on GHC HEAD 10.1.20261019 (2026-10-21), the specialisation benchmark's
+  -- forced maximumA and minimumA ran 3 instructions a call fewer at [3, 3] and
+  -- 1 an element fewer at [400, 500], 10 to 12.5%, than through vector's own;
+  -- with vector patched as issues 570, 571 and 575 propose and -fspec-constr
+  -- (2026-10-24) they ran as many but on views of runs and windows, whose
+  -- runs they then folded, 55 to 61 a call more at [3, 3] and 0.06 to 0.07 an
+  -- element more at [400, 500].
+  default vMaximum :: (VG.Vector v a, Ord a) => v a -> a
+  {-# INLINE vMaximum #-}
+  vMaximum v = genericMaximum v
+  default vMinimum :: (VG.Vector v a, Ord a) => v a -> a
+  {-# INLINE vMinimum #-}
+  vMinimum v = genericMinimum v
+  default vUpdate :: (VG.Vector v a) => v a -> [(Int, a)] -> v a
+  {-# INLINE vUpdate #-}
+  vUpdate = genericUpdate
+  -- Written over the indices ('genericZipLoop'), each element as its
+  -- function gives it, by one counter, where vector's generate fills
+  -- through unstream's loop, which keeps the position it writes beside
+  -- the stream's index, two counters always equal that GHC does not merge
+  -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/4470).  Against vector's
+  -- generate the specialisation benchmark's generate of Unboxed elements ran 38
+  -- instructions a call fewer at [3, 3] and 4 an element fewer at [400, 500],
+  -- 2.6 and 3.4%, and with -fspec-constr 28 and 3 fewer, on GHC HEAD
+  -- 10.1.20261019 (2026-10-24), and of boxed ones 21 a call and 2 an element
+  -- fewer, 0.6 to 1.2%, on GHC HEAD 10.1.20261120 (2026-12-26).
+  default vGenerate :: (VG.Vector v a) => Int -> (Int -> a) -> v a
+  {-# INLINE vGenerate #-}
+  vGenerate n g = genericZipLoop (max 0 n) (\ i -> return (g i))
 
   -- | The list's elements in a vector where the list has exactly the given
   -- number of them, and otherwise how its length differs, the list walked
   -- no further than one element past that number.
   vFromListExactN :: (VecElem v a) => Int -> [a] -> Either LengthMismatch (v a)
-  {-# INLINABLE vFromListExactN #-}
-  -- Split at n, not taken to n + 1, which wraps at maxBound.
-  vFromListExactN n xs = case splitAt n xs of
-    (ys, rest) | l < n -> Left (TooShort l)
-               | null rest -> Right (vFromListN n ys)
-               | otherwise -> Left TooLong
-      where !l = length ys
+  default vFromListExactN :: (VG.Vector v a)
+                          => Int -> [a] -> Either LengthMismatch (v a)
+  {-# INLINE vFromListExactN #-}
+  vFromListExactN = genericFromListExactN
 
-  -- | 'vIndex' at an index in bounds, which the instance need not check: the
-  -- default is 'vIndex', and the vector instances read without the check.
+  -- | 'vIndex' at an index in bounds, which the instance need not check.
+  -- The default, for an instance over the vector package, reads without
+  -- the check.
   vUnsafeIndex :: (VecElem v a) => v a -> Int -> a
+  default vUnsafeIndex :: (VG.Vector v a) => v a -> Int -> a
   {-# INLINE vUnsafeIndex #-}
-  vUnsafeIndex = vIndex
+  vUnsafeIndex = VG.unsafeIndex
 
-  -- | 'vSlice' of a slice in bounds, which the instance need not check: the
-  -- default is 'vSlice', and the vector instances slice without the check.
+  -- | 'vSlice' of a slice in bounds, which the instance need not check.
+  -- The default, for an instance over the vector package, slices without
+  -- the check.
   vUnsafeSlice :: (VecElem v a) => Int -> Int -> v a -> v a
+  default vUnsafeSlice :: (VG.Vector v a) => Int -> Int -> v a -> v a
   {-# INLINE vUnsafeSlice #-}
-  vUnsafeSlice = vSlice
+  vUnsafeSlice = VG.unsafeSlice
 
   -- | Materialize a strided view in row-major order, unchecked: the
   -- arguments and the contract are those of 'fillStrided', which checks the
@@ -179,16 +314,16 @@ class Vector v where
 
   -- | Hand the element at an index in bounds to a continuation, read as the
   -- instance chooses.  The list of a view's elements that 'elemsT' builds holds
-  -- what it is handed.  The default hands on 'vUnsafeIndex' unevaluated, a
-  -- thunk holding the vector; the boxed and Unboxed vector instances hand on
-  -- the element as 'Data.Vector.Generic.unsafeIndexM' reads it, which is the
-  -- element stored, unforced, for a boxed vector and for vector's
-  -- DoNotUnboxLazy and an evaluated one for every primitive representation, and
-  -- the Storable one the element read and forced, which fails here for a type
-  -- whose peek can fail.
+  -- what it is handed.  The default, for an instance over the vector package,
+  -- hands on the element as 'Data.Vector.Generic.unsafeIndexM' reads it, which
+  -- is the element stored, unforced, for a boxed vector and for vector's
+  -- DoNotUnboxLazy and an evaluated one for every primitive representation;
+  -- the Storable instance hands on the element read and forced, which fails
+  -- here for a type whose peek can fail.
   vUnsafeWithElem :: (VecElem v a) => v a -> Int -> (a -> r) -> r
+  default vUnsafeWithElem :: (VG.Vector v a) => v a -> Int -> (a -> r) -> r
   {-# INLINE vUnsafeWithElem #-}
-  vUnsafeWithElem v i k = k (vUnsafeIndex v i)
+  vUnsafeWithElem = genericUnsafeWithElem
 
   -- | Whether reading an element can evaluate it, as at a boxed vector, whose
   -- elements are stored unevaluated: the order-free reductions then fold each
@@ -209,15 +344,21 @@ class Vector v where
 
   -- | A vector of n elements, the ith g i, each evaluated to weak head
   -- normal form as it is stored, and an empty one for an n below 0.
-  -- The default lists them.
+  -- The default, for an instance over the vector package, writes them
+  -- by 'genericGenerate''.
   vGenerate' :: (VecElem v a) => Int -> (Int -> a) -> v a
+  default vGenerate' :: (VG.Vector v a) => Int -> (Int -> a) -> v a
   {-# INLINE vGenerate' #-}
-  vGenerate' n g = vFromListN n [ x | i <- [0 .. n - 1], let !x = g i ]
+  vGenerate' = genericGenerate'
 
   -- | The vector with its elements in storage of its own, so that it keeps
   -- alive no longer vector, as a slice of one does.  It can copy a vector that
-  -- is no slice too.  The vector instances copy by 'genericForce'.
+  -- is no slice too.  The default, for an instance over the vector package,
+  -- copies by 'genericForce'.
   vForce :: (VecElem v a) => v a -> v a
+  default vForce :: (VecElem v a, VG.Vector v a) => v a -> v a
+  {-# INLINE vForce #-}
+  vForce = genericForce
 
   -- | The vector of no elements.  The default, a constant, serves the boxed,
   -- Storable and Unboxed vector instances alike.
@@ -227,35 +368,47 @@ class Vector v where
   vEmpty = emptyVector
 
   -- | The zips of views of one shape, each given as a T, into a vector
-  -- in row-major order.  The defaults fill each view by 'toVectorT' and
-  -- zip the vectors; the vector instances walk the views at once by
-  -- 'genericZipWithStrided' and its siblings, filling none.
+  -- in row-major order.  The defaults, for an instance over the vector
+  -- package, walk the views at once by 'genericZipWithStrided' and its
+  -- siblings, each element read as stored; the Storable instance reads
+  -- it forced.
   vZipWithStrided :: (VecElem v a, VecElem v b, VecElem v c)
                   => (a -> b -> c) -> ShapeL -> T v a -> T v b -> v c
+  default vZipWithStrided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c)
+    => (a -> b -> c) -> ShapeL -> T v a -> T v b -> v c
   {-# INLINE vZipWithStrided #-}
-  vZipWithStrided f sh t t' = vZipWith f (toVectorT sh t) (toVectorT sh t')
+  vZipWithStrided = genericZipWithStrided ReadAsStored
   vZipWith3Strided :: (VecElem v a, VecElem v b, VecElem v c, VecElem v d)
                    => (a -> b -> c -> d) -> ShapeL -> T v a -> T v b -> T v c
                    -> v d
+  default vZipWith3Strided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c, VG.Vector v d)
+    => (a -> b -> c -> d) -> ShapeL -> T v a -> T v b -> T v c -> v d
   {-# INLINE vZipWith3Strided #-}
-  vZipWith3Strided f sh t t' t'' =
-    vZipWith3 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+  vZipWith3Strided = genericZipWith3Strided ReadAsStored
   vZipWith4Strided :: (VecElem v a, VecElem v b, VecElem v c, VecElem v d,
                        VecElem v e)
                    => (a -> b -> c -> d -> e) -> ShapeL -> T v a -> T v b
                    -> T v c -> T v d -> v e
+  default vZipWith4Strided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c, VG.Vector v d,
+        VG.Vector v e)
+    => (a -> b -> c -> d -> e) -> ShapeL -> T v a -> T v b -> T v c -> T v d
+    -> v e
   {-# INLINE vZipWith4Strided #-}
-  vZipWith4Strided f sh t t' t'' t''' =
-    vZipWith4 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
-                (toVectorT sh t''')
+  vZipWith4Strided = genericZipWith4Strided ReadAsStored
   vZipWith5Strided :: (VecElem v a, VecElem v b, VecElem v c, VecElem v d,
                        VecElem v e, VecElem v f)
                    => (a -> b -> c -> d -> e -> f) -> ShapeL -> T v a -> T v b
                    -> T v c -> T v d -> T v e -> v f
+  default vZipWith5Strided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c, VG.Vector v d,
+        VG.Vector v e, VG.Vector v f)
+    => (a -> b -> c -> d -> e -> f) -> ShapeL -> T v a -> T v b -> T v c
+    -> T v d -> T v e -> v f
   {-# INLINE vZipWith5Strided #-}
-  vZipWith5Strided f sh t t' t'' t''' t'''' =
-    vZipWith5 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
-                (toVectorT sh t''') (toVectorT sh t'''')
+  vZipWith5Strided = genericZipWith5Strided ReadAsStored
 
   -- | Concatenate runs of padding and views, each view given as its shape
   -- and T and in row-major order, whose sizes sum to the count given first:
@@ -281,13 +434,13 @@ class Vector v where
   vMapStrided f sh t = vMap f (toVectorT sh t)
 
   -- | 'vUpdate' of a vector that nothing else holds, which the instance may
-  -- update in place.  The default is 'vUpdate'; the vector instances write into
-  -- the vector itself by 'genericUnsafeUpdateOwned'.  'updateT' gives it
-  -- 'vForce' of a slice, so an instance that writes in place must copy in
-  -- 'vForce'.
+  -- update in place, as the default does, for an instance over the vector
+  -- package, by 'genericUnsafeUpdateOwned'.  'updateT' gives it 'vForce'
+  -- of a slice, so an instance that writes in place must copy in 'vForce'.
   vUnsafeUpdateOwned :: (VecElem v a) => v a -> [(Int, a)] -> v a
+  default vUnsafeUpdateOwned :: (VG.Vector v a) => v a -> [(Int, a)] -> v a
   {-# INLINE vUnsafeUpdateOwned #-}
-  vUnsafeUpdateOwned = vUpdate
+  vUnsafeUpdateOwned = genericUnsafeUpdateOwned
 
   -- | Concatenate views, each given as its size, shape and T, whose sizes sum
   -- to the count given first, each in row-major order.  The contract is
@@ -312,6 +465,14 @@ instance Vector [] where
   vToList = id
   vFromList = id
   vFromListN = take
+  -- Split at n, not taken to n + 1, which wraps at maxBound.
+  vFromListExactN n xs = case splitAt n xs of
+    (ys, rest) | l < n -> Left (TooShort l)
+               | null rest -> Right ys
+               | otherwise -> Left TooLong
+      where !l = length ys
+  vUnsafeIndex = (!!)
+  vUnsafeWithElem xs i k = k (xs !! i)
   vSingleton = pure
   vReplicate = replicate
   vMap = map
@@ -319,6 +480,15 @@ instance Vector [] where
   vZipWith3 = zipWith3
   vZipWith4 = zipWith4
   vZipWith5 = zipWith5
+  vZipWithStrided f sh t t' = vZipWith f (toVectorT sh t) (toVectorT sh t')
+  vZipWith3Strided f sh t t' t'' =
+    vZipWith3 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+  vZipWith4Strided f sh t t' t'' t''' =
+    vZipWith4 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+                (toVectorT sh t''')
+  vZipWith5Strided f sh t t' t'' t''' t'''' =
+    vZipWith5 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+                (toVectorT sh t''') (toVectorT sh t'''')
   vAppend = (++)
   vConcat = concat
   vFold = foldl'
@@ -338,6 +508,7 @@ instance Vector [] where
           takeN 0 _ = []
           takeN k (y : ys) = y : takeN (k - 1) ys
           takeN _ [] = bad
+  vUnsafeSlice = vSlice
   vSum = sum
   vProduct = product
   vMaximum = maximum
@@ -352,7 +523,9 @@ instance Vector [] where
           LT -> error "vUpdate: violated contract: bad index"
           EQ -> loop (a':as) ias' n  -- the last update at n stays, as in (//)
           GT -> a  : loop as ias  (n+1)
+  vUnsafeUpdateOwned = vUpdate
   vGenerate n f = map f [0 .. n-1]
+  vGenerate' n g = [ x | i <- [0 .. n - 1], let !x = g i ]
   vAll = all
   vAny = any
 
@@ -994,55 +1167,62 @@ genericZipLoop !n g = VG.create $ do
                 go (i + 1)
   go 0
 
--- The map and the zips of the boxed and Unboxed instances: each element read
--- as stored, by unsafeIndexM, and each result written unevaluated, by
--- 'genericZipLoop'; the instances say why.
+-- The map and the zips of the vector instances: each element read by the
+-- mode given first, and each result written as the function gives it, by
+-- 'genericZipLoop'; the defaults of 'vMap' and 'vZipWith' and the Storable
+-- instance say why.
 {-# INLINE genericMap #-}
-genericMap :: (VG.Vector w a, VG.Vector w b) => (a -> b) -> w a -> w b
-genericMap f v = genericZipLoop (VG.length v) $ \ i -> f <$> VG.unsafeIndexM v i
+genericMap :: (VG.Vector w a, VG.Vector w b)
+           => ReadMode -> (a -> b) -> w a -> w b
+genericMap mode f v =
+  genericZipLoop (VG.length v) $ \ i -> f <$> readAtT mode v i
 
 {-# INLINE genericZipWith #-}
 genericZipWith :: (VG.Vector w a, VG.Vector w b, VG.Vector w c)
-               => (a -> b -> c) -> w a -> w b -> w c
-genericZipWith f a b = genericZipLoop (VG.length a `min` VG.length b) $ \ i ->
-  f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i
+               => ReadMode -> (a -> b -> c) -> w a -> w b -> w c
+genericZipWith mode f a b =
+  genericZipLoop (VG.length a `min` VG.length b) $ \ i ->
+    f <$> readAtT mode a i <*> readAtT mode b i
 
 {-# INLINE genericZipWith3 #-}
 genericZipWith3 :: (VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d)
-                => (a -> b -> c -> d) -> w a -> w b -> w c -> w d
-genericZipWith3 f a b c =
+                => ReadMode -> (a -> b -> c -> d) -> w a -> w b -> w c -> w d
+genericZipWith3 mode f a b c =
   genericZipLoop (VG.length a `min` VG.length b `min` VG.length c) $ \ i ->
-    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
+    f <$> readAtT mode a i <*> readAtT mode b i <*> readAtT mode c i
 
 {-# INLINE genericZipWith4 #-}
 genericZipWith4 :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d
                    , VG.Vector w e )
-                => (a -> b -> c -> d -> e) -> w a -> w b -> w c -> w d -> w e
-genericZipWith4 f a b c d =
+                => ReadMode -> (a -> b -> c -> d -> e)
+                -> w a -> w b -> w c -> w d -> w e
+genericZipWith4 mode f a b c d =
   genericZipLoop (VG.length a `min` VG.length b `min` VG.length c
                   `min` VG.length d) $ \ i ->
-    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
-      <*> VG.unsafeIndexM d i
+    f <$> readAtT mode a i <*> readAtT mode b i <*> readAtT mode c i
+      <*> readAtT mode d i
 
 {-# INLINE genericZipWith5 #-}
 genericZipWith5 :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d
                    , VG.Vector w e, VG.Vector w f )
-                => (a -> b -> c -> d -> e -> f)
+                => ReadMode -> (a -> b -> c -> d -> e -> f)
                 -> w a -> w b -> w c -> w d -> w e -> w f
-genericZipWith5 f a b c d e =
+genericZipWith5 mode f a b c d e =
   genericZipLoop (VG.length a `min` VG.length b `min` VG.length c
                   `min` VG.length d `min` VG.length e) $ \ i ->
-    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
-      <*> VG.unsafeIndexM d i <*> VG.unsafeIndexM e i
+    f <$> readAtT mode a i <*> readAtT mode b i <*> readAtT mode c i
+      <*> readAtT mode d i <*> readAtT mode e i
 
 -- The element at an index in bounds, handed on as unsafeIndexM reads it,
--- without the thunk of the read that unsafeIndex leaves: see the boxed
--- instance's vUnsafeWithElem.
+-- without the thunk of the read that unsafeIndex would leave in a list
+-- of a view's elements ('elemsT').  Not forced: an element of vector's
+-- DoNotUnboxLazy can be undefined.
 {-# INLINE genericUnsafeWithElem #-}
 genericUnsafeWithElem :: VG.Vector w a => w a -> Int -> (a -> r) -> r
 genericUnsafeWithElem v i k = case VG.unsafeIndexM v i of Box x -> k x
 
--- A vector of n elements, the ith g i, each forced before it is written.
+-- A vector of n elements, the ith g i, each forced before it is written:
+-- vector's write stores a DoNotUnboxLazy element as it is given.
 {-# INLINE genericGenerate' #-}
 genericGenerate' :: VG.Vector w a => Int -> (Int -> a) -> w a
 genericGenerate' !n g = genericZipLoop (max 0 n) (\ i -> return $! g i)
@@ -1052,9 +1232,10 @@ genericGenerate' !n g = genericZipLoop (max 0 n) (\ i -> return $! g i)
 -- or as stored.
 data ReadMode = ReadForced | ReadAsStored
 
--- An element of a vector, read as the mode says.
+-- An element of a vector, read as the mode says, in the monad of a loop that
+-- writes, or in vector's Box, which a case takes apart.
 {-# INLINE readAtT #-}
-readAtT :: VG.Vector w x => ReadMode -> w x -> Int -> ST s x
+readAtT :: (VG.Vector w x, Monad m) => ReadMode -> w x -> Int -> m x
 readAtT ReadForced v i = let !x = VG.unsafeIndex v i in return x
 readAtT ReadAsStored v i = VG.unsafeIndexM v i
 
@@ -1374,34 +1555,25 @@ genericUnsafeConcatViewsN fillInto n vs = VG.create $ do
 
 -- The function folded over a vector's elements from the index given on, from
 -- the value given, over the indices in the order of vector's foldl', each
--- element read forced.
+-- element read by the mode given first.
 {-# INLINE genericFoldlFrom #-}
-genericFoldlFrom :: VG.Vector w a => (b -> a -> b) -> b -> Int -> w a -> b
-genericFoldlFrom f z !i0 v = go z i0
+genericFoldlFrom :: VG.Vector w a
+                 => ReadMode -> Int -> (b -> a -> b) -> b -> w a -> b
+genericFoldlFrom mode !i0 f z v = go z i0
   where !n = VG.length v
         go !acc !i | i >= n = acc
-                   | otherwise =
-                       let !x = VG.unsafeIndex v i in go (f acc x) (i + 1)
+                   | otherwise = case readAtT mode v i of
+                       Box x -> go (f acc x) (i + 1)
 
 -- The function folded over a non-empty vector from its first element, over the
 -- indices in the order of vector's foldl1', each element read forced.
 {-# INLINE genericFoldl1 #-}
 genericFoldl1 :: VG.Vector w a => (a -> a -> a) -> w a -> a
-genericFoldl1 f v = let !x0 = VG.unsafeIndex v 0 in genericFoldlFrom f x0 1 v
+genericFoldl1 f v =
+  let !x0 = VG.unsafeIndex v 0 in genericFoldlFrom ReadForced 1 f x0 v
 
--- The function folded over a vector's elements from the value given, over the
--- indices in the order of vector's foldl', each element read as stored, as
--- 'genericAll' reads it.
-{-# INLINE genericFoldlStored #-}
-genericFoldlStored :: VG.Vector w a => (b -> a -> b) -> b -> w a -> b
-genericFoldlStored f z v = go z 0
-  where !n = VG.length v
-        go !acc !i | i >= n = acc
-                   | otherwise = case VG.unsafeIndexM v i of
-                       Box x -> go (f acc x) (i + 1)
-
--- The left fold of 'genericFoldlStored', walking the vector's tail rather than
--- an index.
+-- The left fold of 'genericFoldlFrom' over all the elements, each read
+-- as stored, walking the vector's tail rather than an index.
 {-# INLINE genericFoldlTail #-}
 genericFoldlTail :: VG.Vector w a => (b -> a -> b) -> b -> w a -> b
 genericFoldlTail f z v0 = go z v0
@@ -1422,21 +1594,21 @@ genericMinimum v | VG.null v = VG.minimum v
                  | otherwise = genericFoldl1 min v
 
 -- Whether every element, and whether any, satisfies the predicate, each read
--- by index through unsafeIndexM, which hands the predicate the element stored.
+-- by index, by the mode given first.
 {-# INLINE genericAll #-}
-genericAll :: VG.Vector w a => (a -> Bool) -> w a -> Bool
-genericAll q v = go 0
+genericAll :: VG.Vector w a => ReadMode -> (a -> Bool) -> w a -> Bool
+genericAll mode q v = go 0
   where !n = VG.length v
         go !i | i >= n = True
-              | otherwise = case VG.unsafeIndexM v i of
+              | otherwise = case readAtT mode v i of
                   Box x -> q x && go (i + 1)
 
 {-# INLINE genericAny #-}
-genericAny :: VG.Vector w a => (a -> Bool) -> w a -> Bool
-genericAny q v = go 0
+genericAny :: VG.Vector w a => ReadMode -> (a -> Bool) -> w a -> Bool
+genericAny mode q v = go 0
   where !n = VG.length v
         go !i | i >= n = False
-              | otherwise = case VG.unsafeIndexM v i of
+              | otherwise = case readAtT mode v i of
                   Box x -> q x || go (i + 1)
 
 -- The measured-fastest fill for 'vUnsafeFillStrided', written into a buffer
@@ -1879,11 +2051,11 @@ genericUnsafeUpdateOwned v us = VG.create $ do
   mapM_ (\ (i, x) -> VGM.write mv i x) us
   return mv
 
--- The update for the Storable and Unboxed instances' 'vUpdate': as
--- 'genericUnsafeUpdateOwned' on a copy that 'VG.thaw' makes into memory it
--- does not fill first, where 'Data.Vector.Generic.//' copies through clone,
--- which fills a new Storable or unboxed vector with zeros before it copies
--- into it (https://github.com/haskell/vector/issues/571).
+-- The default of 'vUpdate': as 'genericUnsafeUpdateOwned' on a copy
+-- that 'VG.thaw' makes into memory it does not fill first, where
+-- 'Data.Vector.Generic.//' copies through clone, which fills a new
+-- Storable or unboxed vector with zeros before it copies into it
+-- (https://github.com/haskell/vector/issues/571).
 {-# INLINE genericUpdate #-}
 genericUpdate :: VG.Vector w a => w a -> [(Int, a)] -> w a
 genericUpdate v us = VG.create $ do

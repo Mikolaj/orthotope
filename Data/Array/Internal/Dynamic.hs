@@ -74,44 +74,18 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (None, ReadMode(..), ShapeL, Vector(..), constantT,
                             genericAll, genericAny, genericConcatPadN,
-                            genericFillInto, genericFoldlStored, genericForce,
-                            genericFromListExactN, genericFromListN,
-                            genericGenerate', genericMap, genericMapStrided,
-                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
-                            genericUnsafeUpdateOwned, genericUnsafeWithElem,
-                            genericZipWith, genericZipWith3,
-                            genericZipWith3Strided, genericZipWith4,
-                            genericZipWith4Strided, genericZipWith5,
-                            genericZipWith5Strided, genericZipWithStrided,
-                            rnfViewT)
+                            genericFillInto, genericFoldlFrom,
+                            genericMapStrided, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided, rnfViewT)
 import qualified Data.Array.Internal.DynamicG as G
 
 instance Vector V.Vector where
   type VecElem V.Vector = None
-  -- Point-free, as are the point-free methods below: named, they changed
+  -- The point-free methods below are so because, named, they changed
   -- no byte of the specialisation benchmark, its calls saturated, and no
   -- instruction count past 0.5%, on GHC HEAD 10.1.20260918, 2026-10-15, and
   -- grew this module's copies of them from aliases into whole bodies.
-  {-# INLINE vIndex #-}
-  vIndex = (V.!)
-  {-# INLINE vUnsafeIndex #-}
-  vUnsafeIndex = V.unsafeIndex
-  {-# INLINE vLength #-}
-  vLength = V.length
-  -- Named, for the bang: on GHC HEAD 10.1.20260918 (2026-10-16) the
-  -- specialisation benchmark's foldrA, fold, foldr and traversals at [3, 3]
-  -- ran 8 instructions a call fewer with it, 0.3 to 1.6%.  A build over the
-  -- indices, each element read as stored, ran as many instructions on toList,
-  -- foldr and fold on GHC HEAD 10.1.20261019 (2026-10-24).
-  {-# INLINE vToList #-}
-  vToList !a = V.toList a
-  {-# INLINE vFromList #-}
-  vFromList = V.fromList
-  -- By one foldr, for the reason at 'genericFromListN'.
-  {-# INLINE vFromListN #-}
-  vFromListN = genericFromListN
-  {-# INLINE vFromListExactN #-}
-  vFromListExactN = genericFromListExactN
+  --
   -- By MV.replicate rather than by vector's singleton, which fills through its
   -- stream loop: on GHC HEAD 10.1.20260918 (2026-10-16) the specialisation
   -- benchmark's boxed scalar, constant, reduce at [3, 3], rerank2.one and
@@ -130,48 +104,12 @@ instance Vector V.Vector where
   -- ran 18 and 4 to 6 instructions a call more.
   {-# INLINE vSingleton #-}
   vSingleton a = V.create (MV.replicate 1 a)
-  {-# INLINE vReplicate #-}
-  vReplicate = V.replicate
-  -- The map and the zips write each result unevaluated over the indices,
-  -- reading the elements unforced, as vector's own do, whose stream state,
-  -- an index for each vector and the element held between them, stays boxed
-  -- without the SpecConstr of -O2.  On GHC HEAD with vector patched as issue
-  -- 570 proposes, on views of 200000 Doubles, zipWithA to zipWith5A took
-  -- 0.44 to 0.82 of their time at -O1 and rerank2 of zipWithA 0.62; with
-  -- -fspec-constr, 0.94 to 1.03, but zipWith5A, whose stream SpecConstr leaves
-  -- boxed (https://github.com/haskell/vector/issues/579), 0.50 to 0.62,
-  -- allocating 120 bytes an element where 528.  The same loop gained nothing
-  -- for vGenerate, which keeps vector's own.  For the map, against vector's, on
-  -- GHC HEAD 10.1.20261019 (2026-10-21) the specialisation benchmark's forced
-  -- mapA and fmap ran 58 instructions a call fewer at [3, 3] and 6 an element
-  -- fewer at [400, 500], 3.7 to 5.3%.
-  {-# INLINE vMap #-}
-  vMap = genericMap
-  {-# INLINE vZipWith #-}
-  vZipWith = genericZipWith
-  {-# INLINE vZipWith3 #-}
-  vZipWith3 = genericZipWith3
-  {-# INLINE vZipWith4 #-}
-  vZipWith4 = genericZipWith4
-  {-# INLINE vZipWith5 #-}
-  vZipWith5 = genericZipWith5
-  {-# INLINE vAppend #-}
-  vAppend = (V.++)
-  -- INLINE: not for fusion; F1 reads no fusion here: V.concat hands its list to
-  -- vector's fromVectors, which refers to it three times, so it fuses with no
-  -- producer.
-  {-# INLINE vConcat #-}
-  vConcat = V.concat
   -- vFold keeps vector's own: folded over the indices, each element read as
-  -- stored ('genericFoldlStored'), the specialisation benchmark's reduce ran on
+  -- stored ('genericFoldlFrom'), the specialisation benchmark's reduce ran on
   -- GHC HEAD 10.1.20261019 (2026-10-24) 12 instructions a call fewer at [3, 3]
   -- and 2 an element fewer at [400, 500], but with -fspec-constr 15 and 1 more.
   {-# INLINE vFold #-}
   vFold = V.foldl'
-  {-# INLINE vSlice #-}
-  vSlice = V.slice
-  {-# INLINE vUnsafeSlice #-}
-  vUnsafeSlice = V.unsafeSlice
   -- INLINE: under INLINABLE, on GHC 9.14.1.20260916 (2026-10-25), this module's
   -- and Ranked's specialisations of DynamicG's and RankedG's sumA at the boxed
   -- Vector, still overloaded in the element, were exported without an unfolding
@@ -186,10 +124,10 @@ instance Vector V.Vector where
   -- productA ran 10 instructions a call fewer at [3, 3] and 1 an element fewer
   -- at [400, 500], 1.3 and 5.3%, and as many with -fspec-constr.
   {-# INLINE vSum #-}
-  vSum = genericFoldlStored (+) 0
+  vSum = genericFoldlFrom ReadAsStored 0 (+) 0
   -- INLINE: see vSum's.
   {-# INLINE vProduct #-}
-  vProduct = genericFoldlStored (*) 1
+  vProduct = genericFoldlFrom ReadAsStored 0 (*) 1
   -- vMaximum and vMinimum are named, for the bangs: on GHC HEAD 10.1.20260918
   -- (2026-10-17) the specialisation benchmark's maximumA and minimumA ran 13 to
   -- 15 instructions a call fewer with them boxed, up to 4.2%, on every view but
@@ -203,10 +141,6 @@ instance Vector V.Vector where
   vMaximum !a = V.maximum a
   {-# INLINE vMinimum #-}
   vMinimum !a = V.minimum a
-  {-# INLINE vUpdate #-}
-  vUpdate = (V.//)
-  {-# INLINE vGenerate #-}
-  vGenerate = V.generate
   -- vAll and vAny read each element by index through unsafeIndexM, which hands
   -- the predicate the element stored, where unsafeIndex would hand it a thunk
   -- of the read.  On GHC HEAD with vector patched as issue 570 proposes, on
@@ -219,14 +153,9 @@ instance Vector V.Vector where
   -- and on GHC HEAD 10.1.20261120 (2026-12-17) anyA and allA of boxed [3, 3]
   -- views of one slice ran 8 instructions a call more.
   {-# INLINE vAll #-}
-  vAll q !v = genericAll q v
+  vAll q !v = genericAll ReadAsStored q v
   {-# INLINE vAny #-}
-  vAny q !v = genericAny q v
-  -- The element stored, unforced, read through unsafeIndexM, which hands it on
-  -- without the thunk of the read that vUnsafeIndex would leave in a list of a
-  -- view's elements ('elemsT').
-  {-# INLINE vUnsafeWithElem #-}
-  vUnsafeWithElem = genericUnsafeWithElem
+  vAny q !v = genericAny ReadAsStored q v
   {-# INLINE vLazyElems #-}
   vLazyElems _ = True
   -- A loop of its own over the vector's array, rnfArrayFrom, which
@@ -244,9 +173,6 @@ instance Vector V.Vector where
   {-# INLINABLE vRnfSlice #-}
   vRnfSlice !lo !n !v = case V.toArraySlice (V.unsafeSlice lo n v) of
     (arr, off, len) -> rnfArrayFrom off (off + len) arr
-  -- Each element forced as it is written.
-  {-# INLINE vGenerate' #-}
-  vGenerate' = genericGenerate'
   -- The fill's vector is its own buffer, at offset 0, but returned from out
   -- of line its offset reaches the caller as a value, which a loop over the
   -- vector then adds to every index.  Rebuilt here at the literal offset,
@@ -257,10 +183,6 @@ instance Vector V.Vector where
   vUnsafeFillStrided axes !ao !l !v =
     case V.toArraySlice (genericUnsafeFillStrided 5 axes ao l v) of
       (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
-  {-# INLINE vForce #-}
-  vForce = genericForce
-  {-# INLINE vUnsafeUpdateOwned #-}
-  vUnsafeUpdateOwned = genericUnsafeUpdateOwned
   -- vUnsafeConcatViewsN writes each view as the list yields it, which
   -- vUnsafeConcatN below does not.  Against filling each view apart and
   -- concatenating, on GHC HEAD 10.1.20261019 (2026-10-23), it took 0.86 to 0.99
@@ -279,14 +201,6 @@ instance Vector V.Vector where
   vMapStrided f sh t = genericMapStrided ReadAsStored False f sh t
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 5)
-  {-# INLINE vZipWithStrided #-}
-  vZipWithStrided = genericZipWithStrided ReadAsStored
-  {-# INLINE vZipWith3Strided #-}
-  vZipWith3Strided = genericZipWith3Strided ReadAsStored
-  {-# INLINE vZipWith4Strided #-}
-  vZipWith4Strided = genericZipWith4Strided ReadAsStored
-  {-# INLINE vZipWith5Strided #-}
-  vZipWith5Strided = genericZipWith5Strided ReadAsStored
   -- vUnsafeConcatN keeps the default, the vector package's concat but for a
   -- lone vector: on GHC HEAD, copying each vector as the list yields it, as
   -- genericUnsafeConcatN does, took 0.95 to 1.28 times as long on boxed

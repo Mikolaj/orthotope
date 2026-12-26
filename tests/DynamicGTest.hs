@@ -19,8 +19,8 @@
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
 -- Unboxed and list instances of Vector, prop_share at the first three alone
 -- and prop_fromListMax at the list alone: over random views, but for
--- prop_fromVector, prop_rotate, prop_vZipWith, which zips the instances'
--- vectors, prop_arbitrary, over the Arbitrary instance's arrays, prop_longRows,
+-- prop_fromVector, prop_rotate, prop_vZipWith and prop_vUpdate, over vectors,
+-- prop_arbitrary, over the Arbitrary instance's arrays, prop_longRows,
 -- over fixed views of long rows, prop_shortRows, over views of short rows,
 -- prop_ravelOuter, over arrays of fixed inner shapes, and prop_fromListMax,
 -- over a short list; with Int elements, and Word8 ones at Storable and Unboxed,
@@ -108,6 +108,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_vZipWith" (prop_vZipWith @v @a)
+  , testPropertyN "prop_vUpdate" (prop_vUpdate @v @a)
   , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
   ]
 
@@ -643,6 +644,18 @@ prop_vZipWith =
                                      (vec l5))
            === zipWith5 f5 l1 l2 l3 l4 l5
   where gen = choose (0, 4) >>= genElems (-9, 9) :: Gen [a]
+
+-- vUpdate, which no operation calls at a vector instance, makes the changes
+-- given in their order, in a copy: the vector it was given, read again once
+-- the result is evaluated, is as it was.
+prop_vUpdate :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_vUpdate =
+  forAll (choose (1, 4) >>= genElems (-9, 9) :: Gen [a]) $ \ l ->
+  forAll (listOf ((,) <$> choose (0, length l - 1)
+                      <*> (fromIntegral <$> choose (-9, 9 :: Int)))) $ \ us ->
+  let v = I.vFromList l :: v a
+      set ys (i, x) = adjustAt i (const x) ys
+  in  I.vToList (I.vUpdate v us) === foldl set l us .&&. I.vToList v === l
 
 -- The Arbitrary instance's arrays hold as many elements as their shapes say,
 -- and some of them, but not many, are empty.

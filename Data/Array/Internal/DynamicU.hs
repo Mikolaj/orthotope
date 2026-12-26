@@ -13,7 +13,6 @@
 -- limitations under the License.
 
 {-# OPTIONS_GHC -Wno-orphans #-}
-{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
@@ -64,17 +63,9 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
                             genericAny, genericConcatPadN, genericFillInto,
-                            genericFoldlStored, genericFoldlTail, genericForce,
-                            genericFromListExactN, genericFromListN,
-                            genericGenerate', genericMap, genericMapStrided,
-                            genericMaximum, genericMinimum,
-                            genericUnsafeConcatN, genericUnsafeConcatViewsN,
-                            genericUnsafeFillStrided, genericUnsafeUpdateOwned,
-                            genericUnsafeWithElem, genericUpdate,
-                            genericZipLoop, genericZipWith, genericZipWith3,
-                            genericZipWith3Strided, genericZipWith4,
-                            genericZipWith4Strided, genericZipWith5,
-                            genericZipWith5Strided, genericZipWithStrided)
+                            genericFoldlFrom, genericFoldlTail,
+                            genericMapStrided, genericUnsafeConcatN,
+                            genericUnsafeConcatViewsN, genericUnsafeFillStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -82,25 +73,9 @@ type Unbox = V.Unbox
 
 instance Vector V.Vector where
   type VecElem V.Vector = Unbox
-  -- Point-free, as are the point-free methods below, for the reason at the
-  -- boxed instance in Data.Array.Internal.Dynamic.
-  {-# INLINE vIndex #-}
-  vIndex = (V.!)
-  {-# INLINE vUnsafeIndex #-}
-  vUnsafeIndex = V.unsafeIndex
-  {-# INLINE vLength #-}
-  vLength = V.length
-  -- Named, for the bang, as at the boxed instance in
-  -- Data.Array.Internal.Dynamic.
-  {-# INLINE vToList #-}
-  vToList !a = V.toList a
-  {-# INLINE vFromList #-}
-  vFromList = V.fromList
-  -- By one foldr, for the reason at 'genericFromListN'.
-  {-# INLINE vFromListN #-}
-  vFromListN = genericFromListN
-  {-# INLINE vFromListExactN #-}
-  vFromListExactN = genericFromListExactN
+  -- The point-free methods below are so for the reason at the boxed instance
+  -- in Data.Array.Internal.Dynamic.
+  --
   -- By a write into a vector of one element rather than by vector's singleton,
   -- which fills through its stream loop: on GHC HEAD 10.1.20260918 (2026-10-16)
   -- Unboxed scalar, constant, reduce at [3, 3], rerank2.one and single-row
@@ -122,46 +97,6 @@ instance Vector V.Vector where
     v <- MV.unsafeNew 1
     MV.unsafeWrite v 0 a
     return v
-  -- vector's replicate, whose elemseq forces an element at vector's
-  -- DoNotUnboxLazy (https://github.com/haskell/vector/issues/575).
-  {-# INLINE vReplicate #-}
-  vReplicate = V.replicate
-  -- The map and the zips build their result over the indices, which
-  -- stands in for the SpecConstr that -O1 leaves off: without it vector's
-  -- own stream-fused loops allocate per element, a zipWith on Doubles
-  -- 72 bytes an element against 8, taking through zipWithA 13 to 15
-  -- times as long; and vector's zipWith5, whose stream SpecConstr leaves
-  -- boxed (https://github.com/haskell/vector/issues/579), allocates so
-  -- with -fspec-constr too, 496 bytes an element against 8, on GHC HEAD
-  -- 10.1.20261019 (2026-10-24).  They write it by 'genericMap' and its zips, as
-  -- the boxed instance does, each element read in ST before the function takes
-  -- it, strictly for the primitive representations and as stored for vector's
-  -- DoNotUnboxLazy, so that such a result holds, until forced, the elements its
-  -- function reads and not the vectors they come from: written as 'g i', by a
-  -- loop of their own or by generate, it held those (the test lazyElems_2).
-  -- Against that, on GHC HEAD 10.1.20261019 (2026-10-21), the specialisation
-  -- benchmark's forced zipWithA ran 24 instructions a call fewer at [3, 3]
-  -- and 2 an element fewer at [400, 500], 1.5 to 17%, and zipWith5A 8 a call
-  -- fewer, mapA, zipWith3A and zipWith4A as many.  No fusion is given up, and
-  -- reading each element before the function takes it saves allocation, as at
-  -- DynamicS's map and zips, whose figures were measured at both kinds.
-  {-# INLINE vMap #-}
-  vMap = genericMap
-  {-# INLINE vZipWith #-}
-  vZipWith = genericZipWith
-  {-# INLINE vZipWith3 #-}
-  vZipWith3 = genericZipWith3
-  {-# INLINE vZipWith4 #-}
-  vZipWith4 = genericZipWith4
-  {-# INLINE vZipWith5 #-}
-  vZipWith5 = genericZipWith5
-  {-# INLINE vAppend #-}
-  vAppend = (V.++)
-  -- INLINE: not for fusion; F1 reads no fusion here: V.concat hands its list to
-  -- vector's fromVectors, which refers to it three times, so it fuses with no
-  -- producer.
-  {-# INLINE vConcat #-}
-  vConcat = V.concat
   -- vFold and vProduct fold over the indices, each element read as stored, as
   -- vAll and vAny read it, which stands in for the SpecConstr that -O1 leaves
   -- off: against vector's own, on GHC HEAD 10.1.20261019 (2026-10-24) the
@@ -170,11 +105,7 @@ instance Vector V.Vector where
   -- element fewer at [400, 500], 14%, and with -fspec-constr as many, reduce at
   -- [3, 3] 2 more.
   {-# INLINE vFold #-}
-  vFold = genericFoldlStored
-  {-# INLINE vSlice #-}
-  vSlice = V.slice
-  {-# INLINE vUnsafeSlice #-}
-  vUnsafeSlice = V.unsafeSlice
+  vFold = genericFoldlFrom ReadAsStored 0
   -- vSum walks the vector's tail ('genericFoldlTail'), which adds no offset
   -- to an index at each element: folded over the indices and inlined into the
   -- walk of a view's runs, the sum of offset and index took a register that the
@@ -198,76 +129,28 @@ instance Vector V.Vector where
   {-# INLINABLE vSum #-}
   vSum = genericFoldlTail (+) 0
   {-# INLINABLE vProduct #-}
-  vProduct = genericFoldlStored (*) 1
-  -- INLINE: see the header of Data.Array.Internal, where these two are measured
-  -- with productT, maximumT and minimumT.
-  --
-  -- The maximum and the minimum fold over the indices, in the order of vector's
-  -- foldl1': on GHC HEAD with vector patched as issue 570 proposes, minimumA
-  -- took 0.67 to 0.72 of its time at -O1 and maximumA as long as with vector's
-  -- own, and with -fspec-constr, on a view of runs, 0.71 and 0.85 of it,
-  -- elsewhere as long: so they stand in for the SpecConstr that -O1 leaves off,
-  -- vFold folding the runs now.
-  {-# INLINE vMaximum #-}
-  vMaximum v = genericMaximum v
-  -- INLINE and folded as vMaximum is.
-  {-# INLINE vMinimum #-}
-  vMinimum v = genericMinimum v
-  -- Not by (//), for the reason at 'genericUpdate'.
-  {-# INLINE vUpdate #-}
-  vUpdate = genericUpdate
-  -- vGenerate writes over the indices ('genericZipLoop') each element as
-  -- its function gives it, by one counter, where vector's generate fills
-  -- through unstream's loop, which keeps the position it writes beside
-  -- the stream's index, two counters always equal that GHC does not merge
-  -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/4470): against vector's
-  -- generate, on GHC HEAD 10.1.20261019 (2026-10-24) the specialisation
-  -- benchmark's generate ran 38 instructions a call fewer at [3, 3] and 4 an
-  -- element fewer at [400, 500], 2.6 and 3.4%, and with -fspec-constr 28 and 3
-  -- fewer.
-  {-# INLINE vGenerate #-}
-  vGenerate n g = genericZipLoop (max 0 n) (\ i -> return (g i))
+  vProduct = genericFoldlFrom ReadAsStored 0 (*) 1
   -- vAll and vAny read as the boxed instance's do, which stands in for the
-  -- SpecConstr that -O1 leaves off: on GHC HEAD 10.1.20261019 (2026-10-24) with
-  -- vector patched as issues 570, 571 and 575 propose, the specialisation
+  -- SpecConstr that -O1 leaves off: on GHC HEAD 10.1.20261019 (2026-10-24)
+  -- with vector patched as issues 570, 571 and 575 propose, the specialisation
   -- benchmark's allA and anyA ran up to 12 instructions a call fewer at [3, 3]
   -- and up to 1 an element fewer at [400, 500], up to 11%, than through
   -- vector's own, and with -fspec-constr up to 2 a call more at [3, 3].
+  -- Without the bangs of the boxed instance: with them the loop of anyA on a
+  -- large view ended in two jumps, 9 instructions an element where 8, on GHC
+  -- HEAD 10.1.20261120 (2026-12-26).
   {-# INLINE vAll #-}
-  vAll = genericAll
+  vAll = genericAll ReadAsStored
   {-# INLINE vAny #-}
-  vAny = genericAny
-  -- The element at an index in bounds, handed on as unsafeIndexM reads
-  -- it, as the boxed instance reads its own: evaluated for the primitive
-  -- representations, whose reads are strict, and as stored for vector's
-  -- DoNotUnboxLazy, whose elements can be undefined.  Forcing the read, as
-  -- 'V.unsafeIndex' with a bang did, would fail on such an element.
-  {-# INLINE vUnsafeWithElem #-}
-  vUnsafeWithElem = genericUnsafeWithElem
-  -- Each element forced before it is written: vector's write stores
-  -- a DoNotUnboxLazy element as it is given.
-  {-# INLINE vGenerate' #-}
-  vGenerate' = genericGenerate'
+  vAny = genericAny ReadAsStored
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 16
-  {-# INLINE vForce #-}
-  vForce = genericForce
-  {-# INLINE vUnsafeUpdateOwned #-}
-  vUnsafeUpdateOwned = genericUnsafeUpdateOwned
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 16)
   {-# INLINE vMapStrided #-}
   vMapStrided = genericMapStrided ReadAsStored True
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 16)
-  {-# INLINE vZipWithStrided #-}
-  vZipWithStrided = genericZipWithStrided ReadAsStored
-  {-# INLINE vZipWith3Strided #-}
-  vZipWith3Strided = genericZipWith3Strided ReadAsStored
-  {-# INLINE vZipWith4Strided #-}
-  vZipWith4Strided = genericZipWith4Strided ReadAsStored
-  {-# INLINE vZipWith5Strided #-}
-  vZipWith5Strided = genericZipWith5Strided ReadAsStored
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
 
