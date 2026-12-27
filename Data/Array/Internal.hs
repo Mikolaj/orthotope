@@ -188,6 +188,14 @@ class Vector v where
   {-# INLINE vLazyElems #-}
   vLazyElems _ = False
 
+  -- | A vector of n elements, where element i is g i, evaluated to weak head
+  -- normal form before it is stored.  The vector is empty if n is below 0.  The
+  -- default, for an instance over the vector package, is 'genericGenerate''.
+  vGenerate' :: (VecElem v a) => Int -> (Int -> a) -> v a
+  default vGenerate' :: (VG.Vector v a) => Int -> (Int -> a) -> v a
+  {-# INLINE vGenerate' #-}
+  vGenerate' = genericGenerate'
+
   -- | The empty vector.  The default is 'emptyVector', and the boxed, Storable
   -- and Unboxed vector instances all use it.
   vEmpty :: (VecElem v a) => v a
@@ -248,6 +256,7 @@ instance Vector [] where
           EQ -> loop (a':as) ias' n  -- the last update at n stays, as in (//)
           GT -> a  : loop as ias  (n+1)
   vGenerate n f = map f [0 .. n-1]
+  vGenerate' n g = [ x | i <- [0 .. n - 1], let !x = g i ]
   vAll = all
   vAny = any
 
@@ -931,6 +940,12 @@ genericZipLoop !n g = VG.create $ do
                 VGM.unsafeWrite mv i x
                 go (i + 1)
   go 0
+
+-- A vector of n elements, where element i is g i, forced before it is written,
+-- because vector's write stores a DoNotUnboxLazy element as it is.
+{-# INLINE genericGenerate' #-}
+genericGenerate' :: VG.Vector w a => Int -> (Int -> a) -> w a
+genericGenerate' !n g = genericZipLoop (max 0 n) (\ i -> return $! g i)
 
 -- The map of the Unboxed instance and the zips of the boxed and Unboxed ones,
 -- by 'genericZipLoop'.  Each element is read as stored, by unsafeIndexM, and
@@ -2482,8 +2497,7 @@ iterateNT n f x = fromListT [n] $ take n $ iterate f x
 {-# INLINE iotaT #-}
 iotaT :: (Vector v, VecElem v a, Num a) => Int -> T v a
 -- evaluated, as a boxed vGenerate would not
-iotaT n = fromVectorT [n] $
-  vFromListN n [ x | i <- [0 .. n - 1], let !x = fromIntegral i ]
+iotaT n = fromVectorT [n] $ vGenerate' n fromIntegral
 
 -------
 

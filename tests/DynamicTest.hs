@@ -253,6 +253,23 @@ test = testGroup "Dynamic" $
       -- iota stores its elements evaluated, so evaluating the array
       -- evaluates its 1.
       iota_2 = assertWhnfThrowsIn "2" "1 evaluated" (iota 3 :: Array OneFails)
+      -- So does vGenerate', which iota calls, at vector's DoNotUnboxLazy, whose
+      -- write stores an element as it is.
+      iota_3 = assertWhnfThrowsIn "3" "1 evaluated"
+                                  (I.vGenerate' 3 g
+                                     :: VU.Vector (VU.DoNotUnboxLazy Int))
+        where g i =
+                VU.DoNotUnboxLazy (if i == 1 then error "1 evaluated" else i)
+      -- An n below 0 gives vGenerate' no elements, at every instance.
+      iota_4 = assertEqual "4" (0, 0, 0, 0)
+                 ( V.length (I.vGenerate' (-1) id :: V.Vector Int)
+                 , VS.length (I.vGenerate' (-1) id :: VS.Vector Int)
+                 , VU.length (I.vGenerate' (-1) id :: VU.Vector Int)
+                 , length (I.vGenerate' (-1) id :: [Int]) )
+      -- At a list, too, vGenerate' evaluates each element.
+      iota_5 = assertWhnfThrowsIn "5" "1 evaluated"
+                                  (length (I.vGenerate' 3 g :: [Int]))
+        where g i = if i == 1 then error "1 evaluated" else i
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast [0] [3,2] (index a1 0)))
       broadcast_2 = assertEqual "2" [7,7,7,7,7,7]
@@ -958,6 +975,9 @@ test = testGroup "Dynamic" $
         , testCase "generate_1" generate_1
         , testCase "iota_1" iota_1
         , testCase "iota_2" iota_2
+        , testCase "iota_3" iota_3
+        , testCase "iota_4" iota_4
+        , testCase "iota_5" iota_5
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
