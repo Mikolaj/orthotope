@@ -972,7 +972,9 @@ shapesRangeT differ none range sh@(n1 : sh1) (m1 : sh1') x y
         | n2 /= m2 -> differ
         | T [s1, s2] ao _ <- x, T [t1, t2] _ _ <- y ->
           if s1 == t1 && s2 == t2
-          then fromRange (range3T n1 s1 n2 s2 1 1 ao)
+          -- inline: called here as elsewhere, inlined in the last phase
+          -- alone, == of some small arrays runs 2 or 3 instructions more.
+          then fromRange (inline range3T n1 s1 n2 s2 1 1 ao)
           else none
       _ | sh1 /= sh1' -> differ
         | strides x == strides y -> fromRange (readRangeT sh x)
@@ -1009,7 +1011,12 @@ stridesRangeT sh x y | strides x == strides y = readRangeT sh x
 -- extent 1 or stride 0 reaches nothing, and the axes read one part if each
 -- stride is at most one more than the reach of the axes of smaller strides,
 -- equal strides ordered by position.
-{-# INLINE range3T #-}
+--
+-- INLINE [0], and not INLINE, so that the simplifier meets a call in its runs
+-- before the last phase: with INLINE it simplified the test in each of them,
+-- and GHC took 12% more instructions compiling this module and a third more
+-- compiling Data.Array.Convert (GHC HEAD 10.1.20261120, 2026-12-27).
+{-# INLINE [0] range3T #-}
 range3T :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Range
 range3T n1 !s1 n2 !s2 n3 !s3 ao
   | n1 == 0 || n2 == 0 || n3 == 0 = EmptyRange
