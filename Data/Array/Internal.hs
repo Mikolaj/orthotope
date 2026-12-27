@@ -172,13 +172,14 @@ class Vector v where
 
   -- | Apply a continuation to the element at an index that is in bounds, which
   -- the instance need not check.  The instance chooses how the element is read.
-  -- The default passes 'vIndex' unevaluated, a thunk that keeps the vector
-  -- alive wherever it is stored.  The boxed and Unboxed vector instances pass
-  -- the element that the vector stores, which stays unforced for a boxed vector
-  -- and for vector's DoNotUnboxLazy.  The Storable instance forces the element.
+  -- The default passes 'vUnsafeIndex' unevaluated, a thunk that keeps the
+  -- vector alive wherever it is stored.  The boxed and Unboxed vector instances
+  -- pass the element that the vector stores, which stays unforced for a boxed
+  -- vector and for vector's DoNotUnboxLazy.  The Storable instance forces the
+  -- element.
   vUnsafeWithElem :: (VecElem v a) => v a -> Int -> (a -> r) -> r
   {-# INLINE vUnsafeWithElem #-}
-  vUnsafeWithElem v i k = k (vIndex v i)
+  vUnsafeWithElem v i k = k (vUnsafeIndex v i)
 
   -- | Whether reading an element can evaluate it.  That is so at a boxed
   -- vector, whose elements can be stored unevaluated.  'reduceT' chooses its
@@ -337,7 +338,7 @@ instance NFData (v a) => NFData (T v a)
 {-# INLINE rnfViewT #-}
 rnfViewT :: (Vector v, VecElem v a, NFData (v a)) => ShapeL -> T v a -> ()
 rnfViewT sh t@(T ss _ v) = rnf ss `seq` case readRangeT sh t of
-  Range lo n -> rnf (vSlice lo n v)
+  Range lo n -> rnf (vUnsafeSlice lo n v)
   NoRange | 0 `elem` sh -> ()
           | otherwise -> let (_, rsh, r) = dropBroadcastT sh t
                          in  rnf (toVectorListT rsh r)
@@ -1422,12 +1423,13 @@ toVectorListT sh a@(T _ _ v) = build $ \cons nil ->
 
 -- The slice of the vector for an 'RSlice' route, at an offset and of a length,
 -- or the vector if the slice is all of it, so that the conversion of a dense
--- array allocates no new header.
+-- array allocates no new header.  The length is enough to recognize that, as at
+-- 'routeSlicesT'.
 {-# INLINE wholeOrSliceT #-}
 wholeOrSliceT :: (Vector v, VecElem v a) => Int -> Int -> v a -> v a
 wholeOrSliceT ao l v
-  | ao == 0 && vLength v == l = v
-  | otherwise = vSlice ao l v
+  | vLength v == l = v
+  | otherwise = vUnsafeSlice ao l v
 
 -- The view as a slice of its vector, if its elements lie there one after
 -- another in the linearization order.  An empty view gives Nothing, because its
@@ -1437,7 +1439,7 @@ sliceOfT :: (Vector v, VecElem v a) => ShapeL -> T v a -> Maybe (v a)
 sliceOfT sh (T ats ao v)
   | l <= 0 = Nothing
   | vLength v == l = Just v
-  | otherwise = Just $ vSlice ao l v
+  | otherwise = Just $ vUnsafeSlice ao l v
   where !l = denseSize sh ats
         -- The size of a view of the given shape and strides, if its elements
         -- lie one after another in the linearization order, and otherwise -1.
@@ -1459,14 +1461,15 @@ sliceOfT sh (T ats ao v)
 -- before the consumer.  Its loop would then take the fields of the vector
 -- as parameters of that join point and store them on the stack each time it
 -- evaluates a boxed element, and a list of the result would hold a thunk that
--- selects the vector.
+-- selects the vector.  A slice as long as its vector starts at 0, so the length
+-- is enough to recognize it.
 {-# INLINE routeSlicesT #-}
 routeSlicesT :: (Vector v, VecElem v a)
              => v a -> Route -> (v a -> b -> b) -> b -> b
 routeSlicesT v route cons nil = case route of
   RSlice ao l
-    | ao == 0 && vLength v == l -> cons v nil
-    | otherwise -> cons (vSlice ao l v) nil
+    | vLength v == l -> cons v nil
+    | otherwise -> cons (vUnsafeSlice ao l v) nil
   RRuns axes ao _ -> runSlicesT axes ao v cons nil
   RFill axes ao l ->
     -- No slice can be taken, so 'vUnsafeFillStrided' fills the result.  Its
@@ -1563,13 +1566,18 @@ insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
--- vector in that order, 'vForce' copies the part, and otherwise 'toVectorT'
--- puts the elements into a new vector.
+-- vector in that order, 'vForce' copies the part, and otherwise the elements
+-- are put into a new vector as in 'toVectorT'.  'nonEmptyVectorT' does that.
+-- It never returns a slice here, because 'sliceOfT' found none.  With a test
+-- for the whole vector in its place, on GHC HEAD 10.1.20261120 (2026-12-27),
+-- force of small arrays ran up to 16 more instructions.
 {-# INLINE forceT #-}
 forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
 forceT sh t = fromVectorT sh $ case sliceOfT sh t of
   Just v -> vForce v
-  Nothing -> sizedVectorT sh (shapeSizeT sh) t
+  Nothing | l == 0 -> vEmpty
+          | otherwise -> nonEmptyVectorT sh l t
+    where !l = shapeSizeT sh
 
 -- The vector of a route: one slice of the vector, or the view filled as one
 -- vector, also if it consists of runs.
@@ -1928,7 +1936,7 @@ mapT sh f t = convertT sh (vMap f) (\ rsh r -> vMap f (toVectorT rsh r)) t
 convertT :: (Vector v, VecElem v a, Vector w, VecElem w b)
          => ShapeL -> (v a -> w b) -> (ShapeL -> T v a -> w b) -> T v a -> T w b
 convertT sh g _ t@(T ss o v) | Range lo n <- readRangeT sh t =
-  T ss (o - lo) (g (vSlice lo n v))
+  T ss (o - lo) (g (vUnsafeSlice lo n v))
 convertT sh _ _ _ | 0 `elem` sh = emptyT sh
 convertT sh _ gs t = broadcastT bs $ fromVectorT rsh $ gs rsh r
   where (bs, rsh, r) = dropBroadcastT sh t
@@ -2257,7 +2265,7 @@ allSameT sh t@(T _ ao v)
     -- GHC HEAD 10.1.20261120 (2026-12-12).
     x == x && unorderedFoldT (\ s r -> vAll (x ==) s && r)
                              (\ s r -> sameSlice s && r) True sh t
-  where x = vIndex v ao
+  where x = vUnsafeIndex v ao
         -- Out of line, for the reason given at 'unorderedPartsT'.
         {-# NOINLINE sameSlice #-}
         sameSlice s = vAll (x ==) s
@@ -2430,7 +2438,8 @@ productT = unorderedPartsT (\ acc x -> acc * vProduct x) 1
 -- maximum replaces, so it is evaluated but never compared.  Through the list,
 -- on GHC HEAD 10.1.20261120 (2026-12-19), maximumA of 500 runs of 2 Storable
 -- elements ran 3.3 times the instructions.  A view that is one vector, a slice
--- or a fill, is reduced as that vector.
+-- or a fill, is reduced as that vector.  The whole vector is reduced as a slice
+-- too, as at 'nonEmptyVectorT'.
 {-# INLINE maximumT #-}
 maximumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
 maximumT sh t = extremumT "maximumT" max vMaximum sh t
@@ -2448,9 +2457,9 @@ extremumT :: (Vector v, VecElem v a) =>
 extremumT name op vop sh t@(T _ _ v)
   | l == 0 = error $ name ++ ": violated contract: empty view"
   | otherwise = case unorderedRouteT sh l t of
-      RSlice o n -> vop (wholeOrSliceT o n v)
+      RSlice o n -> vop (vUnsafeSlice o n v)
       RFill axes o n -> vop (vUnsafeFillStrided axes o n v)
-      RRuns axes o _ -> let !x0 = vIndex v o
+      RRuns axes o _ -> let !x0 = vUnsafeIndex v o
                         in  runSlicesT axes o v step (\ _ acc -> acc) False x0
   where !l = product sh
         {-# INLINE step #-}
