@@ -1255,8 +1255,10 @@ prop_lazy v@(View sh _) =
 
 -- The reductions of views of runs of 32 elements or more agree with the list's.
 -- The views are a slice of columns, whose runs lie apart, and a window, whose
--- runs overlap.  The elements are random, or zeros or ones with at most one
--- changed.  The ones give products other than 0 and an allA that holds.
+-- runs overlap.  A view of such rows of every second element, with larger
+-- elements between them, is tested too.  The elements are random, or zeros or
+-- ones with at most one changed.  The ones give products other than 0 and an
+-- allA that holds.
 prop_longRuns :: Property
 prop_longRuns =
   forAll (choose (1, 4)) $ \ r ->
@@ -1266,7 +1268,10 @@ prop_longRuns =
   forAll (choose (0, r * (n + k))) $ \ i ->
   forAll (choose (0, 3)) $ \ t ->
   let views ys = let a = fromList [r, n + k] ys :: Array Int
-                 in  [slice [(0, r), (k, n)] a, window [n] (index a (r - 1))]
+                     b = fromList [r, n + k, 2] (concatMap (: [4]) ys)
+                 in  [ slice [(0, r), (k, n)] a, window [n] (index a (r - 1))
+                     , slice [(0, r), (k, n)] (index (transpose [2, 0, 1] b) 0)
+                     ]
       raised y = [ if j == i then y + 1 else y | j <- [0 .. r * (n + k) - 1] ]
       check x = let l = toList x
                 in  sumA x === sum l .&&. productA x === product l
