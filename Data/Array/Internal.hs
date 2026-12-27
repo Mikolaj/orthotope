@@ -1957,11 +1957,12 @@ toUnorderedVectorListT sh a@(T _ _ v) = build $ \cons nil ->
 
 -- Whether a reduction folds each run of a view of runs, and 'foldRowsT' each
 -- row of a strided view too, in a function out of line, as 'unorderedPartsT'
--- and 'foldRowsT' say, instead of in the walk.  Short runs are folded in
--- the walk, because a call a run costs more than it saves: on GHC HEAD
--- 10.1.20261120 (2026-12-19), with one, anyA of 500 runs of 2 Storable elements
--- ran 1.7 times the instructions.  The threshold is not measured between runs
--- of 3 and of 500.
+-- and 'foldRowsT' say, instead of in the walk.  'extremumT' folds every run in
+-- the walk, and by this it chooses how to recognize the first run.  Short runs
+-- are folded in the walk, because a call a run costs more than it saves: on GHC
+-- HEAD 10.1.20261120 (2026-12-19), with one, anyA of 500 runs of 2 Storable
+-- elements ran 1.7 times the instructions.  The threshold is not measured
+-- between runs of 3 and of 500.
 {-# INLINE runOutOfLineT #-}
 runOutOfLineT :: Axes -> Bool
 runOutOfLineT (Axes _ n _) = longRowT n
@@ -2617,15 +2618,16 @@ sumT = unorderedPartsT (\ acc x -> acc + vSum x) (+) 0
 productT :: (Vector v, VecElem v a, Num a) => ShapeL -> T v a -> a
 productT = unorderedPartsT (\ acc x -> acc * vProduct x) (*) 1
 
--- Note: assumes max is commutative&associative.  The maxima of the runs
--- of a view are folded in the order in which 'maximum' folds their list,
--- without building it.  The first run is recognized by a flag that the walk
--- carries.  The element at the offset only starts the accumulator, which the
--- first maximum replaces, so it is evaluated but never compared.  Through
--- the list, on GHC HEAD 10.1.20261120 (2026-12-19), maximumA of 500 runs of
--- 2 Storable elements ran 3.3 times the instructions.  A view that is one
--- slice is reduced as a slice, even if the slice is the whole vector, as at
--- 'nonEmptyVectorT'.  Any other view is walked, without filling a vector.
+-- Note: assumes max is commutative&associative.  The maxima of the runs of a
+-- view are folded in the order in which 'maximum' folds their list, without
+-- building it.  The first run is recognized by a flag that the walk carries or,
+-- among short runs, by its position.  The element at the offset only starts
+-- the accumulator, which the first maximum replaces, so it is evaluated but
+-- never compared.  Through the list, on GHC HEAD 10.1.20261120 (2026-12-19),
+-- maximumA of 500 runs of 2 Storable elements ran 3.3 times the instructions.
+-- A view that is one slice is reduced as a slice, even if the slice is the
+-- whole vector, as at 'nonEmptyVectorT'.  Any other view is walked, without
+-- filling a vector.
 {-# INLINE maximumT #-}
 maximumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
 maximumT sh t = extremumT "maximumT" max vMaximum sh t
@@ -2653,8 +2655,23 @@ extremumT name op vop sh t@(T _ _ v)
                               (\ p k !acc ->
                                  vUnsafeWithElem v p (\ x -> k (op acc x)))
                               id x0
-      RRuns axes o _ -> let !x0 = vUnsafeIndex v o
-                        in  runSlicesT axes o v step (\ _ acc -> acc) False x0
+      RRuns axes@(Axes _ n (InnerFirst outer)) o _
+        | runOutOfLineT axes -> let !x0 = vUnsafeIndex v o
+                                in  runSlicesT axes o v step (\ _ acc -> acc)
+                                               False x0
+        -- The first run is recognized by its position, because every stride of
+        -- 'cellsRouteT' is positive.  With the flag of step instead, maximumA
+        -- of 500 runs of 2 ran 10% more instructions at boxed elements and
+        -- 24 to 32% at the others, on GHC HEAD 10.1.20261120 (2026-12-27).
+        -- In longer runs the test of the position gains nothing.  With it,
+        -- maximumA of a large Unboxed view ran 20% more, because the loop over
+        -- a run has one more variable live across it.
+        | otherwise -> let !x0 = vUnsafeIndex v o
+                       in  outerOffsetsT outer o
+                             (\ p k !acc ->
+                                let !m = vop (vUnsafeSlice p n v)
+                                in  k (if p == o then m else op acc m))
+                             id x0
   where !l = product sh
         {-# INLINE step #-}
         step s k = \ started !acc -> let !m = vop s
