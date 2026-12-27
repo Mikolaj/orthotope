@@ -156,6 +156,8 @@ instance Vector V.Vector where
   vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
+  {-# INLINE vLazyElems #-}
+  vLazyElems _ = True
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }

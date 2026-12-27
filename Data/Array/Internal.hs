@@ -43,7 +43,7 @@ import Data.Proxy
 import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
-import GHC.Exts (Constraint, SpecConstrAnnotation(..), build)
+import GHC.Exts (Constraint, SpecConstrAnnotation(..), build, lazy)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
 import Test.QuickCheck (Gen, choose, shuffle, sized)
@@ -179,6 +179,14 @@ class Vector v where
   vUnsafeWithElem :: (VecElem v a) => v a -> Int -> (a -> r) -> r
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = k (vIndex v i)
+
+  -- | Whether reading an element can evaluate it.  That is so at a boxed
+  -- vector, whose elements can be stored unevaluated.  'reduceT' chooses its
+  -- loops by it.  The other instances have the default, False, even the list
+  -- instance, although the elements of a list can be unevaluated too.
+  vLazyElems :: v a -> Bool
+  {-# INLINE vLazyElems #-}
+  vLazyElems _ = False
 
   -- | The empty vector.  The default is 'emptyVector', and the boxed, Storable
   -- and Unboxed vector instances all use it.
@@ -1075,8 +1083,8 @@ data Route
   | RFill Axes !Int !Int
       -- ^ Any other canonical view, whose uniform run length is one.  The
       -- conversions to vectors fill one vector of the count from it, and
-      -- 'toListT' and the comparisons walk it an element at a time, from the
-      -- start.
+      -- 'toListT', 'reduceT' and the comparisons walk it an element at a time,
+      -- all from the start.
 
 -- By measurement, the axes are a strict field in 'RRuns' and a lazy one in
 -- 'RFill'.  On the specialisation benchmark's small arrays, on GHC HEAD
@@ -1782,19 +1790,18 @@ toUnorderedVectorListT sh a@(T _ _ v) = build $ \cons nil ->
 -- between runs of 3 and of 500.
 {-# INLINE runOutOfLineT #-}
 runOutOfLineT :: Axes -> Bool
-runOutOfLineT (Axes _ n _) = n >= 32
+runOutOfLineT (Axes _ n _) = longRowT n
 
 -- The left fold by f from z over the parts of the vector that a view's
 -- unordered route reads: the one slice, each run, or the view filled as one
 -- vector.
 --
--- Each part, except a short run ('runOutOfLineT'), is folded in a function
--- out of line, as 'reduceT' folds its slices.  Fused into the walk of
--- the runs, the loop over the elements of a part had the variables
--- of the walk live across it.  Fused into a caller's loop, as in the
--- rows of rerank, it returned a boxed result from an exit whose heap
--- check GHC places at the loop's head, where it runs at every element
--- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25642).  On GHC HEAD
+-- Each part, except a short run ('runOutOfLineT'), is folded in a function out
+-- of line.  Fused into the walk of the runs, the loop over the elements of a
+-- part had the variables of the walk live across it.  Fused into a caller's
+-- loop, as in the rows of rerank, it returned a boxed result from an exit
+-- whose heap check GHC places at the loop's head, where it runs at every
+-- element (https://gitlab.haskell.org/ghc/ghc/-/work_items/25642).  On GHC HEAD
 -- 10.1.20261120 (2026-12-19), sumA of large boxed views of runs then ran up to
 -- 68% more instructions, and rerank of large Unboxed views up to 59% more.  The
 -- functions take a part by its offset, or the view by its axes, and capture the
@@ -2058,24 +2065,138 @@ reverseT rs sh (T ats ao v) = T rts ro v
         rev _ _ _ =
           error "checkedT: violated contract: not one stride per dimension"
 
--- Reduction of all array elements.  The result is evaluated before the array
--- holds it.  A boxed array would otherwise hold the unevaluated fold, and with
--- it the vector of the array reduced.
+-- Whether a run or a row is long enough for a call of a function that folds it
+-- to pay, as 'runOutOfLineT' says.
+{-# INLINE longRowT #-}
+longRowT :: Int -> Bool
+longRowT n = n >= 32
+
+-- Reduction of all array elements, in row-major order, which the function may
+-- need.  If 'toVectorListT' would have to fill the view into one vector, its
+-- elements are folded directly, by a loop chosen by its rows.
+--
+-- A long row ('longRowT') is folded by a separate function, out of line.  A
+-- loop inside the walk of the rows has the state of that walk live too, and
+-- a call of a function that GHC does not know saves it at every element.  At
+-- evaluated elements a known function gains nothing and pays for the call.
+-- 'row' therefore takes the function as an argument and leaves the choice to
+-- GHC.  GHC counts the body as smaller for a known argument, inlines it there,
+-- and calls it for an unknown one.  If GHC chooses otherwise, as it may in
+-- deeply nested code, the result is the same.
+--
+-- A slice and long runs are folded in the same way, at a boxed vector as
+-- rows of stride 1 and at another by 'run', which like 'row' is inlined
+-- only at a known function.  'longRow' runs to the offset at which the
+-- row ends, so it needs a test for a row of stride 0.  It takes a boxed
+-- slice of any length.  Folded by 'vFold' here, a dense array [3, 3]
+-- of Doubles ran 6 to 7% more instructions, because the loop's exit
+-- boxes the result and GHC checks the heap for that at every element
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25642; GHC HEAD
+-- 10.1.20261120, 2026-12-29).
+--
+-- 'elemsT' folds short rows under one outer axis.  With the function below,
+-- reduce of small views of such rows ran 5 to 12 more instructions a call, and
+-- 24 to 55 more with a function GHC does not know (GHC HEAD 10.1.20261120,
+-- 2026-12-29).  Under more axes, a function out of line folds each block of
+-- short rows, and the odometer has one level less to step and to allocate.
+--
+-- 'block' is bound inside 'blocks', which is called only in tail position,
+-- as a join point, so that no other route allocates the closure that 'block'
+-- has for a function GHC does not know.  'longRow' is bound beside the routes
+-- instead.  One slice and one row then call it without the test of the axes
+-- that 'rows' would make, which saves 4 to 8 instructions a call on small boxed
+-- arrays.  With a function GHC does not know, the closure of 'longRow' costs
+-- small boxed views of runs, or of rows under an axis, 7 to 40 more (GHC HEAD
+-- 10.1.20261120, 2026-12-29).
+--
+-- The element of the result is evaluated with the array.  A boxed array would
+-- otherwise hold the unevaluated fold, and with it the vector of the array
+-- reduced.  At a boxed vector ('vLazyElems') the fold is evaluated first,
+-- through 'lazy'.  With only @scalarT $!@, GHC makes the array in the exit of
+-- the fold's loops, which then take the accumulator boxed and allocate 16 bytes
+-- an element.  At any other vector the fold goes without 'lazy', because that
+-- costs its loops instructions.
 {-# INLINE reduceT #-}
-reduceT :: (Vector v, VecElem v a) =>
+reduceT :: forall v a. (Vector v, VecElem v a) =>
            ShapeL -> (a -> a -> a) -> a -> T v a -> T v a
-reduceT sh f z a = scalarT $! foldl' foldSlice z (toVectorListT sh a)
-  where -- Out of line.  Otherwise the loop over the elements of a slice, which
-        -- calls f, would be inside the walk of the runs of 'toVectorListT',
-        -- with the variables of the walk live across every call, and would
-        -- return a boxed result (see 'unorderedPartsT').  With the fold inlined
-        -- in each arm of the route, the specialisation benchmark's reduce ran
-        -- up to 50% more instructions on large boxed arrays, and up to 15% more
-        -- on large arrays of any kind if GHC does not know f, but up to 37%
-        -- fewer on arrays two elements wide and up to 42 fewer a call on most
-        -- small ones, on GHC HEAD 10.1.20261120 (2026-12-22).
-        {-# NOINLINE foldSlice #-}
-        foldSlice acc x = vFold f acc x
+reduceT sh f !z a@(T _ _ v)
+  | l == 0 = scalarT z
+  | otherwise = scalarT $! (if vLazyElems v then lazy e else e)
+  where !l = product sh
+        e = case routeT sh l a of
+          RFill (Axes t n (InnerFirst outer)) ao _ ->
+            case outer of
+              [] | vLazyElems v -> longRow z t n ao v
+                 | otherwise -> row z t n ao v f
+              [axis]
+                | not (longRowT n) ->
+                  foldl' f z (build $ \cons nil ->
+                    elemsT (Axes t n (InnerFirst [axis])) ao v cons nil)
+              axis@(Axis s d) : above
+                | longRowT n, vLazyElems v -> rows t n outer ao
+                | longRowT n ->
+                  offsetsT axis above ao
+                           (\o k !acc -> k (row acc t n o v f)) id z
+                | otherwise ->
+                  let {-# NOINLINE blocks #-}
+                      blocks :: Int -> a
+                      blocks !start =
+                        outerOffsetsT above start
+                          (\o k !acc -> k (block acc o d t v s n)) id z
+                      {-# NOINLINE block #-}
+                      block :: a -> Int -> Int -> Int -> v a -> Int -> Int -> a
+                      block !acc0 !start !d' !t' !v' !s' !n' =
+                        next d' start acc0
+                        where
+                          next !j !o0 !acc
+                            | j > (0 :: Int) = go n' o0 acc
+                            | otherwise = acc
+                            where
+                              go !i !o !x
+                                | i > 0 = vUnsafeWithElem v' o
+                                            (go (i - 1) (o + t') . f x)
+                                | otherwise = next (j - 1) (o0 + s') x
+                  in  blocks ao
+          RSlice o n
+            | vLazyElems v -> longRow z 1 n o v
+            | otherwise -> run z n o v f
+          RRuns axes@(Axes _ n (InnerFirst outer)) o l'
+            | not (longRowT n) -> slices (RRuns axes o l')
+            | vLazyElems v -> rows 1 n outer o
+            | otherwise ->
+              outerOffsetsT outer o (\p k !acc -> k (run acc n p v f)) id z
+        {-# INLINE slices #-}
+        slices :: Route -> a
+        slices route =
+          routeSlicesT v route (\u k !acc -> k (vFold f acc u)) id z
+        {-# INLINABLE row #-}
+        row :: a -> Int -> Int -> Int -> v a -> (a -> a -> a) -> a
+        row !acc !t !n !start !v' g = go n start acc
+          where
+            go !i !o !x
+              | i > 0 = vUnsafeWithElem v' o (go (i - 1) (o + t) . g x)
+              | otherwise = x
+        {-# INLINABLE run #-}
+        run :: a -> Int -> Int -> v a -> (a -> a -> a) -> a
+        run !acc !n !start !v' g = go start acc
+          where
+            !end = start + n
+            go !o !x
+              | o < end = vUnsafeWithElem v' o (go (o + 1) . g x)
+              | otherwise = x
+        rows :: Int -> Int -> [Axis] -> Int -> a
+        rows !t !n outer !start =
+          outerOffsetsT outer start (\o k !acc -> k (longRow acc t n o v)) id z
+        {-# NOINLINE longRow #-}
+        longRow :: a -> Int -> Int -> Int -> v a -> a
+        longRow !acc !t !n !start !v'
+          | t == 0 = row acc t n start v' f
+          | otherwise = go start acc
+          where
+            !end = start + n * t
+            go !o !x
+              | o /= end = vUnsafeWithElem v' o (go (o + t) . f x)
+              | otherwise = x
 
 -- Right fold via toListT.  If f is strict in its second argument, as (+) is,
 -- the stack grows by a frame an element on an 'RSlice' and on an 'RFill' with

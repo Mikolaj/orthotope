@@ -1077,6 +1077,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_toListLazy" prop_toListLazy
         , testPropertyN "prop_lazy" prop_lazy
         , testPropertyN "prop_longRuns" prop_longRuns
+        , testPropertyN "prop_reduceRows" prop_reduceRows
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_extremaPartial" prop_extremaPartial
         , testPropertyN "prop_sameElems" prop_sameElems
@@ -1252,6 +1253,28 @@ prop_longRuns =
                     .&&. allA (> t) x === all (> t) l
                     .&&. allSameA x === and (zipWith (==) l (drop 1 l))
   in  conjoin (map check (concatMap views [xs, raised 0, raised 1]))
+
+-- reduce of views that are not one slice of their vector folds the elements in
+-- the order of the list.  Some rows have fewer than 32 elements and some at
+-- least 32, under up to three axes of an extent other than 1.  Some views are
+-- backwards along some axes or repeat each element.
+prop_reduceRows :: Property
+prop_reduceRows =
+  forAll (choose (0, 1)) $ \ long ->
+  forAll (choose (1, 4)) $ \ short ->
+  forAll (vectorOf 3 (choose (1, 3))) $ \ ds ->
+  let n = 30 * long + short
+      m = n * product ds
+  in  forAll (vectorOf m (choose (0, 9))) $ \ xs ->
+      let a = transpose [3, 2, 1, 0] (fromList (n : ds) xs) :: Array Int
+          check x = reduce (flip (-)) 1 x
+                    === scalar (foldl (flip (-)) 1 (toList x))
+      in  conjoin (map check
+                       [ a, rev [0, 3] a, rev [1] a
+                       , stretch (2 : shapeL a)
+                                 (reshape (1 : shapeL a) (rev [0] a))
+                       , stretch (shapeL a ++ [2])
+                                 (reshape (shapeL a ++ [1]) a) ])
 
 -- allSameA evaluates no element of the view except by ==, to which it passes
 -- each as stored, and reads none of an empty view.
