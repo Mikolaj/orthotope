@@ -1965,6 +1965,11 @@ showShapeLength :: ShapeL -> Int -> LengthMismatch -> String
 showShapeLength sh n TooLong = "(" ++ show sh ++ ",more than " ++ show n ++ ")"
 showShapeLength sh _ (TooShort l) = show (sh, l)
 
+-- | Whether the list has each number from 0 to its length less 1, so that it is
+-- a permutation of them.
+isPermutation :: [Int] -> Bool
+isPermutation is = all (`elem` is) [0 .. length is - 1]
+
 -- | Whether no element occurs twice in the list.
 allDistinct :: [Int] -> Bool
 allDistinct (i : is) = i `notElem` is && allDistinct is

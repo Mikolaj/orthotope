@@ -53,7 +53,6 @@ module Data.Array.Internal.RankedG(
   ) where
 import Control.DeepSeq hiding (force)
 import Data.Data (Data)
-import Data.List (sort)
 import GHC.Generics (Generic)
 import GHC.Stack
 import GHC.TypeLits (KnownNat, Nat, type (+), type (<=))
@@ -355,7 +354,7 @@ transpose :: forall n v a . (HasCallStack, KnownNat n) =>
             [Int] -> Array n v a -> Array n v a
 transpose is (A sh t) | l > n =
                           error $ "transpose: rank exceeded " ++ show (is, sh)
-                      | sort is /= [0 .. l-1] =
+                      | not (isPermutation is) =
                           error $ "transpose: not a permutation: " ++ show is
                       | otherwise = A (permute is' sh) (transposeT is' t)
   where l = length is

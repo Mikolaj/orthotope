@@ -46,7 +46,6 @@ module Data.Array.Internal.DynamicG(
   ) where
 import Control.DeepSeq hiding (force)
 import Data.Data (Data)
-import Data.List (sort)
 import GHC.Generics (Generic)
 import GHC.Stack
 import Test.QuickCheck hiding (generate)
@@ -320,7 +319,7 @@ pad aps v a@(A ash at) | length aps > length ash =
 {-# INLINE transpose #-}
 transpose :: (HasCallStack) => [Int] -> Array v a -> Array v a
 transpose is (A sh t) | l > n = error $ "transpose: rank exceeded " ++ show (is, sh)
-                      | sort is /= [0 .. l-1] =
+                      | not (isPermutation is) =
                           error $ "transpose: not a permutation: " ++ show is
                       | otherwise = A (permute is' sh) (transposeT is' t)
   where l = length is
