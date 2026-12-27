@@ -1029,6 +1029,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_lazy" prop_lazy
         , testPropertyN "prop_longRuns" prop_longRuns
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
+        , testPropertyN "prop_extremaPartial" prop_extremaPartial
         , testPropertyN "prop_sameElems" prop_sameElems
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_convert" prop_convert
@@ -1214,6 +1215,23 @@ prop_longRuns =
 prop_allSameALazy :: View -> Property
 prop_allSameALazy v@(View sh _) =
   allSameA (mkView v (replicate (product sh) (undefined :: L))) === True
+
+-- maximumA and minimumA compare no element with itself: over a view in which
+-- no element repeats, of elements that differ in their first part and have no
+-- second, they find the list's extrema.  Few random views are runs without
+-- a repeated element, so one such view is checked each time.
+prop_extremaPartial :: View -> Property
+prop_extremaPartial v@(View sh _) =
+  let is = viewIndices v
+      pairs n = [ (i, error "compared with itself" :: Int) | i <- [0 .. n - 1] ]
+      distinct = not (null is) && length (nub is) == length is
+      extrema x l = fst (maximumA x) === maximum l
+                    .&&. fst (minimumA x) === minimum l
+      runs = slice [(0, 3), (1, 2)] (fromList [3, 4] (pairs 12))
+  in  classify distinct "no element repeats" $
+      extrema runs [1, 2, 5, 6, 9, 10]
+      .&&. if distinct then extrema (mkView v (pairs (product sh))) is
+                       else property True
 
 -- The two are one heap object; neither is forced.
 samePtr :: a -> a -> Bool

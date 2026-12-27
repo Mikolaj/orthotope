@@ -3619,8 +3619,8 @@ foldNumT op vop z sh t@(T _ _ v)
           (\ s k !acc -> k (acc `op` vop s)) (\ x k !acc -> k (acc `op` x)) id z
 
 -- Note: assumes max is commutative&associative.  Any view but one slice folds
--- max over its elements from the first of them, which 'max x x' leaves as
--- it is, NaN included, a view of runs run by run by 'vFold' and an 'RFill'
+-- max over its elements after the first of them, which starts the accumulator,
+-- a view of runs run by run by 'vFold' and an 'RFill'
 -- view walked and not filled, so that the fold carries the accumulator alone:
 -- carrying a flag too, whether an element has been taken, an 'RFill' view of
 -- Storable Doubles took 2.8 times the time of the fill and 'vMaximum'.  That
@@ -3649,7 +3649,9 @@ minimumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
 minimumT sh t = extremumT "minimumT" min vMinimum sh t
 
 -- The fold of 'maximumT' and 'minimumT', by the function and its reduction of
--- a vector, the name the error's.  The fold's start is read forced, where
+-- a vector, the name the error's.  The fold compares no element with itself,
+-- which can fail where comparing it with the others does not: max of the pair
+-- (1, undefined) and itself does.  The fold's start is read forced, where
 -- Storable's read is a thunk holding the vector
 -- (https://github.com/haskell/vector/issues/570).
 {-# INLINE extremumT #-}
@@ -3659,13 +3661,56 @@ extremumT name op vop sh t@(T _ _ v)
   | l == 0 = error $ name ++ ": violated contract: empty view"
   | otherwise = case cellsRouteT sh l t of
       RSlice o n -> vop (wholeOrSliceT o n v)
-      RFill axes o _ -> let !x0 = vUnsafeIndex v o
-                        in  elemsT True axes o v
-                              (\ x k !acc -> k (op acc x)) id x0
-      RRuns axes o _ -> let !x0 = vUnsafeIndex v o
-                        in  runSlicesT axes o v
-                              (\ s k !acc -> k (vFold op acc s)) id x0
+      RFill axes@(Axes st _ _) o _ ->
+        foldRows1T (\ i0 p0 acc0 k ->
+                      let go !i !p !acc
+                            | i > 0 = vUnsafeWithElem v p $ \ x ->
+                                go (i - 1) (p + st) (op acc x)
+                            | otherwise = k p acc
+                      in  go i0 p0 acc0)
+                   axes o (vUnsafeIndex v o)
+      RRuns axes o _ ->
+        foldRows1T (\ !i !p !acc k ->
+                      let !r = vFold op acc (vUnsafeSlice p i v) in k (p + i) r)
+                   axes o (vUnsafeIndex v o)
   where !l = product sh
+
+-- The fold of a non-empty canonical view row by row after its first element,
+-- which starts the accumulator.  The row function folds a count of elements from
+-- an offset into the accumulator and hands on the offset where it ends.  The
+-- first row, which lacks the first element, is folded before the loop, so that
+-- the loop's rows are all of one length.  Under one outer axis the next row is
+-- found from the start of the last, one addition, and not from its end, two:
+-- on GHC HEAD 10.1.20261120 (2026-12-27) the second costs runs of 2 elements 7
+-- to 8% more instructions.  Under more outer axes it is found from the end: from
+-- the start, a large boxed view of rank 3 ran 18% more.
+--
+-- INLINE [0], and not INLINE, so that the simplifier meets a call in its runs
+-- before the last phase: with INLINE it simplified the walk in each of them,
+-- and GHC allocated 1 to 2% more compiling this module, DynamicG and ShapedG.
+{-# INLINE [0] foldRows1T #-}
+foldRows1T :: (Int -> Int -> a -> (Int -> a -> a) -> a)
+           -> Axes -> Int -> a -> a
+foldRows1T row (Axes t n (InnerFirst outerAxes)) !start !x0 =
+  case outerAxes of
+    [] -> rowsUnder 0 1
+    [axis] | Axis so d <- axis -> rowsUnder so d
+    axis : above | Axis so d <- axis ->
+      let !skip = so - n * t
+          rows !j !p0 outer !acc0 = row n p0 acc0 (after j outer)
+          after !j outer !p !acc
+            | j > 1 = rows (j - 1) (p + skip) outer acc
+            | otherwise = case stepOdometer outer of
+                OdoDone -> acc
+                next@(OdoLevel oNext _ _ _) -> rows d oNext next acc
+      in  row (n - 1) (start + t) x0 (after d (odometerT start above))
+  where
+    rowsUnder !so !d =
+      let rows !j !p !acc0
+            | j > (1 :: Int) = row n p acc0 $ \ _ acc ->
+                rows (j - 1) (p + so) acc
+            | otherwise = acc0
+      in  row (n - 1) (start + t) x0 $ \ _ acc -> rows d (start + so) acc
 
 -- Note: assumes || is commutative, which it is not where the predicate fails.
 -- The parts in turn, stopping at the first that decides: a slice, or on
