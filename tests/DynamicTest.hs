@@ -74,6 +74,19 @@ test = testGroup "Dynamic" $
       eq_3 = assertEqual "3" False
                              (fromList [2,3] (replicate 6 1)
                                == (fromList [3,2] (replicate 6 1) :: Array Int))
+      -- == of the generic arrays, by which == here compares, and compare tell
+      -- any two shapes apart, elements being alike, stored one by one or once.
+      eq_4 = assertEqual "4" []
+               [ (sh, sh') | f <- [ones, once], sh <- shapes, sh' <- shapes
+                           , let x = f sh
+                                 y = f sh'
+                           , (DI.unA x == DI.unA y, compare x y)
+                             /= (sh == sh', compare sh sh') ]
+        where ones, once :: ShapeL -> Array Int
+              ones sh = fromList sh (replicate (product sh) 1)
+              once sh = constant sh 1
+              shapes = concatMap (mapM (const [0 .. 2]) . enumFromTo 1)
+                                 [0 .. 4 :: Int]
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       -- compare orders by the shapes first: the elements are alike.
       ord_3 = assertEqual "3" LT
@@ -862,6 +875,7 @@ test = testGroup "Dynamic" $
         , testCase "show_2" show_2
         , testCase "eq_1" eq_1
         , testCase "eq_3" eq_3
+        , testCase "eq_4" eq_4
         , testCase "ord_1" ord_1
         , testCase "ord_3" ord_3
         , testCase "ord_4" ord_4
