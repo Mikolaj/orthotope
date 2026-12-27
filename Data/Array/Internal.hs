@@ -387,9 +387,6 @@ toListT sh (T ss0 o0 v)
   -- The array is its whole vector, in the linearization order.
   | n : ss' <- getStridesT sh, o0 == 0, ss0 == ss', vLength v == n = vToList v
   | otherwise = build $ \cons nil ->
-      -- TODO: the instances of vUnsafeWithElem still check the index, which
-      -- they need not.  We should add top-level bounds checks to cover the full
-      -- range we'll access, and then do all accesses without the check.
       let go []     _  o rest = vUnsafeWithElem v o (`cons` rest)
           go (n:ns) ss o rest = foldr
             (\i -> case indexT (T ss o v) i of T ss' o' _ -> go ns ss' o')

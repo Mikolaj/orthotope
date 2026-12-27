@@ -116,7 +116,7 @@ instance Vector V.Vector where
   {-# INLINE vForce #-}
   vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
-  vUnsafeWithElem v i k = case V.indexM v i of Box x -> k x
+  vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
