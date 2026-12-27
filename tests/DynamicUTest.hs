@@ -331,6 +331,7 @@ test = testGroup "DynamicU" $
       -- operation that does not use one leaves it so, on a dense view and on
       -- a transposed one alike.
       lazyElems_1 = do
+        assertEqual "generate" 2 (length (toList (generate [2] (const bad))))
         assertEqual "mapA" [0, 0] (toList (mapA (\ _ -> 0 :: Int) lz))
         assertEqual "zipWithA" [5, 6] (toList (zipWithA (\ _ b -> b) lz five))
         assertEqual "zipWith3A" [5, 6]
@@ -341,7 +342,8 @@ test = testGroup "DynamicU" $
         assertEqual "reduce" [7]
                     [ x | V.DoNotUnboxLazy x
                             <- toList (reduce const (V.DoNotUnboxLazy 7) lz) ]
-        where lz = fromList [2] (map V.DoNotUnboxLazy [undefined, 1 :: Int])
+        where bad = V.DoNotUnboxLazy (undefined :: Int)
+              lz = fromList [2] (map V.DoNotUnboxLazy [undefined, 1 :: Int])
               lzT = transpose [1, 0]
                       (fromList [2, 2]
                          (map V.DoNotUnboxLazy [undefined, 1, 2, 3 :: Int]))

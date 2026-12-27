@@ -202,6 +202,12 @@ test = testGroup "Dynamic" $
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       unScalar_2 = assertThrowsIn "2" "unScalar" (unScalar a3)
       constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1]) (constant [2,3] (1::Int))
+      -- An n below 0 gives vGenerate no elements, at every instance.
+      generate_1 = assertEqual "1" (0, 0, 0, 0)
+                     ( V.length (I.vGenerate (-1) id :: V.Vector Int)
+                     , VS.length (I.vGenerate (-1) id :: VS.Vector Int)
+                     , VU.length (I.vGenerate (-1) id :: VU.Vector Int)
+                     , length (I.vGenerate (-1) id :: [Int]) )
       iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
                                (toList (iota 300 :: Array Word8))
       -- iota stores its elements evaluated, so evaluating the array
@@ -220,6 +226,10 @@ test = testGroup "Dynamic" $
                  , VS.length (I.vGenerate' (-1) id :: VS.Vector Int)
                  , VU.length (I.vGenerate' (-1) id :: VU.Vector Int)
                  , length (I.vGenerate' (-1) id :: [Int]) )
+      -- At a list, too, vGenerate' evaluates each element.
+      iota_5 = assertWhnfThrowsIn "5" "1 evaluated"
+                                  (length (I.vGenerate' 3 g :: [Int]))
+        where g i = if i == 1 then error "1 evaluated" else i
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast [0] [3,2] (index a1 0)))
       broadcast_2 = assertEqual "2" [7,7,7,7,7,7]
@@ -896,10 +906,12 @@ test = testGroup "Dynamic" $
         , testCase "unScalar_1" unScalar_1
         , testCase "unScalar_2" unScalar_2
         , testCase "constant_1" constant_1
+        , testCase "generate_1" generate_1
         , testCase "iota_1" iota_1
         , testCase "iota_2" iota_2
         , testCase "iota_3" iota_3
         , testCase "iota_4" iota_4
+        , testCase "iota_5" iota_5
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
@@ -1134,7 +1146,8 @@ prop_toListLazy v@(View sh _) =
 -- functions that ignore the elements, force no element of the view, which
 -- is built first on its own; and the zips of the view, a dense copy of it and a
 -- broadcast of one element, the view in some position at each arity, force no
--- result either.
+-- result either and, with their results forced, no element that their function
+-- ignores.
 prop_lazy :: View -> Property
 prop_lazy v@(View sh _) =
   let x = mkView v [ error ("element " ++ show i) | i <- [0 .. product sh - 1] ]
@@ -1144,6 +1157,7 @@ prop_lazy v@(View sh _) =
       DI.A (DG.A _ t) = x
       y = normalize x
       c = constant xsh (error "constant")
+      o = fromList xsh (replicate n (0 :: Int))
       r = error "result" :: Int
       unread z = length (toList z) == n
   in  conjoin $ map (uncurry counterexample)
@@ -1157,12 +1171,17 @@ prop_lazy v@(View sh _) =
         , ("pad", rank (pad [ (1, 1) | not (null xsh) ] 0 x) == length xsh)
         , ("append", null xsh || rank (append x x) == length xsh)
         , ("mapA", toList (mapA (const 0) x) == replicate n (0 :: Int))
+        , ("generate", unread (generate xsh (const r)))
         , ("zipWithA", all unread [ zipWithA (\ _ _ -> r) x y
                                   , zipWithA (\ _ _ -> r) c x
                                   , zipWithA (\ _ _ -> r) x c ])
         , ("zipWith3A", unread (zipWith3A (\ _ _ _ -> r) y x c))
         , ("zipWith4A", unread (zipWith4A (\ _ _ _ _ -> r) c y x x))
         , ("zipWith5A", unread (zipWith5A (\ _ _ _ _ _ -> r) x c x y x))
+        , ("zips by the last argument", all ((== replicate n 0) . toList)
+             [ zipWithA (\ _ b -> b) x o, zipWith3A (\ _ _ b -> b) x y o
+             , zipWith4A (\ _ _ _ b -> b) x y x o
+             , zipWith5A (\ _ _ _ _ b -> b) x y x y o ])
         , ("reduce", unScalar (reduce (\ _ _ -> 0) 0 x) == 0)
         , ("anyA", anyA (const True) x == (n > 0))
         , ("allA", allA (const False) x == (n == 0)) ]
