@@ -39,9 +39,11 @@
 -- size, scalar or index, and little of one whose input is a small part of the
 -- view, such as sumA.short.
 --
--- traverseA at Storable is checked to allocate under the bound of
--- 'storableAsUnboxed' over Unboxed.  'optimisedGroup' says in which builds the
--- bounds hold, as measured on GHC HEAD 10.1.20261120 (2026-12-19).
+-- The walks of reduce, traverseA, generate, iota and zipWith5A are checked to
+-- allocate under the bounds of 'walkBounds', which the forms they replaced
+-- exceeded, and traverseA at Storable under that of 'storableAsUnboxed' over
+-- Unboxed.  'optimisedGroup' says in which builds the bounds hold, as measured
+-- on GHC HEAD 10.1.20261120 (2026-12-27).
 module BenchViewsTest(test) where
 
 import Control.DeepSeq (rnf)
@@ -171,10 +173,42 @@ test = testGroup "BenchViews"
              (unspecialisedOver (theCall "pad" (OD.opsBLarge Viewed Strided))
                                 unspecialisedPadU) ]
   , optimisedGroup "walks"
-      [ testCase (family ++ "/traverseA, Storable as Unboxed")
-          (storableAsUnboxed "traverseA" ss us)
-      | (family, _, ss, us) <- families ]
+      $  [ testCase (family ++ "/" ++ name) (walked name bounds bs ss us)
+         | (family, bs, ss, us) <- families
+         , (name, bounds) <- walkBounds ]
+      ++ [ testCase (family ++ "/traverseA, Storable as Unboxed")
+             (storableAsUnboxed "traverseA" ss us)
+         | (family, _, ss, us) <- families ]
   ]
+
+-- The bounds on the bytes an element that an operation's calls allocate at
+-- boxed, Storable and Unboxed.  Each is between what they allocate on GHC
+-- HEAD, with or without -fspec-constr, and what the form that they replaced
+-- allocated: a fill for reduce, the thunk that elemsT consed for traverseA,
+-- lazy index lists for generate, a list for iota, and vector's zipWith5 for
+-- zipWith5A at boxed.  At Storable and Unboxed, zipWith5A allocates a vector
+-- for each argument that is no slice.
+walkBounds :: [(String, (Double, Double, Double))]
+walkBounds =
+  [ ("reduce", (4, 4, 4)), ("traverseA", (128, 120, 120))
+  , ("generate", (200, 200, 200)), ("iota", (56, 56, 56))
+  , ("zipWith5A", (300, 40, 40)) ]
+
+-- The calls of the named operation allocate under its bound at each kind.
+walked :: String -> (Double, Double, Double) -> [Call] -> [Call] -> [Call]
+       -> Assertion
+walked name (b, s, u) bs ss us = do
+  let sel = [ (kind, bound, callsNamed name cs)
+            | (kind, bound, cs) <- [('B', b, bs), ('S', s, ss), ('U', u, us)] ]
+  assertBool ("no call of " ++ name ++ " at " ++ [ k | (k, _, []) <- sel ])
+             (all (\ (_, _, cs) -> not (null cs)) sel)
+  over <- sequence
+    [ (\ a -> (kind, bound, perElem a)) <$> callAlloc c
+    | (kind, bound, cs) <- sel, c <- cs ]
+  let bad = [ [kind] ++ " " ++ show a ++ " bytes an element, not under "
+              ++ show bound
+            | (kind, bound, a) <- over, a >= bound ]
+  assertBool (intercalate ", " bad) (null bad)
 
 -- The Storable call of the operation allocates at most 8 bytes an element
 -- more than the Unboxed one.
@@ -272,7 +306,7 @@ within under unit bound x =
 callAlloc :: Call -> IO Int64
 callAlloc (Call _ f x _ _) = allocatedSecond (rnf . f) x
 
--- The bounds on toVector, sumA, the list heads, specialisation and traverseA
+-- The bounds on toVector, sumA, the list heads, specialisation and the walks
 -- hold in an optimised build without profiling or coverage.  Other builds
 -- allocate more for each element.  An unoptimised build runs these groups
 -- empty, named as not run, so that the test log shows if a GHC's optimisation
