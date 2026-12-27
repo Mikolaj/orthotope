@@ -3237,23 +3237,21 @@ reverseT rs sh (T ats ao v) = T rts ro v
 -- vector ('vLazyElems') the fold is evaluated first, through 'lazy': under
 -- @scalarT $!@ alone GHC makes the array in the exit of the fold's loops, which
 -- then take the accumulator boxed, up to twice the instructions and 16 bytes
--- an element.  At any other the element is read back, which costs nothing at
--- Storable and Unboxed, where 'lazy' ran up to 1.8 times the instructions (GHC
--- HEAD 10.1.20261120, 2026-12-24).
+-- an element.  At any other vector it goes without 'lazy', which ran up to 1.8
+-- times the instructions at Storable and Unboxed (GHC HEAD 10.1.20261120,
+-- 2026-12-24).
 {-# INLINE reduceT #-}
 reduceT :: (Vector v, VecElem v a) =>
            ShapeL -> (a -> a -> a) -> a -> T v a -> T v a
 reduceT sh f !z a@(T _ _ v)
   | l == 0 = scalarT z
-  | vLazyElems v = scalarT $! lazy e
-  | otherwise = unScalarT r `seq` r
+  | otherwise = scalarT $! (if vLazyElems v then lazy e else e)
   where !l = product sh
         e = case routeT sh l a of
           RFill axes ao _ ->
             foldl' f z (build $ \cons nil -> elemsT True axes ao v cons nil)
           route -> foldl' (vFold f) z
                           (build $ \cons nil -> routeSlicesT v route cons nil)
-        r = scalarT e
 
 -- Right fold via toListT.  With an f strict in its second argument, as (+) is,
 -- the stack grows a frame an element on an 'RSlice' and on an 'RFill' of no
