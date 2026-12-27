@@ -1853,7 +1853,9 @@ unorderedPartsT f !z sh a@(T _ _ v)
 -- Its two steps compute the same.  inWalk, inlined in the walk, folds the runs
 -- that 'runOutOfLineT' leaves there, and outOfLine folds every other slice by
 -- a function out of line.  The fold is lazy in the rest, so 'anyT', 'allT' and
--- 'allSameT' stop at the first slice that decides.
+-- 'allSameT' stop at the first slice that decides.  Each route has a separate
+-- arm: with one arm for all but the short runs, GHC built the route, 24 to 64
+-- bytes a call.
 {-# INLINE unorderedFoldT #-}
 unorderedFoldT :: (Vector v, VecElem v a)
                => (v a -> b -> b) -> (v a -> b -> b) -> b -> ShapeL -> T v a
@@ -1861,9 +1863,11 @@ unorderedFoldT :: (Vector v, VecElem v a)
 unorderedFoldT inWalk outOfLine nil sh a@(T _ _ v)
   | l == 0 = nil
   | otherwise = case unorderedRouteT sh l a of
+      RSlice ao n -> routeSlicesT v (RSlice ao n) outOfLine nil
       RRuns axes ao _
-        | not (runOutOfLineT axes) -> runSlicesT axes ao v inWalk nil
-      route -> routeSlicesT v route outOfLine nil
+        | runOutOfLineT axes -> runSlicesT axes ao v outOfLine nil
+        | otherwise -> runSlicesT axes ao v inWalk nil
+      RFill axes ao n -> routeSlicesT v (RFill axes ao n) outOfLine nil
   where !l = product sh
 
 -- Convert to one vector holding all the elements, not necessarily in the right
