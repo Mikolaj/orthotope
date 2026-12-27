@@ -113,14 +113,20 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
   ]
 
--- allSameA agrees with allSame on the list, NaN included.
+-- allSameA agrees with allSame on the list, NaN included, over random elements
+-- and with each element of the source in turn different from the rest.  Over
+-- random ones alone, about half of the runs miss a walk that skips one element.
 prop_allSameA :: forall v . (I.Vector v, I.VecElem v Double) => View -> Property
 prop_allSameA v@(View sh _) =
   forAll (elements [[1], [0 / 0], [1, 2], [0 / 0, 1],
                     [1, 1, 1, 2 :: Double]]) $ \ pool ->
-  forAll (vectorOf (product sh) (elements pool)) $ \ xs ->
-  let x = mkViewG v xs :: Array v Double
-  in  allSameA x === I.allSame (toList x)
+  forAll (vectorOf n (elements pool)) $ \ xs ->
+  conjoin $ agrees xs : [ agrees [if j == i then 2 else 1 | j <- [1 .. n]]
+                        | i <- [1 .. n] ]
+  where
+    n = product sh
+    agrees xs = allSameA x === I.allSame (toList x)
+      where x = mkViewG v xs :: Array v Double
 
 -- Every index of the shape, in order.
 indices :: [Int] -> [[Int]]
