@@ -94,6 +94,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_copy" (prop_copy @v @a)
   , testPropertyN "prop_longRows" (prop_longRows @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
+  , testPropertyN "prop_reduceRows" (prop_reduceRows @v @a)
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
@@ -403,6 +404,26 @@ prop_shortRows nan =
             , View [2 * r] [Stride [2], Broadcast [1] [d, r]] ]) $ \ v ->
   prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
   .&&. (if nan then prop_allSameA @v v else property True)
+
+-- reduce at views no slice serves, of one row or of rows under one to three
+-- outer axes, the rows of 1 to 3 elements and of the lengths about the one from
+-- which reduce folds each by itself ('I.longRowT'); by a function GHC knows and
+-- by one it does not, for which reduce calls code of its own.
+prop_reduceRows :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_reduceRows =
+  forAll (elements [1, 2, 3, 31, 32, 33]) $ \ r ->
+  forAll (choose (0, 3)) $ \ k ->
+  forAll (vectorOf k (choose (1, 3))) $ \ ds ->
+  forAll (genElems (1, 9) (2 * r * product ds)) $ \ xs ->
+  forAll (choose (0, 1)) $ \ c ->
+  let y = transpose [k + 1, k .. 0] (fromList (r : ds ++ [2]) xs) :: Array v a
+      x = index y 1
+      f = [flip (-), \ a b -> 2 * a - b] !! c
+      check z = reduce (flip (-)) 1 z
+                === scalar (foldl (flip (-)) 1 (toList z))
+                .&&. reduce f 1 z === scalar (foldl f 1 (toList z))
+  in  check x .&&. check (rev [k] x) .&&. check (rev [0] x)
+      .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
 
 -- toVector and normalize of a non-empty view share its vector exactly where its
 -- elements lie one after another in order in it, whatever the strides of its

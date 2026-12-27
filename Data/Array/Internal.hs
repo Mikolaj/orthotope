@@ -3229,8 +3229,35 @@ reverseT rs sh (T ats ao v) = T rts ro v
 
 -- Reduction of all array elements, in row-major order, which the function may
 -- need.  A view that no slice serves, which 'toVectorListT' would fill into
--- one vector, is folded over its element walk ('elemsT') instead, as 'toListT'
--- lists it.
+-- one vector, is folded over its elements instead, by the loop that its rows
+-- call for.  The figures are instructions a call against 'elemsT' at every such
+-- view, on GHC HEAD 10.1.20261120 (2026-12-27), over rows of 2 to 400 elements
+-- at Doubles.
+--
+-- A long row ('longRowT') is folded by a function of its own, out of line:
+-- a loop inside the walk of the rows has the state of that walk live too, which
+-- a call of a function GHC does not know saves at every element.  That gains 6
+-- to 14% with such a function, and at a boxed vector up to 8% with a known one.
+-- A known function at evaluated elements gains nothing by it and pays
+-- for the call, about 15 instructions a row, up to 7% at rows of 32.  Hence
+-- 'row', which takes the function as an argument and has GHC choose: GHC counts
+-- the body smaller for a known argument, inlines it at one, and calls it at
+-- an unknown one.  Without the pragma it was inlined at both.  Where GHC
+-- chooses otherwise, as it may in deeply nested code, the result is the same
+-- and one of these figures is lost.
+--
+-- Short rows under one outer axis are left to 'elemsT'.  Under more, each block
+-- of them is folded by a function, out of line, and the odometer has a level
+-- less to step and to allocate: 23% on the specialisation benchmark's large
+-- windows of rows of two.  With that loop inside the walk of the blocks,
+-- a known function on boxed elements ran up to 23% more.
+--
+-- 'rows' and 'blocks' are bound in the alternatives that use them, as join
+-- points: beside @e@, they were allocated on the other routes too, 4 to 8
+-- instructions a call on small arrays.  The arguments of the three functions
+-- are in the order measured best, the last ones being those that no element
+-- changes: with the stride moved to the end, 'row' gained 6.8% where it gains
+-- 8.6%.
 --
 -- The result's element is evaluated with the array: a boxed array would hold
 -- the fold unevaluated and with it the vector of the array reduced.  At a boxed
@@ -3241,15 +3268,68 @@ reverseT rs sh (T ats ao v) = T rts ro v
 -- times the instructions at Storable and Unboxed (GHC HEAD 10.1.20261120,
 -- 2026-12-24).
 {-# INLINE reduceT #-}
-reduceT :: (Vector v, VecElem v a) =>
+reduceT :: forall v a. (Vector v, VecElem v a) =>
            ShapeL -> (a -> a -> a) -> a -> T v a -> T v a
 reduceT sh f !z a@(T _ _ v)
   | l == 0 = scalarT z
   | otherwise = scalarT $! (if vLazyElems v then lazy e else e)
   where !l = product sh
         e = case routeT sh l a of
-          RFill axes ao _ ->
-            foldl' f z (build $ \cons nil -> elemsT True axes ao v cons nil)
+          RFill (Axes t n (InnerFirst outer)) ao _ ->
+            let {-# INLINE elems #-}
+                elems :: (a -> a -> a) -> Int -> v a -> (a -> a)
+                      -> Int -> Int -> a -> a
+                elems g !t' !v' k = go
+                  where
+                    go !i !o !x
+                      | i > 0 = vUnsafeWithElem v' o (go (i - 1) (o + t') . g x)
+                      | otherwise = k x
+                {-# INLINABLE row #-}
+                row :: a -> Int -> Int -> Int -> v a -> (a -> a -> a) -> a
+                row !acc !t' !n' !o !v' g = elems g t' v' id n' o acc
+                {-# NOINLINE rows #-}
+                rows :: Int -> a
+                rows !start =
+                  foldl' (\acc o -> longRow acc t n o v) z
+                         (build $ \cons nil ->
+                            outerOffsetsT outer start cons nil)
+                {-# NOINLINE longRow #-}
+                longRow :: a -> Int -> Int -> Int -> v a -> a
+                longRow !acc !t' !n' !o !v' = elems f t' v' id n' o acc
+            in case outer of
+              [] | vLazyElems v -> rows ao
+                 | otherwise -> row z t n ao v f
+              [axis]
+                | not (longRowT n) ->
+                  foldl' f z (build $ \cons nil ->
+                    elemsT True (Axes t n (InnerFirst [axis])) ao v cons nil)
+                | not (vLazyElems v), Axis s d <- axis ->
+                  let rowsIn !j !o !acc
+                        | j > (0 :: Int) =
+                            rowsIn (j - 1) (o + s) (row acc t n o v f)
+                        | otherwise = acc
+                  in  rowsIn d ao z
+              axis@(Axis s d) : above
+                | longRowT n, vLazyElems v -> rows ao
+                | longRowT n ->
+                  foldl' (\acc o -> row acc t n o v f) z
+                         (build $ \cons nil -> offsetsT axis above ao cons nil)
+                | otherwise ->
+                  let {-# NOINLINE blocks #-}
+                      blocks :: Int -> a
+                      blocks !start =
+                        foldl' (\acc o -> block acc o d t v s n) z
+                               (build $ \cons nil ->
+                                  outerOffsetsT above start cons nil)
+                      {-# NOINLINE block #-}
+                      block :: a -> Int -> Int -> Int -> v a -> Int -> Int -> a
+                      block !acc !start !d' !t' !v' !s' !n' = next d' start acc
+                        where
+                          next !j !o !x
+                            | j > (0 :: Int) =
+                                elems f t' v' (next (j - 1) (o + s')) n' o x
+                            | otherwise = x
+                  in  blocks ao
           route -> foldl' (vFold f) z
                           (build $ \cons nil -> routeSlicesT v route cons nil)
 
@@ -3563,10 +3643,19 @@ applyN n f = go n
 -- call a run cost small boxed views of runs 4 to 8% more instructions; the test
 -- costs them two instructions a call, and a fold that stops in its first run
 -- pays for the call, allSameA of a view of seven windows 15 instructions a call
--- more.  The threshold is not measured between runs of 3 and of 500.
+-- more.
 {-# INLINE runOutOfLineT #-}
 runOutOfLineT :: Vector v => v a -> Axes -> Bool
-runOutOfLineT v (Axes _ n _) = vLazyElems v && n >= 32
+runOutOfLineT v (Axes _ n _) = vLazyElems v && longRowT n
+
+-- Whether a run or a row has the elements for which a call of a function that
+-- folds it pays.  On GHC HEAD 10.1.20261120 (2026-12-27), at boxed Doubles,
+-- a call a row cost reduce of a function GHC knows up to 1.5% at rows of 24
+-- elements and gained at every length measured from 32 up, to 400; a call a run
+-- gained from 24 up in sumA, productA, anyA, allA and allSameA.
+{-# INLINE longRowT #-}
+longRowT :: Int -> Bool
+longRowT n = n >= 32
 
 -- Note: assumes + is commutative&associative.  A strict left fold from 0 over
 -- the parts, as 'sum' of their list folds: each slice's sum, and on 'RFill'
