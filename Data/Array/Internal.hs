@@ -931,12 +931,10 @@ data Range = Range !Int !Int | EmptyRange | NoRange
 --
 -- The start and length of the contiguous slice of the vector holding exactly
 -- the elements the array accesses, broadcasts and overlapping windows included,
--- EmptyRange if it accesses no element, and NoRange if it skips one, an empty
--- view of rank 4 or more included where the walk meets an axis that skips
--- before one of extent 0.  Over the axes sorted as 'unorderedRouteT' sorts
--- them, innermost first by absolute stride, the array accesses one contiguous
--- slice if each stride is at most one more than the reach of the axes inside
--- it.
+-- EmptyRange if it accesses no element, and NoRange if it skips one.  Over the
+-- axes sorted as 'unorderedRouteT' sorts them, innermost first by absolute
+-- stride, the array accesses one contiguous slice if each stride is at most one
+-- more than the reach of the axes inside it.
 {-# INLINE readRangeT #-}
 readRangeT :: ShapeL -> T v a -> Range
 readRangeT [n] (T [s] ao _) = range3T n s 1 1 1 1 ao
@@ -944,10 +942,10 @@ readRangeT [n1, n2] (T [s1, s2] ao _) = range3T n1 s1 n2 s2 1 1 ao
 readRangeT [n1, n2, n3] (T [s1, s2, s3] ao _) = range3T n1 s1 n2 s2 n3 s3 ao
 readRangeT sh (T ats ao _) = case reachAxesAndStartT [] ao ats sh of
   ([], lo) -> Range lo 1
+  (Axis _ 0 : _, _) -> EmptyRange
   (a : axs, lo) -> case sortAxesT a [] axs of
     Axes st n (InnerFirst outer) -> go lo 0 st n outer
   where go !lo !hi !st !n axs
-          | n == 0 = EmptyRange
           | st > hi + 1 = NoRange
           | otherwise = let !hi' = hi + (n - 1) * st in case axs of
               Axis st' n' : axs' -> go lo hi' st' n' axs'
@@ -2675,25 +2673,20 @@ absAxesAndStartT axes !off (st : sts) (n : ns)
 absAxesAndStartT axes off _ _ = (axes, off)
 
 -- 'absAxesAndStartT' for 'readRangeT', which also leaves out an axis of stride
--- 0 and extent other than 0: it reaches no element the others do not, so the
--- range is the same without it.  Kept, such axes go through the sort and the
--- merge: on GHC HEAD 10.1.20261120 (2026-12-16) a boxed scalar view windowed
--- to rank 4 and forced ran 993 instructions a call with them and 514 without.
--- An axis of extent 0 is kept, for the walk to return EmptyRange at it, and
--- every stride is forced, as there.  A positive stride meets one comparison,
--- as there, the test for 0 sitting under the test for a negative stride, which
--- meets two: 4 instructions a call more on a window of a view flipped at rank
--- 2.
+-- 0: it reaches no element the others do not, so the range is the same without
+-- it.  Kept, such axes go through the sort and the merge: on GHC HEAD
+-- 10.1.20261120 (2026-12-16) a boxed scalar view windowed to rank 4 and forced
+-- ran 993 instructions a call with them and 514 without.  At an extent of 0 the
+-- walk ends, and an axis of that extent is all it returns.  Every stride is
+-- forced, as there.
 reachAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
 reachAxesAndStartT axes !off (st : sts) (n : ns)
-  | n == 1 = st `seq` reachAxesAndStartT axes off sts ns
-  | st <= 0 = if st == 0
-              then if n == 0
-                   then reachAxesAndStartT (Axis 0 0 : axes) off sts ns
-                   else reachAxesAndStartT axes off sts ns
-              else reachAxesAndStartT (Axis (negate st) n : axes)
-                                      (off + (n - 1) * st) sts ns
-  | otherwise = reachAxesAndStartT (Axis st n : axes) off sts ns
+  | n <= 1 = st `seq` if n == 1 then reachAxesAndStartT axes off sts ns
+                      else foldr seq ([Axis 0 0], off) sts
+  | st > 0 = reachAxesAndStartT (Axis st n : axes) off sts ns
+  | st < 0 = reachAxesAndStartT (Axis (negate st) n : axes)
+                                (off + (n - 1) * st) sts ns
+  | otherwise = reachAxesAndStartT axes off sts ns
 reachAxesAndStartT axes off _ _ = (axes, off)
 
 -- INLINE: on GHC HEAD 10.1.20260918 (2026-10-16), with runRank INLINE too,

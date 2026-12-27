@@ -1073,8 +1073,7 @@ mkViewOnly v@(View sh _) =
 
 -- readRangeT finds the part of the vector a view reads where it reads every
 -- element of one part, that it reads none where it reads none, and nothing
--- where it skips one, on a random view and on one that starts with Raw.  An
--- empty view of rank 4 or more may be found to skip one first.
+-- where it skips one, on a random view and on one that starts with Raw.
 prop_readRangeT :: View -> Property
 prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
   where readRange u@(View sh _) =
@@ -1086,13 +1085,8 @@ prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
                 _ -> I.NoRange
               positions (I.T ss o w) =
                 I.T ss o (V.fromList [0 .. V.length w - 1])
-          in  case x of
-                DI.A (DG.A sh' t)
-                  | r == I.NoRange && e == I.EmptyRange && length sh' >= 4 ->
-                    property True
-                  | otherwise -> r === e
-                  where r = I.readRangeT sh' t
-                        e = range (I.toListT sh' (positions t))
+          in  case x of DI.A (DG.A sh' t) -> I.readRangeT sh' t
+                          === range (I.toListT sh' (positions t))
 
 -- == agrees with comparing the lists, on the view against itself, the view
 -- mapped and the view normalized, and compares no element outside the views.
