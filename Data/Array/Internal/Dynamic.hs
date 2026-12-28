@@ -174,11 +174,11 @@ instance (Read a) => Read (Array a) where
   readsPrec p s = [(A a, r) | (a, r) <- readsPrec p s]
 
 instance Eq (G.Array V.Vector a) => Eq (Array a) where
-  x == y = shapeL x == shapeL y && unA x == unA y
+  x == y = unA x == unA y
   {-# INLINE (==) #-}
 
 instance Ord (G.Array V.Vector a) => Ord (Array a) where
-  compare x y = compare (shapeL x) (shapeL y) <> compare (unA x) (unA y)
+  compare x y = compare (unA x) (unA y)
   {-# INLINE compare #-}
 
 -- | The number of elements in the array.
