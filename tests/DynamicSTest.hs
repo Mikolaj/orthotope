@@ -464,6 +464,22 @@ test = testGroup "DynamicS" $
             [ assertThrowsIn (name ++ ", array " ++ show k) "E"
                 (zipOf (\ j -> if j == k then bad else bytesE [2] [0, 1]))
             | k <- [0 .. n - 1] ]
+      -- fillStrided fills a view of a Storable vector, and fails on each part
+      -- of the contract its unchecked method relies on.
+      fillStrided_1 = do
+        let v = V.fromList [0 .. 9 :: Int]
+            axesOf n = I.Axes 2 n (I.InnerFirst [I.Axis 1 2])
+            axes = axesOf 3
+        assertEqual "fill" [0, 2, 4, 1, 3, 5]
+                           (V.toList (I.fillStrided axes 0 6 v))
+        assertThrowsIn "count" "fillStrided" (I.fillStrided axes 0 5 v)
+        assertThrowsIn "outside" "checkedT" (I.fillStrided axes 5 6 v)
+        assertThrowsIn "extent" "fillStrided" (I.fillStrided (axesOf 0) 0 0 v)
+        assertThrowsIn "negative extent" "fillStrided"
+                       (I.fillStrided (axesOf (-3)) 0 6 v)
+        assertThrowsIn "below" "checkedT"
+                       (I.fillStrided (I.Axes (-1) 3 (I.InnerFirst [])) 1 3 v)
+
       -- checkedT returns a T that meets the contract of the type, also one up
       -- to either end of its vector, or empty and past it, and fails on one
       -- that breaks a part of the contract.
@@ -685,6 +701,7 @@ test = testGroup "DynamicS" $
         , testCase "allSameA_2" allSameA_2
         , testCase "unit_1" unit_1
         , testCase "decode_1" decode_1
+        , testCase "fillStrided_1" fillStrided_1
         , testCase "checkedT_1" checkedT_1
         , testCase "wholeRuns_1" wholeRuns_1
         , testCase "bitcast_1" bitcast_1

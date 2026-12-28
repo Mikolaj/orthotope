@@ -128,18 +128,12 @@ class Vector v where
   vUnsafeSlice = vSlice
 
   -- | Materialize a strided view in row-major order, without checks.  The
-  -- arguments are the axes of the view (a t'Axes'), the offset, the count of
-  -- elements and the source vector.  The contract is that every extent in
-  -- the axes is positive, that the count is their product, and that every
-  -- element the axes address from the offset lies in the source vector.  The
-  -- vector-backed instances assert a positive count, but an optimised build
-  -- drops the assertion unless asserts are kept, and they check nothing
-  -- else.  A call that breaks the contract can read outside the source or
-  -- write outside the result, which can corrupt memory.  'toVectorT' and
-  -- 'toVectorListT' call this method, with the canonical axes of the view
-  -- ('routeT'), for everything that they do not return as slices of the source.
-  -- It makes them fast, because the vector instances write all the runs into
-  -- one mutable buffer.
+  -- arguments and the contract are those of 'fillStrided', which checks it and
+  -- says what a call that breaks it does here.  'toVectorT' and 'toVectorListT'
+  -- call this method, with the canonical axes of the view ('routeT'), for
+  -- everything that they do not return as slices of the source.  It makes them
+  -- fast, because the vector instances write all the runs into one mutable
+  -- buffer.
   --
   -- The default lists the elements of the view by 'elemsT' and builds the
   -- result from the list.  The vector-backed instances override it with
@@ -655,6 +649,32 @@ unScalarT (T _ o v) = vUnsafeIndex v o
 constantT :: (Vector v, VecElem v a) => ShapeL -> a -> T v a
 constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
 
+-- | Materialize a strided view in row-major order, with checks.  The arguments
+-- are the axes of the view (a t'Axes', as 'canonicalizeT' returns them), the
+-- offset, the count of elements and the source vector.  The contract is that
+-- every extent in the axes is positive, that the count is their product, and
+-- that every element the axes address from the offset lies in the source
+-- vector, which 'checkedT' checks.  A call that breaks it fails here, with
+-- an error saying "violated contract".  'vUnsafeFillStrided' has the same
+-- contract and does not check it.  Its vector-backed instances assert a
+-- positive count, but an optimised build drops the assertion unless asserts
+-- are kept.  There such a call can read outside the source or write outside
+-- the result, which can corrupt memory.  The operations of the array modules
+-- call 'vUnsafeFillStrided' directly, on axes of a view that already keeps the
+-- contract.
+{-# INLINE fillStrided #-}
+fillStrided :: (Vector v, VecElem v a) => Axes -> Int -> Int -> v a -> v a
+fillStrided axes@(Axes st n outer) ao l v
+  | any ((<= 0) . axisExtent) axs = bad "an extent that is not positive"
+  | product (map (toInteger . axisExtent) axs) /= toInteger l =
+      bad "a count other than the extents' product"
+  | otherwise = checkedT (map axisExtent axs) (T (map axisStride axs) ao v)
+                `seq` vUnsafeFillStrided axes ao l v
+  where axs = Axis st n : innerFirst outer
+        bad what = error $ "fillStrided: violated contract: " ++ what ++ ": "
+                           ++ show ([ (axisStride a, axisExtent a) | a <- axs ]
+                                   , ao, l, vLength v)
+
 -- | The given @T@, if with the given shape it meets the contract of the
 -- type t'T'.  One that breaks it fails here, with an error saying "violated
 -- contract" and which part it breaks.  An operation on it could return a wrong
@@ -728,7 +748,7 @@ checkedT sh t@(T ats ao v)
 -- read past the source or write into an empty result.  Every entry point of
 -- this module returns the empty vector or list before it routes an empty view
 -- here.  An outside caller of 'vUnsafeFillStrided' must do the same, by the
--- contract of the method.
+-- contract that 'fillStrided' checks.
 --
 -- This is written against 'Data.Vector.Generic', because
 -- orthotope's 'Vector' class deliberately has no mutable vectors,

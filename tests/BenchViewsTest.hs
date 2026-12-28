@@ -39,11 +39,15 @@
 -- size, scalar or index, and little of one whose input is a small part of the
 -- view, such as sumA.short.
 --
--- The walks of reduce, traverseA, generate, iota and zipWith5A are checked to
--- allocate under the bounds of 'walkBounds', which the forms they replaced
--- exceeded, and traverseA at Storable under that of 'storableAsUnboxed' over
--- Unboxed.  'optimisedGroup' says in which builds the bounds hold, as measured
--- on GHC HEAD 10.1.20261120 (2026-12-27).
+-- fillStrided, which clients outside the array modules call, is checked to
+-- allocate under the bound of 'fillUnder' at each kind.  At Unboxed, a call
+-- like that of fillStrided from Unspecialised, through a copy compiled for any
+-- vector type, allocated 72 bytes an element on GHC HEAD.  The walks of reduce,
+-- traverseA, generate, iota and zipWith5A are checked to allocate under the
+-- bounds of 'walkBounds', which the forms they replaced exceeded, and traverseA
+-- at Storable under that of 'storableAsUnboxed' over Unboxed.  'optimisedGroup'
+-- says in which builds the bounds hold, as measured on GHC HEAD 10.1.20261120
+-- (2026-12-27).
 module BenchViewsTest(test) where
 
 import Control.DeepSeq (rnf)
@@ -56,7 +60,9 @@ import Data.Bits (shiftR, xor)
 import Data.Int (Int64)
 import Data.List (intercalate)
 import Data.Maybe (listToMaybe)
+import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Unboxed as VU
 import Data.Version (makeVersion)
 import System.Info (compilerVersion)
 import Test.Framework (Test, TestOptions'(..), plusTestOptions, testGroup)
@@ -70,7 +76,7 @@ import qualified Call
 import qualified OpsDynamic as OD
 import qualified OpsRanked as OR
 import qualified OpsShaped as OS
-import Unspecialised (unspecialisedPadU)
+import Unspecialised (axes, unspecialisedFillU, unspecialisedPadU)
 
 -- A view's shape, strides and offset, and the length of the vector
 -- under it.
@@ -172,6 +178,9 @@ test = testGroup "BenchViews"
       ++ [ testCase "Dynamic/pad at Unboxed, not specialised"
              (unspecialisedOver (theCall "pad" (OD.opsBLarge Viewed Strided))
                                 unspecialisedPadU) ]
+  , optimisedGroup "fillStrided"
+      $  [ testCase kind (fillUnder c) | (kind, c) <- fillCalls ]
+      ++ [ testCase "Unboxed, not specialised" (fillOver unspecialisedFillU) ]
   , optimisedGroup "walks"
       $  [ testCase (family ++ "/" ++ name) (walked name bounds bs ss us)
          | (family, bs, ss, us) <- families
@@ -289,6 +298,30 @@ unspecialisedOver b c = do
   ac <- callAlloc c
   within False " bytes an element over boxed" 32 (perElem (ac - ab))
 
+-- fillStrided on the large strided view of the specialisation benchmark, at
+-- each kind.
+fillCalls :: [(String, Call)]
+fillCalls =
+  [ ("boxed", Call.call "fillStrided"
+                        (\ v -> I.fillStrided axes 0 Call.n v)
+                        (V.fromList Call.elemsLarge))
+  , ("Storable", Call.call "fillStrided"
+                           (\ v -> I.fillStrided axes 0 Call.n v)
+                           (VS.fromList Call.elemsLarge))
+  , ("Unboxed", Call.call "fillStrided"
+                          (\ v -> I.fillStrided axes 0 Call.n v)
+                          (VU.fromList Call.elemsLarge)) ]
+
+-- The call allocates at most 16 bytes an element: 8 for the result, and none
+-- for boxed elements.
+fillUnder :: Call -> Assertion
+fillUnder c = perElem <$> callAlloc c >>= within True " bytes an element" 16
+
+-- The control, at Unboxed, allocates more than 16 bytes an element, so the
+-- bound detects an unspecialised call.
+fillOver :: Call -> Assertion
+fillOver c = perElem <$> callAlloc c >>= within False " bytes an element" 16
+
 -- The bytes per element of the calls' view.
 perElem :: Int64 -> Double
 perElem a = fromIntegral a / fromIntegral Call.n
@@ -306,12 +339,12 @@ within under unit bound x =
 callAlloc :: Call -> IO Int64
 callAlloc (Call _ f x _ _) = allocatedSecond (rnf . f) x
 
--- The bounds on toVector, sumA, the list heads, specialisation and the walks
--- hold in an optimised build without profiling or coverage.  Other builds
--- allocate more for each element.  An unoptimised build runs these groups
--- empty, named as not run, so that the test log shows if a GHC's optimisation
--- left the rule below unfired.  A profiled or coverage build runs them and may
--- fail them.
+-- The bounds on toVector, sumA, the list heads, specialisation, fillStrided
+-- and the walks hold in an optimised build without profiling or coverage.
+-- Other builds allocate more for each element.  An unoptimised build runs
+-- these groups empty, named as not run, so that the test log shows if a GHC's
+-- optimisation left the rule below unfired.  A profiled or coverage build runs
+-- them and may fail them.
 optimisedGroup :: String -> [Test] -> Test
 optimisedGroup n ts
   | optimised = testGroup n ts
