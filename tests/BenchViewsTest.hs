@@ -23,33 +23,31 @@
 -- And that a client specialises every operation that the boxed and the Storable
 -- array modules share, at Double and, on some rows, at other elements, read off
 -- what the calls of the specialisation benchmark allocate, under the bounds
--- of 'specialised' on Storable and Unboxed over boxed, whose vectors take no
--- dictionary of the element, and on boxed over the smaller of the two, but for
--- the operations and rows 'boxedExempt' names, and before GHC 9.14 but for
--- Unboxed on the rows 'unboxedTailRows' names.  A call passing its element
--- dictionary at run time allocated 48 to 648 bytes an element more than boxed
--- on GHC HEAD, on the operations where it allocated more at all; the control
--- from Unspecialised is such a call at Unboxed, and at Storable, whose fill
--- copies elements by their size, the same call meets the bound.  On GHC 9.12.4
--- a boxed operation that missed the copies -fpolymorphic-specialisation makes
--- allocated 48 bytes more for each element it wrote.  The boxed bound holds
--- from GHC 9.6.3 on, the first to know that flag, and has no control here:
--- boxed pad called from Unspecialised, at Double or polymorphic in the element,
--- allocated like the specialised call, where the boxed modules built without
--- the flag failed the bound on 9.12.4.  The bitcasts, Storable's alone, and the
--- Functor, Foldable, Traversable and Applicative methods and the conversions
--- to Unboxed, boxed's alone, go unchecked, and a row the Unboxed calls lack, a
--- conversion between the families, is checked at Storable alone.  A check of
--- the calls of one name fails where it selects none.  The bounds, being per
--- element of the large view, check nothing of a call that touches few of its
--- elements, such as size's, scalar's or index's, and little of one whose input
--- is a small part of the view, such as sumA.short's.
+-- of 'specialised' on Storable and Unboxed over boxed, whose vectors take
+-- no dictionary of the element, and on boxed over the smaller of the two,
+-- but for the operations and rows 'boxedExempt' names, and before GHC 9.14
+-- but for Unboxed on the rows 'unboxedTailRows' names.  A call passing its
+-- element dictionary at run time allocated 48 to 648 bytes an element more than
+-- boxed on GHC HEAD, on the operations where it allocated more at all; the
+-- control from Unspecialised is such a call at Unboxed.  On GHC 9.12.4 a boxed
+-- operation that missed the copies -fpolymorphic-specialisation makes allocated
+-- 48 bytes more for each element it wrote.  The boxed bound holds from GHC
+-- 9.6.3 on, the first to know that flag, and has no control here: boxed pad
+-- called from Unspecialised, at Double or polymorphic in the element, allocated
+-- like the specialised call, where the boxed modules built without the flag
+-- failed the bound on 9.12.4.  The bitcasts, Storable's alone, and the Functor,
+-- Foldable, Traversable and Applicative methods and the conversions to Unboxed,
+-- boxed's alone, go unchecked, and a row the Unboxed calls lack, a conversion
+-- between the families, is checked at Storable alone.  A check of the calls of
+-- one name fails where it selects none.  The bounds, being per element of the
+-- large view, check nothing of a call that touches few of its elements, such as
+-- size's, scalar's or index's, and little of one whose input is a small part of
+-- the view, such as sumA.short's.
 -- And that fillStrided, which clients outside the array modules call, allocates
 -- under the bound of 'fillUnder' at each kind, where at Unboxed a call through
 -- a copy compiled for any vector type, passing both dictionaries at run time,
 -- allocated 72 bytes an element on GHC HEAD; the control from Unspecialised is
--- such a call, and at Storable, whose fill copies elements by their size, the
--- same call meets the bound.
+-- such a call.
 -- And that the walks of reduce, traverseA, generate, iota and zipWith5A
 -- allocate under the bounds of 'walkBounds', which the forms they replaced
 -- exceeded, and traverseA at Storable under that of 'storableAsUnboxed' over
@@ -83,8 +81,7 @@ import qualified Call
 import qualified OpsDynamic as OD
 import qualified OpsRanked as OR
 import qualified OpsShaped as OS
-import Unspecialised (unspecialisedFill, unspecialisedFillU, unspecialisedPad,
-                      unspecialisedPadU)
+import Unspecialised (unspecialisedFillU, unspecialisedPadU)
 
 -- A view's shape, strides and offset, and the length of the vector
 -- under it.
@@ -173,16 +170,12 @@ test = testGroup "BenchViews"
                   , ("unordered", \ s v -> I.toUnorderedVectorListT s v) ] ]
   , optimisedGroup "specialisation"
       $  [ testCase row (specialised row b s u) | (row, b, s, u) <- callRows ]
-      ++ [ testCase ("Dynamic/pad at " ++ kind ++ ", not specialised")
-                    (check b c)
-         | (kind, check, c) <-
-             [ ("Storable", unspecialisedUnder, unspecialisedPad)
-             , ("Unboxed", unspecialisedOver, unspecialisedPadU) ]
-         , let b = theCall "pad" (OD.opsBLarge Viewed Strided) ]
+      ++ [ testCase "Dynamic/pad at Unboxed, not specialised"
+             (unspecialisedOver (theCall "pad" (OD.opsBLarge Viewed Strided))
+                                unspecialisedPadU) ]
   , optimisedGroup "fillStrided"
       $  [ testCase kind (fillUnder c) | (kind, c) <- fillCalls ]
-      ++ [ testCase "Storable, not specialised" (fillUnder unspecialisedFill)
-         , testCase "Unboxed, not specialised" (fillOver unspecialisedFillU) ]
+      ++ [ testCase "Unboxed, not specialised" (fillOver unspecialisedFillU) ]
   , optimisedGroup "walks"
       $  [ testCase (family ++ "/" ++ name) (walked name bounds bs ss us)
          | (family, bs, ss, us) <- families
@@ -329,24 +322,13 @@ unboxedTailAllocates = False
 unboxedTailAllocates = True
 #endif
 
--- An unspecialised Storable call meets the bound, its fill copying elements
--- by their size.
-unspecialisedUnder :: Call -> Call -> Assertion
-unspecialisedUnder b c =
-  overBoxed b c >>= within True " bytes an element over boxed" 32
-
 -- The control, at Unboxed, allocates more than 32 bytes an element over
 -- the boxed call: the bound tells an unspecialised call apart.
 unspecialisedOver :: Call -> Call -> Assertion
-unspecialisedOver b c =
-  overBoxed b c >>= within False " bytes an element over boxed" 32
-
--- Bytes an element the call allocates over the boxed call.
-overBoxed :: Call -> Call -> IO Double
-overBoxed b c = do
+unspecialisedOver b c = do
   ab <- callAlloc b
   ac <- callAlloc c
-  return (perElem (ac - ab))
+  within False " bytes an element over boxed" 32 (perElem (ac - ab))
 
 -- fillStrided, which clients outside the array modules call, on the large
 -- strided view of the specialisation benchmark at each kind.
@@ -768,7 +750,7 @@ classViews =
                      , ("scaled-rank1-m1", [300000], [5])
                      , ("scaled-r5", [3,5,7,11,13], [14245,2849,407,37,3]) ] ]
   -- One run length for each route of the fill at Storable Doubles, stepped
-  -- at an even length and an odd one and copied whole from intoBits64's copy
+  -- at an even length and an odd one and copied whole from the fill's copy
   -- threshold on, a longer run of each kind taking the same route; and runs of
   -- two dimensions.
   ++ [ (n, mkRuns s)

@@ -65,18 +65,13 @@ module Data.Array.Internal.DynamicS(
   bitcast, bitcastT,
   ) where
 import Control.DeepSeq hiding (force)
-import Control.Exception (assert)
 import Control.Monad.ST (ST)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as MV
-import Data.Word (Word16, Word32, Word8)
-#if !defined(x86_64_HOST_ARCH) && !defined(aarch64_HOST_ARCH)
-import Data.Word (Word64)
-#endif
 import Foreign.ForeignPtr (castForeignPtr)
-import Foreign.Storable (alignment, sizeOf)
+import Foreign.Storable (sizeOf)
 import GHC.Exts (build)
 import GHC.Generics (Generic)
 import GHC.Stack (HasCallStack)
@@ -87,6 +82,7 @@ import Data.Array.Internal (Axes, ReadMode(..), ShapeL, T(..), Vector(..),
                             genericAll, genericAny, genericConcatPadN,
                             genericFoldlFrom, genericMap, genericMapStrided,
                             genericUnsafeConcatN, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, genericZipWith,
                             genericZipWith3, genericZipWith3Strided,
                             genericZipWith4, genericZipWith4Strided,
@@ -194,18 +190,10 @@ instance Vector V.Vector where
   -- Each element read forced, as at vToList.
   {-# INLINE vFold #-}
   vFold f z v = genericFoldlFrom ReadForced 0 f z v
-  -- Named, so that the method's out-of-line copy, which runs where a call
-  -- goes through the dictionary, saturates genericFoldlFrom and inlines its
-  -- loop: point-free, on GHC HEAD 10.1.20261120 (2026-12-11), that copy called
-  -- genericFoldlFrom's own, and a client built -fno-specialise ran sumA at
-  -- Double over 10000 elements in 65% more instructions, though productA,
-  -- INLINE, in 97% fewer, the client then inlining the method; with the
-  -- specialiser on, both forms ran alike.
   {-# INLINABLE vSum #-}
-  vSum v = genericFoldlFrom ReadForced 0 (+) 0 v
-  -- Named: see vSum's.
+  vSum = genericFoldlFrom ReadForced 0 (+) 0
   {-# INLINABLE vProduct #-}
-  vProduct v = genericFoldlFrom ReadForced 0 (*) 1 v
+  vProduct = genericFoldlFrom ReadForced 0 (*) 1
   -- Each element read forced, as at vToList.
   {-# INLINE vAll #-}
   vAll = genericAll ReadForced
@@ -215,16 +203,8 @@ instance Vector V.Vector where
   -- Forced, as at vToList, so a peek that fails fails here.
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = let !x = V.unsafeIndex v i in k x
-  -- The arguments bound and banged, unlike the methods around it: defined as
-  -- fillStridedS alone, an unfolding with no binders, of which the specialiser
-  -- makes no copy, the method's calls in the specialised code of the test
-  -- suite's DynamicGTest, RankedGTest and ShapedGTest went to fillStridedS's
-  -- worker unspecialised, with its dictionary, on GHC HEAD 10.1.20261019
-  -- (2026-10-24); with the arguments bound and banged, each goes to a
-  -- copy specialised to its element type.  Bound but not banged, they are
-  -- eta-reduced away, and the unfolding is fillStridedS alone again.
   {-# INLINE vUnsafeFillStrided #-}
-  vUnsafeFillStrided !ax !ao !l !v = fillStridedS ax ao l v
+  vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoS
   {-# INLINE vMapStrided #-}
@@ -242,48 +222,14 @@ instance Vector V.Vector where
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
 
--- Elements of one byte, and of two, four and eight bytes aligned to a multiple
--- of their size, are filled as Word8, Word16, Word32 and Bits64, so that a
--- caller general in the element type reads and writes no element through
--- its Storable dictionary and boxes none: the dictionary gives the size and
--- the alignment, once a call.  Bits64 is Double, not Word64, on x86-64 and
--- AArch64, whose loads and stores of a Double keep its bits, a NaN's included:
--- with Word64, on x86-64 and GHC HEAD 10.1.20260918 (2026-10-16), the fill
--- copied each element through a general register and spilled another around
--- every second store, one instruction an element more.  Elsewhere it is
--- Word64: there a Double's load or store may change a NaN's bits.  The body
--- of 'vUnsafeFillStrided', outside the instance: on GHC 9.12.4 (2026-10-16)
--- a client called the INLINABLE method unspecialised, and the specialisation
--- benchmark's Storable force of a small strided array ran 16% more instructions
--- in Dynamic and 20% in Shaped than through this function.
-{-# INLINABLE fillStridedS #-}
-fillStridedS :: forall a. Unbox a
-             => Axes -> Int -> Int -> V.Vector a -> V.Vector a
-fillStridedS !ax !ao !l !v = assert (l > 0) $ V.create $ do
-  out <- MV.unsafeNew l
-  fillIntoS ax ao l v out 0
-  return out
-
--- The fill of 'fillStridedS' into a buffer from a position, for 'writeViewT'
--- too, the buffer cast as the vector is: a Storable mutable vector carries no
--- offset, so the walk writes it at a position given as fast as a buffer of its
--- own, the count unused.
+-- The fill into a buffer from a position, for 'writeViewT', the count unused:
+-- a Storable mutable vector carries no offset, so the walk writes it at a
+-- position given as fast as a buffer of its own.
 {-# INLINABLE fillIntoS #-}
-fillIntoS :: forall a s. Unbox a
+fillIntoS :: Unbox a
           => Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
           -> ST s ()
-fillIntoS !ax !ao _ !v !out !p
-  | sz == 8 && aligned = intoBits64 ax ao (sameSize v) (sameSizeM out) p
-  | sz == 4 && aligned = intoWord32 ax ao (sameSize v) (sameSizeM out) p
-  | sz == 2 && aligned = intoWord16 ax ao (sameSize v) (sameSizeM out) p
-  | sz == 1 = intoWord8 ax ao (sameSize v) (sameSizeM out) p
-  -- Any other element is read by Storable's own read, a thunk holding the
-  -- vector (https://github.com/haskell/vector/issues/570), which the store
-  -- forces at once where the caller specialises the fill, and which is built
-  -- an element where it does not.
-  | otherwise = genericUnsafeFillStridedInto 16 ax ao v out p
-  where sz = sizeOf (undefined :: a)
-        aligned = alignment (undefined :: a) `rem` sz == 0
+fillIntoS !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 16 ax ao v out p
 
 -- 'V.unsafeCast' between element types of one size, the length
 -- kept: 'V.unsafeCast' computes it again, (n * size) `div` size, a
@@ -292,39 +238,6 @@ fillIntoS !ax !ao _ !v !out !p
 sameSize :: V.Vector a -> V.Vector b
 sameSize v = case V.unsafeToForeignPtr0 v of
   (fp, n) -> V.unsafeFromForeignPtr0 (castForeignPtr fp) n
-
--- 'sameSize' of a mutable vector.
-sameSizeM :: MV.MVector s a -> MV.MVector s b
-sameSizeM v = case MV.unsafeToForeignPtr0 v of
-  (fp, n) -> MV.unsafeFromForeignPtr0 (castForeignPtr fp) n
-
--- The fills 'fillIntoS' uses for elements of one, two, four and eight
--- bytes, one specialisation of 'genericUnsafeFillStridedInto' each.
-{-# INLINE intoWord8 #-}
-intoWord8 :: Axes -> Int -> V.Vector Word8 -> MV.MVector s Word8 -> Int
-          -> ST s ()
-intoWord8 = genericUnsafeFillStridedInto 16
-
-{-# INLINE intoWord16 #-}
-intoWord16 :: Axes -> Int -> V.Vector Word16 -> MV.MVector s Word16 -> Int
-           -> ST s ()
-intoWord16 = genericUnsafeFillStridedInto 16
-
-{-# INLINE intoWord32 #-}
-intoWord32 :: Axes -> Int -> V.Vector Word32 -> MV.MVector s Word32 -> Int
-           -> ST s ()
-intoWord32 = genericUnsafeFillStridedInto 16
-
-{-# INLINE intoBits64 #-}
-intoBits64 :: Axes -> Int -> V.Vector Bits64 -> MV.MVector s Bits64 -> Int
-           -> ST s ()
-intoBits64 = genericUnsafeFillStridedInto 16
-
-#if defined(x86_64_HOST_ARCH) || defined(aarch64_HOST_ARCH)
-type Bits64 = Double
-#else
-type Bits64 = Word64
-#endif
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }

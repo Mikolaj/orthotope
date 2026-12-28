@@ -282,17 +282,15 @@ class Vector v where
   -- vector instances write a mutable buffer across runs, which no other method
   -- can ('vGenerate' is stateless).
   --
-  -- The default lists the view's elements as 'toListT' does ('elemsT')
-  -- and builds its result from that list.  The vector-backed instances
-  -- override it with a faster mutable fill, the boxed and Unboxed ones
-  -- with 'genericUnsafeFillStrided' and the Storable one with its own over
-  -- 'genericUnsafeFillStridedInto', each passing the run length from which
-  -- it copies runs whole.  An instance that keeps the default fills element
-  -- by element every view that is not one slice, runs of a contiguous view
-  -- included, which 'toVectorT' and the operations built on it then pay:
-  -- override it, with 'genericUnsafeFillStrided' where the vector type is an
-  -- instance of 'Data.Vector.Generic.Vector', or risk their slowness on such
-  -- views.
+  -- The default lists the view's elements as 'toListT' does ('elemsT') and
+  -- builds its result from that list.  The vector-backed instances override it
+  -- with a faster mutable fill, 'genericUnsafeFillStrided', each passing the
+  -- run length from which it copies runs whole.  An instance that keeps the
+  -- default fills element by element every view that is not one slice, runs of
+  -- a contiguous view included, which 'toVectorT' and the operations built on
+  -- it then pay: override it, with 'genericUnsafeFillStrided' where the vector
+  -- type is an instance of 'Data.Vector.Generic.Vector', or risk their slowness
+  -- on such views.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   {-# INLINABLE vUnsafeFillStrided #-}
   vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT True axes ao v (:) [])

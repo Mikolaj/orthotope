@@ -438,25 +438,21 @@ test = testGroup "DynamicS" $
       -- A transposed view of the bytes [0,1,5,0] as E, 5 a byte E does not
       -- decode.
       et = transpose [1, 0] (bytesE [2, 2] [0, 1, 5, 0])
-      -- Elements of one byte are copied as bytes, as README's Evaluation
-      -- section says, so the copies of a transposed view of a byte E does
-      -- not decode return it, whichever operation copies.
+      -- A copy of one element at a time reads the element decoded, as README's
+      -- Evaluation section says, so whichever operation copies a transposed
+      -- view fails on a byte E does not decode.
       decode_1 = do
-        assertEqual "force" [0, 5, 1, 0] (raw (force et))
-        assertEqual "normalize" [0, 5, 1, 0] (raw (normalize et))
-        assertEqual "reshape" [0, 5, 1, 0] (raw (reshape [4] et))
-        assertEqual "pad" [0, 0, 0, 5, 1, 0] (raw (pad [(1, 0)] E0 et))
-        assertEqual "append" [0, 5, 1, 0, 0, 5, 1, 0] (raw (append et et))
-        assertEqual "concatOuter" [0, 5, 1, 0, 0, 5, 1, 0]
-                                  (raw (concatOuter [et, et]))
-        assertEqual "ravel" [0, 5, 1, 0, 0, 5, 1, 0]
-                            (raw (ravel (D.fromList [2] [et, et])))
-        assertEqual "rerank" [0, 5, 1, 0] (raw (rerank 1 id et))
-        assertEqual "rerank2" [0, 5, 1, 0] (raw (rerank2 1 const et et))
-        where raw :: Array E -> [Word8]
-              raw a = V.toList (V.unsafeCast (toVector a))
-      -- And the operations that hand an element on read it decoded, the
-      -- zips of views of one element each included, failing on that byte.
+        assertThrowsIn "force" "E" (force et)
+        assertThrowsIn "normalize" "E" (normalize et)
+        assertThrowsIn "reshape" "E" (reshape [4] et)
+        assertThrowsIn "pad" "E" (pad [(1, 0)] E0 et)
+        assertThrowsIn "append" "E" (append et et)
+        assertThrowsIn "concatOuter" "E" (concatOuter [et, et])
+        assertThrowsIn "ravel" "E" (ravel (D.fromList [2] [et, et]))
+        assertThrowsIn "rerank" "E" (rerank 1 id et)
+        assertThrowsIn "rerank2" "E" (rerank2 1 const et et)
+      -- So do the operations that hand an element on, the zips of views of one
+      -- element each included.
       decode_2 = do
         assertThrowsIn "toList" "E" (toList et)
         assertThrowsIn "foldrA" "E" (foldrA (\ _ n -> n + 1 :: Int) 0 et)

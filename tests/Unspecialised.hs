@@ -12,42 +12,27 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- pad and fillStrided on the specialisation benchmark's large strided view,
--- from a module the specialiser does not run in, at Storable and at Unboxed.
--- pad's call passes its element dictionary at run time.  fillStrided's goes
--- through a copy compiled for any vector and element type, as a client's
--- call reached the library's own before fillStrided had a pragma, and passes
--- both dictionaries.  At Unboxed, in GHC 9.12.4, they are the controls of
--- BenchViewsTest's bounds on what Storable and Unboxed calls allocate over
--- boxed ones and on what fillStrided allocates; at Storable, whose fill copies
--- elements by their size, they meet those bounds.
+-- pad and fillStrided on the specialisation benchmark's large strided view at
+-- Unboxed, from a module the specialiser does not run in.  pad's call passes
+-- its element dictionary at run time.  fillStrided's goes through a copy
+-- compiled for any vector and element type, as a client's call reached the
+-- library's own before fillStrided had a pragma, and passes both dictionaries.
+-- They are the controls of BenchViewsTest's bounds on what Storable and Unboxed
+-- calls allocate over boxed ones and on what fillStrided allocates.
 {-# OPTIONS_GHC -fno-specialise #-}
-module Unspecialised
-  ( unspecialisedPad, unspecialisedPadU, unspecialisedFill, unspecialisedFillU
-  ) where
+module Unspecialised (unspecialisedPadU, unspecialisedFillU) where
 
-import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal as I
-import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
 
 import Call (Call(..))
 import qualified Call
 
-unspecialisedPad :: Call
-unspecialisedPad =
-  Call.call "pad" (\ a -> DS.pad [(0, 1), (1, 1)] 0 a)
-            (DS.transpose [1, 0] (DS.fromList [500, 400] Call.elemsLarge))
-
 unspecialisedPadU :: Call
 unspecialisedPadU =
   Call.call "pad" (\ a -> DU.pad [(0, 1), (1, 1)] 0 a)
             (DU.transpose [1, 0] (DU.fromList [500, 400] Call.elemsLarge))
-
-unspecialisedFill :: Call
-unspecialisedFill =
-  Call.call "fillStrided" polymorphicFill (VS.fromList Call.elemsLarge)
 
 unspecialisedFillU :: Call
 unspecialisedFillU =
