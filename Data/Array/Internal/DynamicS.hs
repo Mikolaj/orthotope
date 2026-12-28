@@ -207,8 +207,11 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoS
+  -- Rows of stride 1 and 48 or more elements go by the walk, whose loop over
+  -- slices takes one instruction less an element than the loop of rows, on GHC
+  -- HEAD 10.1.20261120 (2026-12-28).
   {-# INLINE vMapStrided #-}
-  vMapStrided = genericMapStrided ReadForced True
+  vMapStrided = genericMapStrided ReadForced (\ n t -> t /= 1 || n < 48)
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN fillIntoS
   {-# INLINE vZipWithStrided #-}

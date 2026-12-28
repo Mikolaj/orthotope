@@ -195,10 +195,13 @@ instance Vector V.Vector where
   -- and concatOuter.map there and 1.07 to 1.16 on every row at [3, 3].
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 5)
-  -- Its arguments are named so that its out-of-line copy inlines the map, False
-  -- known, rather than call a copy of it that holds the loop of rows.
+  -- Its arguments are named so that its out-of-line copy inlines the map,
+  -- rather than call a copy of it.  Up to rows of 16 elements the loop of
+  -- rows is ahead, by 34 instructions a row of 2, on GHC HEAD 10.1.20261120
+  -- (2026-12-28).
   {-# INLINE vMapStrided #-}
-  vMapStrided f sh t = genericMapStrided ReadAsStored False f sh t
+  vMapStrided f sh t =
+    genericMapStrided ReadAsStored (\ n _ -> n <= 16) f sh t
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 5)
   -- vUnsafeConcatN keeps the default, the vector package's concat but for a

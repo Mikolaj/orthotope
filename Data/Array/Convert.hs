@@ -63,7 +63,7 @@ fromStorable v =
 -- compiling this module.
 {-# INLINE [1] walkT #-}
 walkT :: (VG.Vector v a, VG.Vector w b)
-      => I.ReadMode -> Bool -> (a -> b) -> [Int] -> I.T v a
+      => I.ReadMode -> (Int -> Int -> Bool) -> (a -> b) -> [Int] -> I.T v a
       -> w b
 walkT = I.genericMapStrided
 
@@ -72,13 +72,18 @@ walkT = I.genericMapStrided
 -- only at today's thresholds.
 --
 -- A view converted between the vector package's boxings, the source's
--- elements read as stored: a range by vector's convert, any other view walked.
+-- elements read as stored: a range by vector's convert, any other view walked,
+-- its rows by one loop up to the length to which that is ahead: 6 elements from
+-- a boxed vector, 16 from an Unboxed one into a boxed one.  From an Unboxed one
+-- into a Storable one it is ahead at every length, by 37 instructions a row,
+-- left at the longer rows for one rule.
 {-# INLINE boxingT #-}
 boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
             I.Vector w, I.VecElem w a)
         => [Int] -> I.T v a -> I.T w a
-boxingT sh =
-  I.convertT sh V.convert (walkT I.ReadAsStored False id)
+boxingT sh t@(I.T _ _ v) =
+  I.convertT sh V.convert (walkT I.ReadAsStored short id) t
+  where short n _ = n <= (if I.vLazyElems v then 6 else 16)
 
 -- INLINE: on GHC HEAD 10.1.20261019 (2026-10-24), under INLINABLE the
 -- specialisation benchmark's Storable convert, convertE and convert.rank5
@@ -90,7 +95,7 @@ boxingT sh =
 fromStorableT :: (VS.Storable a, VG.Vector w a, I.Vector w, I.VecElem w a)
               => [Int] -> I.T VS.Vector a -> I.T w a
 fromStorableT sh =
-  I.convertT sh fromStorable (walkT I.ReadForced False id)
+  I.convertT sh fromStorable (walkT I.ReadForced (\ _ _ -> True) id)
 
 class Convert a b where
   -- | Convert between two array types.

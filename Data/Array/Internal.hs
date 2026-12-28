@@ -1508,22 +1508,31 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
 -- every kind, where without it Unboxed zips took up to 1.47 times
 -- the instructions.
 --
--- Where its second argument is True, the rows of the last two axes are written
--- by one loop, the element loop inside, instead of by the walk calling itself
--- once a row.  On GHC HEAD 10.1.20261120 (2026-12-18), Storable or Unboxed,
--- that took 0.12 to 0.15 of the time on rows of 2 elements under one outer
--- axis and as long on rows of 512, the walk ahead at no length between, so the
--- length of the rows is not tested.  The boxed instance and the conversions
--- pass False: the loop is one more copy of the element loop in every module
--- that inlines the map, and in a conversion from a boxed vector, which
--- evaluates each element, such a loop took up to 1.88 times the instructions
--- on large runs (2026-12-17).
+-- The walk takes the extent and the stride of its dimension as Ints, as that
+-- of 'genericZipWithStrided' does, and counts the rows down.
+--
+-- Where its second argument, given the extent and the stride of the innermost
+-- dimension, is True, the rows of the last two dimensions are written by one
+-- loop, the element loop inside, instead of by a call of the walk a row, which
+-- costs some 35 instructions.  Between vectors that evaluate and allocate no
+-- element, the one loop is ahead at rows of any length, but for long rows
+-- of stride 1 under 'ReadForced', which the walk reads as slices.  Where an
+-- element's read or its result is a call or an allocation, the one loop takes 2
+-- to 7 instructions more an element, GHC reloading after it all that the loop
+-- keeps, the rows' variables too, and each kind of vector has a length up to
+-- which it is ahead (GHC HEAD 10.1.20261120, 2026-12-28).
+--
+-- The Storable and Unboxed instances pay that under a function GHC does not
+-- know, which they cannot tell from one it does: rows of 150 elements written
+-- each by a call took 0.79 of the instructions under such a function, but 1.04
+-- under a known one, and 1.14 on rows of 32.
 {-# INLINE genericMapStrided #-}
 genericMapStrided :: (VG.Vector v a, VG.Vector w b)
-                  => ReadMode -> Bool -> (a -> b) -> ShapeL -> T v a -> w b
-genericMapStrided mode rows f sh (T ss1 o1 v1) = VG.create $ do
+                  => ReadMode -> (Int -> Int -> Bool) -> (a -> b) -> ShapeL
+                  -> T v a -> w b
+genericMapStrided mode oneLoop f sh (T ss1 o1 v1) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
-  let walk [!n] [!t1] !p1 !pos
+  let go [] _ !p1 !pos !n !t1
         | ReadForced <- mode, t1 == 1 =
             let !s1 = VG.unsafeSlice p1 n v1
                 !so = VGM.unsafeSlice pos n out
@@ -1541,32 +1550,30 @@ genericMapStrided mode rows f sh (T ss1 o1 v1) = VG.create $ do
                     x1 <- readAtT mode v1 q1
                     VGM.unsafeWrite out o (f x1)
                     inner (o + 1) (q1 + t1)
-      walk (!n : ns) (!t1 : ts1) !p1 !pos
-        | rows, n > 0, [!n2] <- ns, [!t2] <- ts1 =
-            let !end = pos + n * n2
-                !back = t1 - n2 * t2
-                stepRows !q !o
-                  | o >= end = return o
-                  | otherwise = inner o q
-                  where !oEnd = o + n2
-                        inner !o' !q1
-                          | o' >= oEnd = stepRows (q1 + back) o'
-                          | otherwise = do
-                              x1 <- readAtT mode v1 q1
-                              VGM.unsafeWrite out o' (f x1)
-                              inner (o' + 1) (q1 + t2)
-            in  stepRows p1 pos
-        | otherwise = outer 0 p1 pos
-        where outer !k !q1 !o
-                | k >= n = return o
+      go [!n2] [!t2] !p1 !pos !n !t1
+        | oneLoop n2 t2, n > 0 = stepRows p1 pos
+        where !end = pos + n * n2
+              !back = t1 - n2 * t2
+              stepRows !q !o
+                | o >= end = return o
+                | otherwise = inner (o + n2) o q
+              inner !oEnd !o !q1
+                | o >= oEnd = stepRows (q1 + back) o
                 | otherwise = do
-                    o' <- walk ns ts1 q1 o
-                    outer (k + 1) (q1 + t1) o'
-      walk _ _ !p1 !pos = do
-        x1 <- readAtT mode v1 p1
-        VGM.unsafeWrite out pos (f x1)
-        return (pos + 1)
-  _ <- walk sh ss1 o1 0
+                    x1 <- readAtT mode v1 q1
+                    VGM.unsafeWrite out o (f x1)
+                    inner oEnd (o + 1) (q1 + t2)
+      go (!m : ns) (!u1 : ts1) !p1 !pos !n !t1 = outer n p1 pos
+        where outer !k !q1 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- go ns ts1 q1 o m u1
+                    outer (k - 1) (q1 + t1) o'
+      go _ _ _ _ _ _ =
+        error "genericMapStrided: not one stride per dimension"
+  case (sh, ss1) of
+    (!n : ns, !t1 : ts1) -> () <$ go ns ts1 o1 0 n t1
+    _ -> () <$ go [] [] o1 0 1 0
   return out
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a foldr, which

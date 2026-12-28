@@ -226,6 +226,12 @@ test = testGroup "DynamicS" $
                                                (fromList [3] [1,2,3 :: Int])))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
+      -- Rows of stride 1 below and from the 48 elements at which vMapStrided
+      -- changes loops.
+      mapA_3 = sequence_
+        [ assertEqual (show n) (map succ (toList x)) (toList (mapA succ x))
+        | n <- [47, 48, 60]
+        , let x = slice [(0, 3), (1, n)] (fromList [3, 62] [1 .. 186 :: Int]) ]
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       -- One E of the byte 5, which E does not decode.
@@ -657,6 +663,7 @@ test = testGroup "DynamicS" $
         , testCase "broadcast_3" broadcast_3
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
+        , testCase "mapA_3" mapA_3
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWithA_3" zipWithA_3

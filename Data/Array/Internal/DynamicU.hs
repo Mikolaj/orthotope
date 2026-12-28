@@ -148,7 +148,7 @@ instance Vector V.Vector where
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 16)
   {-# INLINE vMapStrided #-}
-  vMapStrided = genericMapStrided ReadAsStored True
+  vMapStrided = genericMapStrided ReadAsStored (\ _ _ -> True)
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 16)
   {-# INLINE vUnsafeConcatN #-}
