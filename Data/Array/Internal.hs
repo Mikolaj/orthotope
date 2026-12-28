@@ -327,9 +327,9 @@ class Vector v where
 
   -- | Whether reading an element can evaluate it, as at a boxed vector, whose
   -- elements are stored unevaluated: the order-free reductions then fold each
-  -- run of a view of long runs out of line ('runOutOfLineT'), and 'compareT'
-  -- tests whether a part is one element.  The default, False, serves the other
-  -- instances.
+  -- run of a view of long runs out of line ('runOutOfLineT'), 'compareT' tests
+  -- whether a part is one element, and 'toListT' lists a whole vector unsliced.
+  -- The default, False, serves the other instances.
   vLazyElems :: v a -> Bool
   {-# INLINE vLazyElems #-}
   vLazyElems _ = False
@@ -878,12 +878,20 @@ sizeStridesT = foldr step (1, [])
 -- HEAD 10.1.20261120 (2026-12-20), a fused 'sum' of 5000 runs of 2, 3 or 8
 -- Doubles ran 0.95 to 1.12 times the instructions by it, under one outer axis
 -- and under two alike, and fewer at Storable runs of 2 alone.
+--
+-- A slice is taken even of the whole vector: by 'wholeOrSliceT', a consumer's
+-- loop is compiled for each of its outcomes, and on the same compiler
+-- (2026-12-28) toList and foldrA of small arrays ran up to 14 instructions
+-- a call more.  A whole boxed vector has an arm of its own: sliced, the sum
+-- of its list ran one instruction an element more.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
 toListT sh a@(T _ _ v)
   | l == 0 = []
   | otherwise = case routeT sh l a of
-      RSlice ao _ -> vToList (wholeOrSliceT ao l v)
+      RSlice ao _
+        | vLazyElems v, vLength v == l -> vToList v
+        | otherwise -> vToList (vUnsafeSlice ao l v)
       RRuns axes ao _ -> build $ \cons nil ->
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
       RFill axes ao _ -> build $ \cons nil -> elemsT True axes ao v cons nil
