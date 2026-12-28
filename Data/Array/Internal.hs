@@ -3312,18 +3312,28 @@ reverseT rs sh (T ats ao v) = T rts ro v
 -- chooses otherwise, as it may in deeply nested code, the result is the same
 -- and one of these figures is lost.
 --
+-- A slice and long runs are folded likewise, at a boxed vector as rows of
+-- stride 1 and at another by 'run', inlined at a known function alone as 'row'
+-- is: as rows of stride 1, runs of Unboxed Ints ran up to 16% more instructions
+-- with a known function.  With an unknown one, runs of 500 elements run 7 to 9%
+-- fewer by 'run' and 'longRow' than folded in the walk of the runs.  One boxed
+-- slice of 16 elements or more gains up to a third by 'longRow' with a known
+-- function, and pays 19 instructions a call with an unknown one (2026-12-28).
+-- 'longRow' runs to the offset where the row ends, hence its test for a row of
+-- stride 0.
+--
 -- Short rows under one outer axis are left to 'elemsT'.  Under more, each block
 -- of them is folded by a function, out of line, and the odometer has a level
 -- less to step and to allocate: 23% on the specialisation benchmark's large
 -- windows of rows of two.  With that loop inside the walk of the blocks,
 -- a known function on boxed elements ran up to 23% more.
 --
--- 'rows' and 'blocks' are bound in the alternatives that use them, as join
--- points: beside @e@, they were allocated on the other routes too, 4 to 8
--- instructions a call on small arrays.  The arguments of the three functions
--- are in the order measured best, the last ones being those that no element
--- changes: with the stride moved to the end, 'row' gained 6.8% where it gains
--- 8.6%.
+-- 'rows' and 'blocks' are called in tail position alone, as join points, and
+-- 'longRow' and 'block' bound inside them: beside @e@, those were allocated
+-- on the other routes too, 4 to 8 instructions a call on small arrays.  The
+-- arguments of the functions are in the order measured best, the last ones
+-- being those that no element changes: with the stride moved to the end, 'row'
+-- gained 6.8% where it gains 8.6%.
 --
 -- The result's element is evaluated with the array: a boxed array would hold
 -- the fold unevaluated and with it the vector of the array reduced.  At a boxed
@@ -3342,28 +3352,8 @@ reduceT sh f !z a@(T _ _ v)
   where !l = product sh
         e = case routeT sh l a of
           RFill (Axes t n (InnerFirst outer)) ao _ ->
-            let {-# INLINE elems #-}
-                elems :: (a -> a -> a) -> Int -> v a -> (a -> a)
-                      -> Int -> Int -> a -> a
-                elems g !t' !v' k = go
-                  where
-                    go !i !o !x
-                      | i > 0 = vUnsafeWithElem v' o (go (i - 1) (o + t') . g x)
-                      | otherwise = k x
-                {-# INLINABLE row #-}
-                row :: a -> Int -> Int -> Int -> v a -> (a -> a -> a) -> a
-                row !acc !t' !n' !o !v' g = elems g t' v' id n' o acc
-                {-# NOINLINE rows #-}
-                rows :: Int -> a
-                rows !start =
-                  foldl' (\acc o -> longRow acc t n o v) z
-                         (build $ \cons nil ->
-                            outerOffsetsT outer start cons nil)
-                {-# NOINLINE longRow #-}
-                longRow :: a -> Int -> Int -> Int -> v a -> a
-                longRow !acc !t' !n' !o !v' = elems f t' v' id n' o acc
-            in case outer of
-              [] | vLazyElems v -> rows ao
+            case outer of
+              [] | vLazyElems v -> rows t n [] ao
                  | otherwise -> row z t n ao v f
               [axis]
                 | not (longRowT n) ->
@@ -3376,28 +3366,72 @@ reduceT sh f !z a@(T _ _ v)
                         | otherwise = acc
                   in  rowsIn d ao z
               axis@(Axis s d) : above
-                | longRowT n, vLazyElems v -> rows ao
+                | longRowT n, vLazyElems v -> rows t n outer ao
                 | longRowT n ->
-                  foldl' (\acc o -> row acc t n o v f) z
-                         (build $ \cons nil -> offsetsT axis above ao cons nil)
+                  offsetsT axis above ao
+                           (\o k !acc -> k (row acc t n o v f)) id z
                 | otherwise ->
                   let {-# NOINLINE blocks #-}
                       blocks :: Int -> a
                       blocks !start =
-                        foldl' (\acc o -> block acc o d t v s n) z
-                               (build $ \cons nil ->
-                                  outerOffsetsT above start cons nil)
+                        outerOffsetsT above start
+                          (\o k !acc -> k (block acc o d t v s n)) id z
                       {-# NOINLINE block #-}
                       block :: a -> Int -> Int -> Int -> v a -> Int -> Int -> a
-                      block !acc !start !d' !t' !v' !s' !n' = next d' start acc
+                      block !acc0 !start !d' !t' !v' !s' !n' =
+                        next d' start acc0
                         where
-                          next !j !o !x
-                            | j > (0 :: Int) =
-                                elems f t' v' (next (j - 1) (o + s')) n' o x
-                            | otherwise = x
+                          next !j !o0 !acc
+                            | j > (0 :: Int) = go n' o0 acc
+                            | otherwise = acc
+                            where
+                              go !i !o !x
+                                | i > 0 = vUnsafeWithElem v' o
+                                            (go (i - 1) (o + t') . f x)
+                                | otherwise = next (j - 1) (o0 + s') x
                   in  blocks ao
-          route -> foldl' (vFold f) z
-                          (build $ \cons nil -> routeSlicesT v route cons nil)
+          RSlice o n
+            | not (vLazyElems v) -> run z n o v f
+            | n >= 16 -> rows 1 n [] o
+            | otherwise -> slices (RSlice o n)
+          RRuns axes@(Axes _ n (InnerFirst outer)) o l'
+            | not (longRowT n) -> slices (RRuns axes o l')
+            | vLazyElems v -> rows 1 n outer o
+            | otherwise ->
+              outerOffsetsT outer o (\p k !acc -> k (run acc n p v f)) id z
+        {-# INLINE slices #-}
+        slices :: Route -> a
+        slices route =
+          routeSlicesT v route (\u k !acc -> k (vFold f acc u)) id z
+        {-# INLINABLE row #-}
+        row :: a -> Int -> Int -> Int -> v a -> (a -> a -> a) -> a
+        row !acc !t !n !start !v' g = go n start acc
+          where
+            go !i !o !x
+              | i > 0 = vUnsafeWithElem v' o (go (i - 1) (o + t) . g x)
+              | otherwise = x
+        {-# INLINABLE run #-}
+        run :: a -> Int -> Int -> v a -> (a -> a -> a) -> a
+        run !acc !n !start !v' g = go start acc
+          where
+            !end = start + n
+            go !o !x
+              | o < end = vUnsafeWithElem v' o (go (o + 1) . g x)
+              | otherwise = x
+        rows :: Int -> Int -> [Axis] -> Int -> a
+        rows !t !n outer !start =
+          outerOffsetsT outer start (\o k !acc -> k (longRow acc t n o v)) id z
+          where
+            {-# NOINLINE longRow #-}
+            longRow :: a -> Int -> Int -> Int -> v a -> a
+            longRow !acc !t' !n' !start' !v'
+              | t' == 0 = row acc t' n' start' v' f
+              | otherwise = go start' acc
+              where
+                !end = start' + n' * t'
+                go !o !x
+                  | o /= end = vUnsafeWithElem v' o (go (o + t') . f x)
+                  | otherwise = x
 
 -- Right fold via toListT.  With an f strict in its second argument, as (+) is,
 -- the stack grows a frame an element on an 'RSlice' and on an 'RFill' of no

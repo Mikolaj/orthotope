@@ -95,6 +95,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_longRows" (prop_longRows @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   , testPropertyN "prop_reduceRows" (prop_reduceRows @v @a)
+  , testPropertyN "prop_longRuns" (prop_longRuns @v @a)
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
@@ -430,6 +431,32 @@ prop_reduceRows =
                 .&&. reduce f 1 z === scalar (foldl f 1 (toList z))
   in  check x .&&. check (rev [k] x) .&&. check (rev [0] x)
       .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
+
+-- reduce and compare at views of runs of the lengths about those from which
+-- reduce folds each run by itself (16 at one boxed slice, elsewhere
+-- 'I.longRowT'), one run a slice: compare of two views of the same strides and
+-- other offsets, equal or different in the first or the last element of a run.
+prop_longRuns :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_longRuns =
+  forAll (elements [15, 16, 31, 32, 33]) $ \ n ->
+  forAll (choose (1, 3)) $ \ d ->
+  forAll (genElems (1, 9) (d * (n + 2))) $ \ xs ->
+  forAll (genElems (0, 10) 1) $ \ e ->
+  forAll (choose (0, d - 1)) $ \ i ->
+  forAll (elements [1, n]) $ \ j ->
+  let runs k ys = slice [(k, d), (1, n)]
+                        (fromList [d + k, n + 2] (take (k * (n + 2)) ys ++ ys))
+                  :: Array v a
+      x = runs 0 xs
+      y = runs 1 xs
+      z = runs 1 [ if k == i * (n + 2) + j then c else b
+                 | (k, b) <- zip [0 ..] xs, c <- e ]
+      f = [flip (-), \ a b -> 2 * a - b] !! (i `mod` 2)
+  in  reduce (flip (-)) 1 y === scalar (foldl (flip (-)) 1 (toList y))
+      .&&. reduce f 1 y === scalar (foldl f 1 (toList y))
+      .&&. compare x y === EQ
+      .&&. compare x z === compare (toList x) (toList z)
+      .&&. compare z x === compare (toList z) (toList x)
 
 -- toVector and normalize of a non-empty view share its vector exactly where its
 -- elements lie one after another in order in it, whatever the strides of its
