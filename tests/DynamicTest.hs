@@ -1052,6 +1052,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_extremaPartial" prop_extremaPartial
         , testPropertyN "prop_sameElems" prop_sameElems
         , testPropertyN "prop_rnf" prop_rnf
+        , testPropertyN "prop_rnfRuns" prop_rnfRuns
         , testPropertyN "prop_convert" prop_convert
         ]
   in  tests
@@ -1289,6 +1290,24 @@ prop_rnf v@(View sh _) =
                    (rnf (mkView v [ if j == i then error "inside the view"
                                     else j
                                   | j <- [0 .. n - 1] ])))
+
+-- rnf forces the first and the last element of each run of a view, of the
+-- lengths about the one from which it forces a run at a time, and no element
+-- between the runs.
+prop_rnfRuns :: Property
+prop_rnfRuns =
+  forAll (choose (2, 3)) $ \ r ->
+  forAll (choose (4, 6)) $ \ n ->
+  forAll (choose (0, r - 1)) $ \ i ->
+  forAll (elements [1, n]) $ \ j ->
+  let runs bad = slice [(0, r), (1, n)] $ fromList [r, n + 2]
+                   [ if k == bad then error "inside the view"
+                     else if m == 0 || m > n then error "between the runs"
+                     else k
+                   | k <- [0 .. r * (n + 2) - 1], let m = k `mod` (n + 2) ]
+                 :: Array Int
+  in  rnf (runs (-1)) === ()
+      .&&. failsWith "inside the view" (rnf (runs (i * (n + 2) + j)))
 
 -- Converting to the other boxings and back gives the view's elements,
 -- forcing no element outside the view, and the vector converted is no

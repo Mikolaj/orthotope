@@ -613,8 +613,23 @@ rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   -- arrays ran up to 124 instructions a call more with it, their empty ones up
   -- to 51 more, and Shaped's small ones up to 16 more.
   EmptyRange -> ()
-  NoRange -> let (_, rsh, r) = dropBroadcastT sh t
-             in  foldrT rsh (\ x z -> rnf x `seq` z) () r
+  NoRange ->
+    let (_, rsh, r) = dropBroadcastT sh t
+        elemRnf x z = rnf x `seq` z
+    in  case routeT rsh (product rsh) r of
+          RSlice o n -> vRnfSlice o n v
+          -- A long run by the instance's own loop, as a slice: in the walk of
+          -- the runs, a loop over the elements reloads what the walk needs, and
+          -- rnf of boxed runs of 500 elements ran 1.5 times the instructions.
+          -- The call costs runs of 2 or 3 elements 7 to 13% (GHC HEAD
+          -- 10.1.20261120, 2026-12-28).
+          RRuns axes@(Axes _ n (InnerFirst outer)) o _
+            | n >= 5 ->
+              outerOffsetsT outer o (\ p rest -> vRnfSlice p n v `seq` rest) ()
+            | otherwise ->
+              runSlicesT axes o v (\ s rest -> foldr elemRnf rest (vToList s))
+                         ()
+          RFill axes o _ -> elemsT False axes o v elemRnf ()
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
