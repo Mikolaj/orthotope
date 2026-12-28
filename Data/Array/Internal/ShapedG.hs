@@ -348,15 +348,17 @@ zipWith5A f a@(A t) (A t') (A t'') (A t''') (A t'''') =
 pad :: forall ps sh' sh v a .
        (HasCallStack, Vector v, VecElem v a, Padded ps sh sh', Shape sh) =>
        a -> Array sh v a -> Array sh' v a
-pad v a@(A at) | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h]) aps ash) =
+pad v a@(A at) -- No padding.  Before the checks below, none of which a
+               -- padding of zeros can fail, and decided by the types where they
+               -- are known, so that a call that pads nothing drops the copy's
+               -- branch; under the last test alone it returns the array's
+               -- fields in a new T.
+               | unpadded (Proxy :: Proxy ps) (Proxy :: Proxy sh) = A at
+               | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h]) aps ash) =
                    error $ "pad: padding past maxBound " ++ show (aps, ash)
                | not (validShape sh) = error $ "pad: bad shape " ++ show sh
                -- Built past the checks, not bound above them: see natT.
-               -- Decided by the types where they are known, so that a call
-               -- that pads nothing drops the copy's branch; under the test
-               -- below alone it returns the array's fields in a new T.
-               | unpadded (Proxy :: Proxy ps) (Proxy :: Proxy sh) = A at
-               -- Redundant after the guard above, which GHC does not see: it
+               -- Redundant after the first guard, which GHC does not see: it
                -- keeps the copy's vector boxed in the result.  Without it GHC
                -- returns the vector's fields and builds its PlainPtr twice:
                -- on GHC HEAD 10.1.20261120 (2026-12-16), 16 bytes a call more

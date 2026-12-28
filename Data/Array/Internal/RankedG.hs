@@ -351,6 +351,9 @@ pad :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array n v a -> Array n v a
 pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: rank mismatch " ++ show (aps, ash)
+                       -- No padding: the array itself.  Before the checks
+                       -- below, none of which a padding of zeros can fail.
+                       | all (== (0, 0)) aps = a
                        | any (\ (l, h) -> l < 0 || h < 0) aps =
                            error $ "pad: negative padding " ++ show aps
                        | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h])
@@ -359,8 +362,6 @@ pad aps v a@(A ash at) | length aps > length ash =
                              ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
                        -- Built past the checks, not bound above them: see natT.
-                       | all (== (0, 0)) aps =
-                           a  -- no padding: the array itself
                        | otherwise = A sh (padCopyT v aps ash at)
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 

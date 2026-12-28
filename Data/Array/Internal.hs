@@ -3695,11 +3695,11 @@ padT v aps ash at
   | otherwise = padCopyT v aps ash at
 
 -- padT past its test for no padding, which pad of the generic modules makes
--- itself, past its checks, before calling this.  With the test in padT
--- alone, inlined into pad, it became a loop over the padding run at every
--- call (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016), where pad's
--- own test of a constant padding is a constant: pad of no padding ran 27
--- to 105 instructions a call more, up to 20.7%, on GHC HEAD 10.1.20261019
+-- itself before calling this: the padding list is not empty here.  With the
+-- test in padT alone, inlined into pad, it became a loop over the padding run
+-- at every call (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016), where
+-- pad's own test of a constant padding is a constant: pad of no padding ran
+-- 27 to 105 instructions a call more, up to 20.7%, on GHC HEAD 10.1.20261019
 -- (2026-10-22), though summed boxed Shaped pad.outer allocated 32 bytes a call
 -- less, its result returned unboxed.
 {-# INLINE padCopyT #-}
@@ -3716,8 +3716,9 @@ padCopyT v aps ash at =
         -- per element; on views of about 200000 Doubles with the innermost
         -- dimension padded, the block taken whole, then as toVectorListT's
         -- list, took 0.01 to 0.32 of the time.  Not as a vector toVectorT
-        -- fills, which vConcatPadN would copy again.
-        pad' [] sh _ t = [Right (sh, t)]
+        -- fills, which vConcatPadN would copy again.  An empty padding list,
+        -- which no caller gives, has no equation here or in padS: here it would
+        -- be one more copy of the code that writes a view.
         pad' [(l,h)] (s:sh) (!n:_) t =
           [Left (n*l), Right (s:sh, t), Left (n*h)]
         -- These indices are walked where the result is empty too, so there a
@@ -3727,28 +3728,48 @@ padCopyT v aps ash at =
         -- up to 4.2% to 5.1% more instructions on GHC HEAD 10.1.20261120
         -- (2026-12-23).
         pad' ((l,h):ps) (s:sh) (!n:ns) t =
-          Left (n*l) : concatMap (padS ps sh ns . indexT t) [0..s-1]
+          Left (n*l) : concatMap (parts ps sh ns t) [0..s-1]
             ++ [Left (n*h)]
         -- The message written out at each equation: one local binding for it,
         -- which pad', padS and padded shared, cost Shaped pad 96 bytes a call
         -- at [3, 3] and 0.06 to 0.07 an element at [400, 500] on GHC HEAD
         -- 10.1.20261019 (2026-10-21).
         pad' _ _ _ _ = error $
-          "padCopyT: violated contract: padding list longer than the rank "
+          "padCopyT: violated contract: padding list empty or past the rank "
             ++ show (length aps, length ash)
+        -- The parts of core i of an outer padded dimension of t.  Where one
+        -- padded dimension is left they are written out, so that the loop
+        -- vConcatPadN makes of the parts takes these as they are, and no list
+        -- of them is built for it.  Stands in for the SpecConstr that -O1
+        -- leaves off.
+        {-# INLINE parts #-}
+        parts :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> Int
+              -> [Either Int (ShapeL, T v a)]
+        parts [(l,h)] (s:sh) (!n:_) t =
+          \ i -> [Left (n*l), Right (s:sh, indexT t i), Left (n*h)]
+        parts ps sh ns t = padS ps sh ns . indexT t
+        -- As parts, for padS, whose list of parts is built: given the core
+        -- evaluated, or each would hold a thunk of it.  In pad' too, it cost
+        -- small Dynamic and Ranked pad 5 to 6% more instructions, all of them
+        -- spills, on GHC HEAD 10.1.20261120 (2026-12-28).
+        {-# INLINE partsS #-}
+        partsS :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
+               -> [Either Int (ShapeL, T v a)]
+        partsS [(l,h)] (s:sh) (!n:_) =
+          \ !t -> [Left (n*l), Right (s:sh, t), Left (n*h)]
+        partsS ps sh ns = padS ps sh ns
         -- pad' strict in the subarray, so that the T's fields pass through
         -- the recursion, not the T; pad' itself stays lazy in the array it is
-        -- given, which a strict one would take apart and build again.
+        -- given, which a strict one would take apart and build again.  With no
+        -- equation for one padded dimension: parts and partsS take the last
+        -- one.
         padS :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
              -> [Either Int (ShapeL, T v a)]
-        padS [] sh _ !t = [Right (sh, t)]
-        padS [(l,h)] (s:sh) (!n:_) !t =
-          [Left (n*l), Right (s:sh, t), Left (n*h)]
         padS ((l,h):ps) (s:sh) (!n:ns) !t =
-          Left (n*l) : concatMap (padS ps sh ns . indexT t) [0..s-1]
+          Left (n*l) : concatMap (partsS ps sh ns . indexT t) [0..s-1]
             ++ [Left (n*h)]
         padS _ _ _ _ = error $
-          "padCopyT: violated contract: padding list longer than the rank "
+          "padCopyT: violated contract: padding list empty or past the rank "
             ++ show (length aps, length ash)
         -- By getStridesT, as fromVectorT's strides are: with either of the two
         -- alone by sizeStridesT, Dynamic and Ranked pad allocated 40 bytes a
