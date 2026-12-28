@@ -1246,13 +1246,20 @@ readAtT ReadAsStored v i = VG.unsafeIndexM v i
 --
 -- The walk takes the extent and the strides of the dimension it walks as Ints,
 -- apart from the lists of the dimensions within it, so that writing a row takes
--- no list apart, for the zips of many short rows.  Here alone, the second
--- equation walks the last two dimensions, passing the walk of each row empty
--- lists, which on GHC 10.1 saves the zips of two views some instructions a row;
--- the zips of more views were cheaper without it.  The third equation's bang on
--- m, which -Wredundant-bang-patterns reports, keeps the equations in one match
--- group, as at 'absAxesAndStartT'.  The last equation is for strides not one
--- per dimension, which no T has.
+-- no list apart, for the zips of many short rows.  The rows are counted down,
+-- so that the walk need not keep their number too.
+--
+-- The second equation leaves out a dimension of extent 1, the one outside it
+-- taking its place.  Its max changes nothing, but without it the equation would
+-- end in a call of the walk, and GHC compiles a function with such a call as
+-- a loop, which loads all its arguments at every entry: on GHC HEAD
+-- 10.1.20261120 (2026-12-28), 2 instructions a row more at the zips of two
+-- views and 17 at those of five, whether or not an extent is 1.
+--
+-- Here alone, the third equation walks the last two dimensions, passing
+-- the walk of each row empty lists, which on GHC 10.1 saves the zips of two
+-- views some instructions a row; the zips of more views were cheaper without
+-- it.  The last equation is for strides not one per dimension, which no T has.
 {-# INLINE genericZipWithStrided #-}
 genericZipWithStrided :: (VG.Vector w a, VG.Vector w b, VG.Vector w c)
                       => ReadMode -> (a -> b -> c) -> ShapeL -> T w a
@@ -1280,20 +1287,23 @@ genericZipWithStrided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) = VG.create $ do
                     x2 <- readAtT mode v2 q2
                     VGM.unsafeWrite out o (f x1 x2)
                     inner (o + 1) (q1 + t1) (q2 + t2)
+      go (1 : ns) (_ : ts1) (_ : ts2) !p1 !p2 !pos !n !t1 !t2 = do
+          o <- go ns ts1 ts2 p1 p2 pos n t1 t2
+          return $! max pos o
       go [!m] [!u1] [!u2] !p1 !p2 !pos !n !t1 !t2 =
-          outer 0 p1 p2 pos
+          outer n p1 p2 pos
         where outer !k !q1 !q2 !o
-                | k >= n = return o
+                | k <= 0 = return o
                 | otherwise = do
                     o' <- go [] [] [] q1 q2 o m u1 u2
-                    outer (k + 1) (q1 + t1) (q2 + t2) o'
+                    outer (k - 1) (q1 + t1) (q2 + t2) o'
       go (!m : ns) (!u1 : ts1) (!u2 : ts2) !p1 !p2 !pos !n !t1 !t2 =
-          outer 0 p1 p2 pos
+          outer n p1 p2 pos
         where outer !k !q1 !q2 !o
-                | k >= n = return o
+                | k <= 0 = return o
                 | otherwise = do
                     o' <- go ns ts1 ts2 q1 q2 o m u1 u2
-                    outer (k + 1) (q1 + t1) (q2 + t2) o'
+                    outer (k - 1) (q1 + t1) (q2 + t2) o'
       go _ _ _ _ _ _ _ _ _ =
         error "genericZipWithStrided: not one stride per dimension"
   case (sh, ss1, ss2) of
@@ -1334,14 +1344,18 @@ genericZipWith3Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2)
                     x3 <- readAtT mode v3 q3
                     VGM.unsafeWrite out o (f x1 x2 x3)
                     inner (o + 1) (q1 + t1) (q2 + t2) (q3 + t3)
+      go (1 : ns) (_ : ts1) (_ : ts2) (_ : ts3)
+         !p1 !p2 !p3 !pos !n !t1 !t2 !t3 = do
+          o <- go ns ts1 ts2 ts3 p1 p2 p3 pos n t1 t2 t3
+          return $! max pos o
       go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3)
          !p1 !p2 !p3 !pos !n !t1 !t2 !t3 =
-          outer 0 p1 p2 p3 pos
+          outer n p1 p2 p3 pos
         where outer !k !q1 !q2 !q3 !o
-                | k >= n = return o
+                | k <= 0 = return o
                 | otherwise = do
                     o' <- go ns ts1 ts2 ts3 q1 q2 q3 o m u1 u2 u3
-                    outer (k + 1) (q1 + t1) (q2 + t2) (q3 + t3) o'
+                    outer (k - 1) (q1 + t1) (q2 + t2) (q3 + t3) o'
       go _ _ _ _ _ _ _ _ _ _ _ _ =
         error "genericZipWith3Strided: not one stride per dimension"
   case (sh, ss1, ss2, ss3) of
@@ -1386,14 +1400,18 @@ genericZipWith4Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                     VGM.unsafeWrite out o (f x1 x2 x3 x4)
                     inner (o + 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4)
+      go (1 : ns) (_ : ts1) (_ : ts2) (_ : ts3) (_ : ts4)
+         !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4 = do
+          o <- go ns ts1 ts2 ts3 ts4 p1 p2 p3 p4 pos n t1 t2 t3 t4
+          return $! max pos o
       go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3) (!u4 : ts4)
          !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4 =
-          outer 0 p1 p2 p3 p4 pos
+          outer n p1 p2 p3 p4 pos
         where outer !k !q1 !q2 !q3 !q4 !o
-                | k >= n = return o
+                | k <= 0 = return o
                 | otherwise = do
                     o' <- go ns ts1 ts2 ts3 ts4 q1 q2 q3 q4 o m u1 u2 u3 u4
-                    outer (k + 1) (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) o'
+                    outer (k - 1) (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) o'
       go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
         error "genericZipWith4Strided: not one stride per dimension"
   case (sh, ss1, ss2, ss3, ss4) of
@@ -1441,15 +1459,19 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                     VGM.unsafeWrite out o (f x1 x2 x3 x4 x5)
                     inner (o + 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5)
+      go (1 : ns) (_ : ts1) (_ : ts2) (_ : ts3) (_ : ts4) (_ : ts5)
+         !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5 = do
+          o <- go ns ts1 ts2 ts3 ts4 ts5 p1 p2 p3 p4 p5 pos n t1 t2 t3 t4 t5
+          return $! max pos o
       go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3) (!u4 : ts4) (!u5 : ts5)
          !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5 =
-          outer 0 p1 p2 p3 p4 p5 pos
+          outer n p1 p2 p3 p4 p5 pos
         where outer !k !q1 !q2 !q3 !q4 !q5 !o
-                | k >= n = return o
+                | k <= 0 = return o
                 | otherwise = do
                     o' <- go ns ts1 ts2 ts3 ts4 ts5 q1 q2 q3 q4 q5 o
                              m u1 u2 u3 u4 u5
-                    outer (k + 1)
+                    outer (k - 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5) o'
       go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
         error "genericZipWith5Strided: not one stride per dimension"
