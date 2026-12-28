@@ -43,7 +43,7 @@ import Data.Proxy
 import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
-import GHC.Exts (Constraint, SpecConstrAnnotation(..), build, lazy)
+import GHC.Exts (Constraint, SpecConstrAnnotation(..), build, inline, lazy)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
 import Test.QuickCheck (Gen, choose, shuffle, sized)
@@ -579,7 +579,10 @@ shapesRangeT differ none range sh@(n1 : sh1) (m1 : sh1') x y
         | n2 /= m2 -> differ
         | T [s1, s2] ao _ <- x, T [t1, t2] _ _ <- y ->
           if s1 == t1 && s2 == t2
-          then fromRange (range3T n1 s1 n2 s2 1 1 ao)
+          -- inline, because if this call is inlined only in the last phase,
+          -- like the others, == of some small arrays runs 2 or 3 more
+          -- instructions.
+          then fromRange (inline range3T n1 s1 n2 s2 1 1 ao)
           else none
       _ | sh1 /= sh1' -> differ
         | strides x == strides y -> fromRange (readRangeT sh x)
@@ -596,7 +599,12 @@ shapesRangeT differ _ _ _ _ _ _ = differ
 -- of extent 1 or stride 0 reaches nothing.  The axes read one part if each
 -- stride is at most one more than the reach of the axes of smaller strides,
 -- where equal strides are ordered by position.
-{-# INLINE range3T #-}
+--
+-- INLINE [0] instead of INLINE, so that the simplifier meets only a call before
+-- the last phase.  With INLINE it simplified the test in each of its runs, and
+-- GHC took 10% more instructions to compile this module and 39% more to compile
+-- Data.Array.Convert (GHC HEAD 10.1.20261120, 2026-12-28).
+{-# INLINE [0] range3T #-}
 range3T :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Range
 range3T n1 !s1 n2 !s2 n3 !s3 ao
   | n1 == 0 || n2 == 0 || n3 == 0 = EmptyRange
