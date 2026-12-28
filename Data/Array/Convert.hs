@@ -57,6 +57,16 @@ fromStorable :: (VS.Storable a, VG.Vector w a) => VS.Vector a -> w a
 fromStorable v =
   I.genericZipLoop (VS.length v) (\ i -> return $! VS.unsafeIndex v i)
 
+-- The walk of a view that no range serves, inlined from GHC's phase 1 on, as
+-- 'I.vMapStridedLate' is and for its reasons: inlined from the first phase
+-- on, it had GHC HEAD 10.1.20261120 (2026-12-28) allocate 1.2 times as much
+-- compiling this module.
+{-# INLINE [1] walkT #-}
+walkT :: (VG.Vector v a, VG.Vector w b)
+      => I.ReadMode -> Bool -> (a -> b) -> [Int] -> I.T v a
+      -> w b
+walkT = I.genericMapStrided
+
 -- INLINE: under INLINABLE, on GHC HEAD 10.1.20261019 (2026-10-24), the
 -- specialisation benchmark's Core was the same, so P keeps it, as a pragma dead
 -- only at today's thresholds.
@@ -68,7 +78,7 @@ boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
             I.Vector w, I.VecElem w a)
         => [Int] -> I.T v a -> I.T w a
 boxingT sh =
-  I.convertT sh V.convert (I.genericMapStrided I.ReadAsStored False id)
+  I.convertT sh V.convert (walkT I.ReadAsStored False id)
 
 -- INLINE: on GHC HEAD 10.1.20261019 (2026-10-24), under INLINABLE the
 -- specialisation benchmark's Storable convert, convertE and convert.rank5
@@ -80,7 +90,7 @@ boxingT sh =
 fromStorableT :: (VS.Storable a, VG.Vector w a, I.Vector w, I.VecElem w a)
               => [Int] -> I.T VS.Vector a -> I.T w a
 fromStorableT sh =
-  I.convertT sh fromStorable (I.genericMapStrided I.ReadForced False id)
+  I.convertT sh fromStorable (walkT I.ReadForced False id)
 
 class Convert a b where
   -- | Convert between two array types.

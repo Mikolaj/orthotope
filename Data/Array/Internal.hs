@@ -3147,6 +3147,24 @@ stretchOuterT (T ss o v) = T (0 : drop 1 ss) o v
 mapT :: (Vector v, VecElem v a, VecElem v b) => ShapeL -> (a -> b) -> T v a -> T v b
 mapT sh f t = convertT sh (vMap f) (vMapStrided f) t
 
+-- 'vMapStrided' inlined from GHC's phase 1 on, for the two maps of 'zipWithT',
+-- beside its zip: with 'mapT' there, GHC HEAD 10.1.20261120 (2026-12-28)
+-- allocated 0.5 to 2.2% more compiling each module of arrays of one boxing.
+-- Not in the last phase, 0: inlined there, it and 'walkT' of Data.Array.Convert
+-- had GHC allocate 7% more compiling the specialisation benchmark's rows of
+-- Dynamic and Ranked arrays, in its Called Arity analysis.
+--
+-- Not for a map whose function may be a literal, as mapA's: GHC floats
+-- the literal to the top level while the walk is still a call, and each element
+-- of a boxed result is then a thunk that calls it, 6 instructions more
+-- an element in the specialisation benchmark's fmap.  Nor may 'convertT' itself
+-- come so late: what a Shaped array's static shape determines is then computed
+-- at every call, up to 67 instructions a call in the benchmark's conversions.
+{-# INLINE [1] vMapStridedLate #-}
+vMapStridedLate :: (Vector v, VecElem v a, VecElem v b)
+                => (a -> b) -> ShapeL -> T v a -> v b
+vMapStridedLate = vMapStrided
+
 -- Convert the vector of an array by the first function given, which takes only
 -- the part of the vector the view reads, or, where no range serves the view,
 -- by the second, which walks the view without its broadcast dimensions, whose
@@ -3196,11 +3214,13 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
            | otherwise -> emptyT sh
     (1, _) | 0 `notElem` sh ->
       -- First vector has length 1, so use a map instead.
-      vUnsafeWithElem v 0 $ \ x -> mapT sh (x `f`) t'
+      vUnsafeWithElem v 0 $ \ x ->
+        let g = (x `f`) in convertT sh (vMap g) (vMapStridedLate g) t'
            | otherwise -> emptyT sh
     (_, 1) | 0 `notElem` sh ->
       -- Second vector has length 1, so use a map instead.
-      vUnsafeWithElem v' 0 $ \ y -> mapT sh (`f` y) t
+      vUnsafeWithElem v' 0 $ \ y ->
+        let g = (`f` y) in convertT sh (vMap g) (vMapStridedLate g) t
            | otherwise -> emptyT sh
     (_, _)
       | l <= 0 -> emptyT sh
