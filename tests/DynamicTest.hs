@@ -1130,13 +1130,14 @@ mkViewOnly v@(View sh _) =
                | i <- [0 .. n - 1] ]
 
 -- readRangeT returns the part of the vector that a view reads if the view reads
--- every element of one part, and NoRange if it reads none or skips one.  This
--- is checked on a random view and on one that starts with Raw.
+-- every element of one part, EmptyRange if it reads none, and NoRange if it
+-- skips one.  This is checked on a random view and on one that starts with Raw.
 prop_readRangeT :: View -> Property
 prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
   where readRange u@(View sh _) =
           let x = mkView u (replicate (product sh) ())
               range is = case sort (nub is) of
+                [] -> I.EmptyRange
                 js@(j : _) | js == [j .. j + length js - 1] ->
                   I.Range j (length js)
                 _ -> I.NoRange

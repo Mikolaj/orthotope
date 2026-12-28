@@ -337,11 +337,11 @@ instance NFData (v a) => NFData (T v a)
 -- without the broadcast dimensions, which only repeat them.
 {-# INLINE rnfViewT #-}
 rnfViewT :: (Vector v, VecElem v a, NFData (v a)) => ShapeL -> T v a -> ()
-rnfViewT sh t@(T ss _ v) = rnf ss `seq` case readRangeT sh t of
+rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   Range lo n -> rnf (vUnsafeSlice lo n v)
-  NoRange | 0 `elem` sh -> ()
-          | otherwise -> let (_, rsh, r) = dropBroadcastT sh t
-                         in  rnf (toVectorListT rsh r)
+  EmptyRange -> ()
+  NoRange -> let (_, rsh, r) = dropBroadcastT sh t
+             in  rnf (toVectorListT rsh r)
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
@@ -532,31 +532,34 @@ toListT sh a@(T _ _ v)
   where !l = product sh
 
 -- | The start and the length of the contiguous slice of its vector that has
--- exactly the elements a view accesses.  Each function that returns a Range
--- says in its comment when it returns NoRange.
-data Range = Range !Int !Int | NoRange
+-- exactly the elements a view accesses.  EmptyRange means that the view
+-- accesses none.  Each function that returns a Range says in its comment when
+-- it returns NoRange.  Only 'rnfViewT' distinguishes EmptyRange from NoRange.
+data Range = Range !Int !Int | EmptyRange | NoRange
   deriving (Eq, Show)
 
 -- The start and length of the contiguous slice of the vector that has exactly
 -- the elements the array accesses, also with broadcasts and overlapping
--- windows.  The result is NoRange if the array accesses no element or skips
--- one.  With the axes sorted by absolute stride, without those of stride 0 or
--- extent 1, the array accesses one contiguous slice if each stride is at most
--- one more than the reach of the axes before it.
+-- windows.  The result is EmptyRange if the array accesses no element, and
+-- NoRange if it skips one.  With the axes sorted innermost first by absolute
+-- stride, as 'unorderedRouteT' sorts them, the array accesses one contiguous
+-- slice if each stride is at most one more than the reach of the axes inside
+-- it.
 {-# INLINE readRangeT #-}
 readRangeT :: ShapeL -> T v a -> Range
 readRangeT [n] (T [s] ao _) = range3T n s 1 1 1 1 ao
 readRangeT [n1, n2] (T [s1, s2] ao _) = range3T n1 s1 n2 s2 1 1 ao
 readRangeT [n1, n2, n3] (T [s1, s2, s3] ao _) = range3T n1 s1 n2 s2 n3 s3 ao
-readRangeT sh (T ats ao _)
-  | 0 `elem` sh = NoRange
-  | otherwise = go 0 $ sortOn fst [ (abs t, s) | (t, s) <- axs ]
-  where axs = [ (t, s) | (t, s) <- zip ats sh, t /= 0, s /= 1 ]
-        -- the lowest index the array accesses
-        lo = ao + sum [ (s - 1) * t | (t, s) <- axs, t < 0 ]
-        go !hi [] = Range lo (hi + 1)
-        go hi ((t, s) : sts) | t <= hi + 1 = go (hi + (s - 1) * t) sts
-                             | otherwise = NoRange
+readRangeT sh (T ats ao _) = case reachAxesAndStartT [] ao ats sh of
+  ([], lo) -> Range lo 1
+  (Axis _ 0 : _, _) -> EmptyRange
+  (a : axs, lo) -> case sortAxesT a [] axs of
+    Axes st n (InnerFirst outer) -> go lo 0 st n outer
+  where go !lo !hi !st !n axs
+          | st > hi + 1 = NoRange
+          | otherwise = let !hi' = hi + (n - 1) * st in case axs of
+              Axis st' n' : axs' -> go lo hi' st' n' axs'
+              [] -> Range lo (hi' + 1)
 
 -- readRangeT of the first view if the second has the same shape and strides,
 -- and NoRange if not.
@@ -579,7 +582,7 @@ sameRangeT sh sh' x y | sh == sh' && strides x == strides y = readRangeT sh x
 {-# INLINE range3T #-}
 range3T :: Int -> Int -> Int -> Int -> Int -> Int -> Int -> Range
 range3T n1 !s1 n2 !s2 n3 !s3 ao
-  | n1 == 0 || n2 == 0 || n3 == 0 = NoRange
+  | n1 == 0 || n2 == 0 || n3 == 0 = EmptyRange
   | s3 == 1 && s2 == n3 && s1 == n2 * n3 = Range ao (n1 * n2 * n3)
   | a1 <= 1 + lt a2 a1 r2 + lt a3 a1 r3 && a2 <= 1 + le a1 a2 r1 + lt a3 a2 r3
     && a3 <= 1 + le a1 a3 r1 + le a2 a3 r2 =
@@ -1611,6 +1614,21 @@ absAxesAndStartT axes !off (st : sts) (n : ns)
       absAxesAndStartT (Axis (negate st) n : axes) (off + (n - 1) * st) sts ns
   | otherwise = absAxesAndStartT (Axis st n : axes) off sts ns
 absAxesAndStartT axes off _ _ = (axes, off)
+
+-- 'absAxesAndStartT' for 'readRangeT', which also leaves out the axes of
+-- stride 0.  They reach no other elements, so the range is the same without
+-- them, and the sort has fewer axes.  At an extent of 0 the walk ends and
+-- returns only an axis of that extent.  Every stride is forced, as 'rnfViewT'
+-- needs.
+reachAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
+reachAxesAndStartT axes !off (st : sts) (n : ns)
+  | n <= 1 = st `seq` if n == 1 then reachAxesAndStartT axes off sts ns
+                      else foldr seq ([Axis 0 0], off) sts
+  | st > 0 = reachAxesAndStartT (Axis st n : axes) off sts ns
+  | st < 0 = reachAxesAndStartT (Axis (negate st) n : axes)
+                                (off + (n - 1) * st) sts ns
+  | otherwise = reachAxesAndStartT axes off sts ns
+reachAxesAndStartT axes off _ _ = (axes, off)
 
 -- By absolute stride, descending.  On a tie at stride 1 the length that
 -- 'runRank' prefers comes last, so that it is the run, and on any other tie the
