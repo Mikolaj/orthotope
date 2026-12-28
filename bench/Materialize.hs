@@ -71,8 +71,6 @@ calls unwrap =
     [ ("Route", "routeT", route I.routeT fields id, route I.routeT fields built)
     , ("Route", "unorderedRouteT", route I.unorderedRouteT fields id
                                  , route I.unorderedRouteT fields built)
-    , ("Route", "cellsRouteT", route I.cellsRouteT fields id
-                             , route I.cellsRouteT fields built)
     , ("Route", "routeOfT", routeOf id, routeOf built)
     , ("Route", "routeVectorT", route I.routeT vector id
                               , route I.routeT vector built)
@@ -86,6 +84,7 @@ calls unwrap =
     , ("Range", "range3T", range3 id, range3 built)
     , ("Axes", "canonicalizeT", canonicalize id, canonicalize built)
     , ("Axes", "sortAxesT", sortAxes id, sortAxes built)
+    , ("Axes", "cellAxesT", cellAxes id, cellAxes built)
     , ("Axes", "canonicalizeSortedT", canonicalizeSorted id
                                     , canonicalizeSorted built)
     , ("Axes", "routeOfT", axesRouteOf id, axesRouteOf built)
@@ -175,6 +174,15 @@ sortAxes :: (I.Axes -> I.Axes) -> DG.Array v Double -> Int
 sortAxes b (DG.A sh (I.T ats ao _)) = case I.absAxesAndStartT [] ao ats sh of
   (a : axs, _) -> axesSum (b $! I.sortAxesT a [] axs)
   ([], _) -> 0
+
+-- INLINE: Axes, A3: see route.
+--
+-- The axes of the elements the view reads, as the reductions that a repeated
+-- element cannot change walk them.
+{-# INLINE cellAxes #-}
+cellAxes :: (I.Axes -> I.Axes) -> DG.Array v Double -> Int
+cellAxes b (DG.A sh t) = case I.cellAxesT sh t of
+  (axes, _) -> axesSum (b $! axes)
 
 -- INLINE: Axes, A3: see route.
 --
