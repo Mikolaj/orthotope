@@ -3730,18 +3730,19 @@ applyN n f = go n
   where go !j !x | j <= 0 = x
                  | otherwise = go (j - 1) (f x)
 
--- Whether the order-free reductions fold each run of a view of runs out of
--- line, by a local NOINLINE function (@foldSlice@ in 'foldNumT', @slice@ in
--- 'foldCellsT').  It captures no vector, so that it floats to the top level
--- specialised and allocates nothing: one capturing the vector is a closure
--- allocated at each call, and boxed sumA of a view of runs allocated 280 bytes
--- a call where 256.  Its signature names the enclosing function's @v@ and @a@:
--- this module is Haskell2010, and a generalised local function abstracts over
--- the dictionaries and floats out unspecialised.  The figures here are on GHC
--- HEAD 10.1.20261120, 2026-12-17.  Folded inline, the element loop of a boxed
--- run shares registers with the walk of the runs and spills; out of line, sumA
--- and productA of large boxed views of runs ran 8.7 to 8.9% fewer instructions
--- a call, anyA 7.9 to 8.0%, allA 7.3 to 7.4% and allSameA 14%.  A Storable or
+-- Whether the order-free reductions fold each run of a view of runs, and the
+-- one slice of a view that is a part of its vector, out of line, by a local
+-- NOINLINE function (@foldSlice@ in 'foldNumT', @slice@ in 'foldCellsT').
+-- It captures no vector, so that it floats to the top level specialised and
+-- allocates nothing: one capturing the vector is a closure allocated at
+-- each call, and boxed sumA of a view of runs allocated 280 bytes a call
+-- where 256.  Its signature names the enclosing function's @v@ and @a@: this
+-- module is Haskell2010, and a generalised local function abstracts over the
+-- dictionaries and floats out unspecialised.  The figures here are on GHC HEAD
+-- 10.1.20261120, 2026-12-17.  Folded inline, the element loop of a boxed run
+-- shares registers with the walk of the runs and spills; out of line, sumA and
+-- productA of large boxed views of runs ran 8.7 to 8.9% fewer instructions a
+-- call, anyA 7.9 to 8.0%, allA 7.3 to 7.4% and allSameA 14%.  A Storable or
 -- Unboxed run loses out of line, by 0.5% at long runs and 46 instructions a
 -- call at [3, 3] in a lab, hence 'vLazyElems'.  Short runs stay inline, where a
 -- call a run cost small boxed views of runs 4 to 8% more instructions; the test
@@ -3798,7 +3799,14 @@ foldNumT op vop z sh t@(T _ _ v)
         | runOutOfLineT v n ->
           runSlicesT axes o v (\ s k !acc -> k (foldSlice acc s)) id z
         | otherwise -> fold (RRuns axes o l')
-      RSlice o l' -> fold (RSlice o l')
+      RSlice o l'
+        -- The slice is an arm of its own, as in 'routeSlicesT'.  Inline, the
+        -- loop over a boxed slice of 32 to 150 elements ran 5 to 13%, over one
+        -- of Word8s multiplied up to 25%, more instructions than out of line
+        -- (GHC HEAD 10.1.20261120, 2026-12-28).
+        | o == 0 && vLength v == l' -> vop v
+        | runOutOfLineT v l' -> foldSlice z (vUnsafeSlice o l' v)
+        | otherwise -> vop (vUnsafeSlice o l' v)
       RFill axes o l' -> fold (RFill axes o l')
   where !l = product sh
         -- Out of line, as 'runOutOfLineT' says.
