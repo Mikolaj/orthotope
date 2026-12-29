@@ -59,7 +59,7 @@
   - The new function fillStrided, which checks the contract of vUnsafeFillStrided before calling it
   - The new function checkedT, which checks a view built by hand against the contract of the type T
   - The vector instances of vUnsafeIndex, vUnsafeSlice, vUnsafeFillStrided, vUnsafeConcatViewsN, vConcatPadN, vUnsafeWithElem, vRnfSlice, vMapStrided and the four zips of views, and the Storable and Unboxed ones of vUnsafeConcatN, do not check bounds and the operations use them, so a call that breaks a method's contract, or a view built by hand or by a generic traversal that reaches outside its vector, can corrupt memory unless vector's unsafe checks are on
-- The new Shape method emptyP and Padded method unpadded, with defaults, which Data.Array.Internal.Shape exports and Data.Array.Shape does not
+- The new Shape method emptyP and Padded method unpadded, which Data.Array.Internal.Shape exports and Data.Array.Shape does not
 - The library depends on primitive, and on vector from 0.13.0.0
 - permute, of Data.Array.Internal, is strict in the spine of its result and in every element it selects, where it was map (xs !!)
 - Checks of shapes and ranks:

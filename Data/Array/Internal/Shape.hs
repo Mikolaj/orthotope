@@ -106,8 +106,6 @@ class Padded (ps :: [(Nat, Nat)]) (sh :: [Nat]) (sh' :: [Nat]) | ps sh -> sh' wh
   -- so that GHC decides it where ps is known, as it cannot decide 'all' over
   -- the list of 'padded', a loop.
   unpadded :: Proxy ps -> Proxy sh -> Bool
-  {-# INLINE unpadded #-}
-  unpadded ps sh = all (== (0, 0)) (padded ps sh)
 instance Padded '[] sh sh where
   {-# INLINE padded #-}
   padded _ _ = []
@@ -206,8 +204,6 @@ class (Typeable s) => Shape (s :: [Nat]) where
   -- instances, so that GHC decides it where the shape is known, as it cannot
   -- decide 'elem' over the list of 'shapeP', a loop.
   emptyP :: Proxy s -> Bool
-  {-# INLINE emptyP #-}
-  emptyP p = 0 `elem` natsP p
 
 instance Shape '[] where
   {-# INLINE shapeP #-}
