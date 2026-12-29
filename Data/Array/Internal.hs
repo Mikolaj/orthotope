@@ -1658,15 +1658,17 @@ genericFoldlTail f z v0 = go z v0
                        Box x -> go (f acc x) (VG.unsafeTail v)
 
 -- The maximum and the minimum by 'genericFoldl1'.  No reduction here passes an
--- empty vector; another caller's fails as vector's maximum and minimum do.
+-- empty vector.
 {-# INLINE genericMaximum #-}
 genericMaximum :: (VG.Vector w a, Ord a) => w a -> a
-genericMaximum v | VG.null v = VG.maximum v
+genericMaximum v | VG.null v =
+                     error "vMaximum: violated contract: empty vector"
                  | otherwise = genericFoldl1 max v
 
 {-# INLINE genericMinimum #-}
 genericMinimum :: (VG.Vector w a, Ord a) => w a -> a
-genericMinimum v | VG.null v = VG.minimum v
+genericMinimum v | VG.null v =
+                     error "vMinimum: violated contract: empty vector"
                  | otherwise = genericFoldl1 min v
 
 -- Whether every element, and whether any, satisfies the predicate, each read
