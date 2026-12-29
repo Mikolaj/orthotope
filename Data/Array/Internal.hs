@@ -210,6 +210,49 @@ class Vector v where
   {-# INLINE vGenerate' #-}
   vGenerate' = genericGenerate'
 
+  -- | The zips of views of one shape, each given as a T, into a vector in
+  -- row-major order.  The defaults are for an instance over the vector
+  -- package.  They walk the views together, by 'genericZipWithStrided' and its
+  -- siblings, and read each element as it is stored.  The Storable instance
+  -- evaluates each element when it reads it.
+  vZipWithStrided :: (VecElem v a, VecElem v b, VecElem v c)
+                  => (a -> b -> c) -> ShapeL -> T v a -> T v b -> v c
+  default vZipWithStrided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c)
+    => (a -> b -> c) -> ShapeL -> T v a -> T v b -> v c
+  {-# INLINE vZipWithStrided #-}
+  vZipWithStrided = genericZipWithStrided ReadAsStored
+  vZipWith3Strided :: (VecElem v a, VecElem v b, VecElem v c, VecElem v d)
+                   => (a -> b -> c -> d) -> ShapeL -> T v a -> T v b -> T v c
+                   -> v d
+  default vZipWith3Strided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c, VG.Vector v d)
+    => (a -> b -> c -> d) -> ShapeL -> T v a -> T v b -> T v c -> v d
+  {-# INLINE vZipWith3Strided #-}
+  vZipWith3Strided = genericZipWith3Strided ReadAsStored
+  vZipWith4Strided :: (VecElem v a, VecElem v b, VecElem v c, VecElem v d,
+                       VecElem v e)
+                   => (a -> b -> c -> d -> e) -> ShapeL -> T v a -> T v b
+                   -> T v c -> T v d -> v e
+  default vZipWith4Strided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c, VG.Vector v d,
+        VG.Vector v e)
+    => (a -> b -> c -> d -> e) -> ShapeL -> T v a -> T v b -> T v c -> T v d
+    -> v e
+  {-# INLINE vZipWith4Strided #-}
+  vZipWith4Strided = genericZipWith4Strided ReadAsStored
+  vZipWith5Strided :: (VecElem v a, VecElem v b, VecElem v c, VecElem v d,
+                       VecElem v e, VecElem v f)
+                   => (a -> b -> c -> d -> e -> f) -> ShapeL -> T v a -> T v b
+                   -> T v c -> T v d -> T v e -> v f
+  default vZipWith5Strided
+    :: (VG.Vector v a, VG.Vector v b, VG.Vector v c, VG.Vector v d,
+        VG.Vector v e, VG.Vector v f)
+    => (a -> b -> c -> d -> e -> f) -> ShapeL -> T v a -> T v b -> T v c
+    -> T v d -> T v e -> v f
+  {-# INLINE vZipWith5Strided #-}
+  vZipWith5Strided = genericZipWith5Strided ReadAsStored
+
   -- | The empty vector.  The default is 'emptyVector', and the boxed, Storable
   -- and Unboxed vector instances all use it.
   vEmpty :: (VecElem v a) => v a
@@ -241,6 +284,15 @@ instance Vector [] where
   vZipWith3 = zipWith3
   vZipWith4 = zipWith4
   vZipWith5 = zipWith5
+  vZipWithStrided f sh t t' = vZipWith f (toVectorT sh t) (toVectorT sh t')
+  vZipWith3Strided f sh t t' t'' =
+    vZipWith3 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+  vZipWith4Strided f sh t t' t'' t''' =
+    vZipWith4 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+                (toVectorT sh t''')
+  vZipWith5Strided f sh t t' t'' t''' t'''' =
+    vZipWith5 f (toVectorT sh t) (toVectorT sh t') (toVectorT sh t'')
+                (toVectorT sh t''') (toVectorT sh t'''')
   vAppend = (++)
   vConcat = concat
   vFold = foldl'
@@ -547,20 +599,19 @@ sizeStridesT = foldr step (1, [])
 -- Convert an array to a list of its elements in row-major order.
 -- The first argument is the array shape.
 --
--- Dispatches on 'routeT' as 'toVectorListT' does.  An 'RSlice' lists its
--- slice, and an 'RRuns' lists the slice of each run when 'runSlicesT' reaches
--- it.  An 'RFill' lists its elements one by one ('elemsT'), because a fill
--- followed by 'vToList' would materialize the whole array before the first
--- element.  The list is therefore lazy on every route: a consumer that stops
--- early walks only a prefix.  It is a 'build', which fuses with a consumer
--- where it is inlined.  Listing runs by 'elemsT' too costs more: on GHC HEAD
--- 10.1.20261120 (2026-12-20), a fused 'sum' over runs of 2 to 8 Doubles ran
--- 1.1 to 1.4 times the instructions.  An 'RSlice' is sliced even if the slice
--- is the whole vector, as in 'nonEmptyVectorT'.  With 'wholeOrSliceT', a fused
--- consumer's loop is compiled for each of its two outcomes.  On the same
--- compiler, Shaped's boxed foldr of [3, 3] then ran 9 more instructions a call,
--- though the sum of a large boxed list ran 1 fewer an element, in the same
--- number of cycles.
+-- Dispatches on 'routeT' as 'toVectorListT' does.  An 'RSlice' lists its slice,
+-- and an 'RRuns' lists the slice of each run when 'runSlicesT' reaches it.  An
+-- 'RFill' lists its elements one by one ('elemsT'), because a fill followed by
+-- 'vToList' would materialize the whole array before the first element.  The
+-- list is therefore lazy on every route: a consumer that stops early walks
+-- only a prefix.  It is a 'build', which fuses with a consumer where it is
+-- inlined.  Listing runs by 'elemsT' too costs more: on GHC HEAD 10.1.20261120
+-- (2026-12-20), a fused 'sum' over runs of 2 to 8 Doubles ran 1.1 to 1.4 times
+-- the instructions.  An 'RSlice' is sliced even if the slice is the whole
+-- vector, as in 'routeSliceT'.  With 'wholeOrSliceT', a fused consumer's loop
+-- is compiled for each of its two outcomes.  On the same compiler, Shaped's
+-- boxed foldr of [3, 3] then ran 9 more instructions a call, though the sum of
+-- a large boxed list ran 1 fewer an element, in the same number of cycles.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
 toListT sh a@(T _ _ v)
@@ -1147,12 +1198,12 @@ genericZipWith5 f a b c d e =
 -- Storable vectors (https://github.com/haskell/vector/issues/570).
 data ReadMode = ReadForced | ReadAsStored
 
--- An element of a vector, read as the mode says, in a box, which a case takes
--- apart.
-{-# INLINE readBoxT #-}
-readBoxT :: VG.Vector w a => ReadMode -> w a -> Int -> Box a
-readBoxT ReadForced v i = let !x = VG.unsafeIndex v i in Box x
-readBoxT ReadAsStored v i = VG.unsafeIndexM v i
+-- An element of a vector, read as the mode says.  The monad is that of a loop
+-- that writes, or vector's Box, which the caller takes apart by a case.
+{-# INLINE readAtT #-}
+readAtT :: (VG.Vector w x, Monad m) => ReadMode -> w x -> Int -> m x
+readAtT ReadForced v i = let !x = VG.unsafeIndex v i in return x
+readAtT ReadAsStored v i = VG.unsafeIndexM v i
 
 -- Fold a function over the elements of a vector from the given index on, by
 -- a loop over the indices in the order of vector's foldl'.  Each element is
@@ -1202,7 +1253,7 @@ genericAll :: VG.Vector w a => ReadMode -> (a -> Bool) -> w a -> Bool
 genericAll mode q v = go 0
   where !n = VG.length v
         go !i | i >= n = True
-              | otherwise = case readBoxT mode v i of
+              | otherwise = case readAtT mode v i of
                   Box x -> q x && go (i + 1)
 
 {-# INLINE genericAny #-}
@@ -1210,7 +1261,7 @@ genericAny :: VG.Vector w a => ReadMode -> (a -> Bool) -> w a -> Bool
 genericAny mode q v = go 0
   where !n = VG.length v
         go !i | i >= n = False
-              | otherwise = case readBoxT mode v i of
+              | otherwise = case readAtT mode v i of
                   Box x -> q x || go (i + 1)
 
 -- | The route of a canonicalized non-empty view: what its consumer does with
@@ -1759,14 +1810,21 @@ sizedVectorT sh !l a@(T _ _ v)
 shapeSizeT :: ShapeL -> Int
 shapeSizeT = product
 
--- 'toVectorT' of an array that is not empty, given its size.  It is for callers
--- that test the size once for all the arrays they convert, as the zips do,
--- or that convert only non-empty arrays.  A slice is taken even of the whole
--- vector.  With 'wholeOrSliceT', the zip's loop would follow the join of its
--- two outcomes, and the output buffer, now saved once before the loop, would be
--- stored and reloaded at every element.  On large dense Storable zipWith3A that
--- cost 5 instructions an element, 2% of the call, on GHC HEAD 10.1.20261120
--- (2026-12-17).
+-- The slice of the vector that 'toVectorT' returns for the view, if it returns
+-- one.  The length given is the size of the view and is above 0.  The slice is
+-- taken even where it is the whole vector.  With 'wholeOrSliceT' here, the two
+-- cases would join before the loop of the zip, and the loop would store and
+-- reload its output buffer at every element.  On large dense Storable zipWith3A
+-- that cost 5 instructions an element, 2% of the call, on GHC HEAD
+-- 10.1.20261120 (2026-12-17).
+{-# INLINE routeSliceT #-}
+routeSliceT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> Maybe (v a)
+routeSliceT sh l t@(T _ _ v) = case routeT sh l t of
+  RSlice ao n -> Just (vUnsafeSlice ao n v)
+  _ -> Nothing
+
+-- 'toVectorT' of an array that is not empty, given its size, for callers that
+-- have already tested the size.
 {-# INLINE nonEmptyVectorT #-}
 nonEmptyVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
 nonEmptyVectorT sh !l a@(T _ _ v) = case routeT sh l a of
@@ -2241,6 +2299,255 @@ fromVectorT sh v = v `seq` T (snd $ sizeStridesT sh) 0 v
 emptyT :: (Vector v, VecElem v a) => ShapeL -> T v a
 emptyT sh = fromVectorT sh vEmpty
 
+-- The zips of views of one shape, each given as a T, into a vector in row-major
+-- order.  One walk over the shape reads each view at its strides, so no view is
+-- copied into a vector first.  The outer dimensions are walked by recursion and
+-- the innermost one by a loop, which has a single counter over slices where the
+-- stride of every view is 1.  Each element is read by the mode given first, and
+-- each result is written as the vector stores it.
+--
+-- The extent and the strides of the dimension being walked are Int arguments,
+-- separate from the lists for the dimensions inside it.  So no list is taken
+-- apart to write a row, which matters when the rows are short.  The rows are
+-- counted down, so the walk does not have to keep their number too.
+--
+-- The second equation skips a dimension of extent 1, and the dimension outside
+-- it takes its place.  Its max changes nothing, but without it the equation
+-- would end in a call of the walk, and GHC would compile the function as a
+-- loop, which loads all its arguments at every entry.  On GHC HEAD
+-- 10.1.20261120 (2026-12-28), that cost 2 instructions a row in the zips of two
+-- views and 17 in those of five, even where no extent is 1.
+--
+-- The third equation is only in the zip of two views.  It walks the last two
+-- dimensions and passes empty lists to the walk of each row.  On GHC 10.1 that
+-- saves some instructions a row here, but it made the zips of more views
+-- dearer.  The last equation is for strides that are not one per dimension,
+-- which no T has.
+{-# INLINE genericZipWithStrided #-}
+genericZipWithStrided :: (VG.Vector w a, VG.Vector w b, VG.Vector w c)
+                      => ReadMode -> (a -> b -> c) -> ShapeL -> T w a
+                      -> T w b -> w c
+genericZipWithStrided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) = VG.create $ do
+  out <- VGM.unsafeNew (product sh)
+  let go [] _ _ !p1 !p2 !pos !n !t1 !t2
+        | t1 == 1 && t2 == 1 =
+            let !s1 = VG.unsafeSlice p1 n v1
+                !s2 = VG.unsafeSlice p2 n v2
+                !so = VGM.unsafeSlice pos n out
+                unit !k | k >= n = return (pos + n)
+                        | otherwise = do
+                            x1 <- readAtT mode s1 k
+                            x2 <- readAtT mode s2 k
+                            VGM.unsafeWrite so k (f x1 x2)
+                            unit (k + 1)
+            in  unit 0
+        | otherwise = inner pos p1 p2
+        where !oEnd = pos + n
+              inner !o !q1 !q2
+                | o >= oEnd = return o
+                | otherwise = do
+                    x1 <- readAtT mode v1 q1
+                    x2 <- readAtT mode v2 q2
+                    VGM.unsafeWrite out o (f x1 x2)
+                    inner (o + 1) (q1 + t1) (q2 + t2)
+      go (1 : ns) (_ : ts1) (_ : ts2) !p1 !p2 !pos !n !t1 !t2 = do
+          o <- go ns ts1 ts2 p1 p2 pos n t1 t2
+          return $! max pos o
+      go [!m] [!u1] [!u2] !p1 !p2 !pos !n !t1 !t2 =
+          outer n p1 p2 pos
+        where outer !k !q1 !q2 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- go [] [] [] q1 q2 o m u1 u2
+                    outer (k - 1) (q1 + t1) (q2 + t2) o'
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) !p1 !p2 !pos !n !t1 !t2 =
+          outer n p1 p2 pos
+        where outer !k !q1 !q2 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- go ns ts1 ts2 q1 q2 o m u1 u2
+                    outer (k - 1) (q1 + t1) (q2 + t2) o'
+      go _ _ _ _ _ _ _ _ _ =
+        error $ "genericZipWithStrided: violated contract: "
+                ++ "not one stride per dimension"
+  case (sh, ss1, ss2) of
+    (!n : ns, !t1 : ts1, !t2 : ts2) ->
+      () <$ go ns ts1 ts2 o1 o2 0 n t1 t2
+    _ -> () <$ go [] [] [] o1 o2 0 1 0 0
+  return out
+
+{-# INLINE genericZipWith3Strided #-}
+genericZipWith3Strided :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c
+                          , VG.Vector w d )
+                       => ReadMode -> (a -> b -> c -> d) -> ShapeL -> T w a
+                       -> T w b -> T w c -> w d
+genericZipWith3Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2)
+                       (T ss3 o3 v3) = VG.create $ do
+  out <- VGM.unsafeNew (product sh)
+  let go [] _ _ _ !p1 !p2 !p3 !pos !n !t1 !t2 !t3
+        | t1 == 1 && t2 == 1 && t3 == 1 =
+            let !s1 = VG.unsafeSlice p1 n v1
+                !s2 = VG.unsafeSlice p2 n v2
+                !s3 = VG.unsafeSlice p3 n v3
+                !so = VGM.unsafeSlice pos n out
+                unit !k | k >= n = return (pos + n)
+                        | otherwise = do
+                            x1 <- readAtT mode s1 k
+                            x2 <- readAtT mode s2 k
+                            x3 <- readAtT mode s3 k
+                            VGM.unsafeWrite so k (f x1 x2 x3)
+                            unit (k + 1)
+            in  unit 0
+        | otherwise = inner pos p1 p2 p3
+        where !oEnd = pos + n
+              inner !o !q1 !q2 !q3
+                | o >= oEnd = return o
+                | otherwise = do
+                    x1 <- readAtT mode v1 q1
+                    x2 <- readAtT mode v2 q2
+                    x3 <- readAtT mode v3 q3
+                    VGM.unsafeWrite out o (f x1 x2 x3)
+                    inner (o + 1) (q1 + t1) (q2 + t2) (q3 + t3)
+      go (1 : ns) (_ : ts1) (_ : ts2) (_ : ts3)
+         !p1 !p2 !p3 !pos !n !t1 !t2 !t3 = do
+          o <- go ns ts1 ts2 ts3 p1 p2 p3 pos n t1 t2 t3
+          return $! max pos o
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3)
+         !p1 !p2 !p3 !pos !n !t1 !t2 !t3 =
+          outer n p1 p2 p3 pos
+        where outer !k !q1 !q2 !q3 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- go ns ts1 ts2 ts3 q1 q2 q3 o m u1 u2 u3
+                    outer (k - 1) (q1 + t1) (q2 + t2) (q3 + t3) o'
+      go _ _ _ _ _ _ _ _ _ _ _ _ =
+        error $ "genericZipWith3Strided: violated contract: "
+                ++ "not one stride per dimension"
+  case (sh, ss1, ss2, ss3) of
+    (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3) ->
+      () <$ go ns ts1 ts2 ts3 o1 o2 o3 0 n t1 t2 t3
+    _ -> () <$ go [] [] [] [] o1 o2 o3 0 1 0 0 0
+  return out
+
+{-# INLINE genericZipWith4Strided #-}
+genericZipWith4Strided :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c
+                          , VG.Vector w d, VG.Vector w e )
+                       => ReadMode -> (a -> b -> c -> d -> e) -> ShapeL
+                       -> T w a -> T w b -> T w c -> T w d -> w e
+genericZipWith4Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
+                       (T ss4 o4 v4) = VG.create $ do
+  out <- VGM.unsafeNew (product sh)
+  let go [] _ _ _ _ !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4
+        | t1 == 1 && t2 == 1 && t3 == 1 && t4 == 1 =
+            let !s1 = VG.unsafeSlice p1 n v1
+                !s2 = VG.unsafeSlice p2 n v2
+                !s3 = VG.unsafeSlice p3 n v3
+                !s4 = VG.unsafeSlice p4 n v4
+                !so = VGM.unsafeSlice pos n out
+                unit !k | k >= n = return (pos + n)
+                        | otherwise = do
+                            x1 <- readAtT mode s1 k
+                            x2 <- readAtT mode s2 k
+                            x3 <- readAtT mode s3 k
+                            x4 <- readAtT mode s4 k
+                            VGM.unsafeWrite so k (f x1 x2 x3 x4)
+                            unit (k + 1)
+            in  unit 0
+        | otherwise = inner pos p1 p2 p3 p4
+        where !oEnd = pos + n
+              inner !o !q1 !q2 !q3 !q4
+                | o >= oEnd = return o
+                | otherwise = do
+                    x1 <- readAtT mode v1 q1
+                    x2 <- readAtT mode v2 q2
+                    x3 <- readAtT mode v3 q3
+                    x4 <- readAtT mode v4 q4
+                    VGM.unsafeWrite out o (f x1 x2 x3 x4)
+                    inner (o + 1)
+                        (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4)
+      go (1 : ns) (_ : ts1) (_ : ts2) (_ : ts3) (_ : ts4)
+         !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4 = do
+          o <- go ns ts1 ts2 ts3 ts4 p1 p2 p3 p4 pos n t1 t2 t3 t4
+          return $! max pos o
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3) (!u4 : ts4)
+         !p1 !p2 !p3 !p4 !pos !n !t1 !t2 !t3 !t4 =
+          outer n p1 p2 p3 p4 pos
+        where outer !k !q1 !q2 !q3 !q4 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- go ns ts1 ts2 ts3 ts4 q1 q2 q3 q4 o m u1 u2 u3 u4
+                    outer (k - 1) (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) o'
+      go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
+        error $ "genericZipWith4Strided: violated contract: "
+                ++ "not one stride per dimension"
+  case (sh, ss1, ss2, ss3, ss4) of
+    (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3, !t4 : ts4) ->
+      () <$ go ns ts1 ts2 ts3 ts4 o1 o2 o3 o4 0 n t1 t2 t3 t4
+    _ -> () <$ go [] [] [] [] [] o1 o2 o3 o4 0 1 0 0 0 0
+  return out
+
+{-# INLINE genericZipWith5Strided #-}
+genericZipWith5Strided :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c
+                          , VG.Vector w d, VG.Vector w e, VG.Vector w f )
+                       => ReadMode -> (a -> b -> c -> d -> e -> f) -> ShapeL
+                       -> T w a -> T w b -> T w c -> T w d -> T w e -> w f
+genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
+                       (T ss4 o4 v4) (T ss5 o5 v5) = VG.create $ do
+  out <- VGM.unsafeNew (product sh)
+  let go [] _ _ _ _ _ !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5
+        | t1 == 1 && t2 == 1 && t3 == 1 && t4 == 1 && t5 == 1 =
+            let !s1 = VG.unsafeSlice p1 n v1
+                !s2 = VG.unsafeSlice p2 n v2
+                !s3 = VG.unsafeSlice p3 n v3
+                !s4 = VG.unsafeSlice p4 n v4
+                !s5 = VG.unsafeSlice p5 n v5
+                !so = VGM.unsafeSlice pos n out
+                unit !k | k >= n = return (pos + n)
+                        | otherwise = do
+                            x1 <- readAtT mode s1 k
+                            x2 <- readAtT mode s2 k
+                            x3 <- readAtT mode s3 k
+                            x4 <- readAtT mode s4 k
+                            x5 <- readAtT mode s5 k
+                            VGM.unsafeWrite so k (f x1 x2 x3 x4 x5)
+                            unit (k + 1)
+            in  unit 0
+        | otherwise = inner pos p1 p2 p3 p4 p5
+        where !oEnd = pos + n
+              inner !o !q1 !q2 !q3 !q4 !q5
+                | o >= oEnd = return o
+                | otherwise = do
+                    x1 <- readAtT mode v1 q1
+                    x2 <- readAtT mode v2 q2
+                    x3 <- readAtT mode v3 q3
+                    x4 <- readAtT mode v4 q4
+                    x5 <- readAtT mode v5 q5
+                    VGM.unsafeWrite out o (f x1 x2 x3 x4 x5)
+                    inner (o + 1)
+                        (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5)
+      go (1 : ns) (_ : ts1) (_ : ts2) (_ : ts3) (_ : ts4) (_ : ts5)
+         !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5 = do
+          o <- go ns ts1 ts2 ts3 ts4 ts5 p1 p2 p3 p4 p5 pos n t1 t2 t3 t4 t5
+          return $! max pos o
+      go (!m : ns) (!u1 : ts1) (!u2 : ts2) (!u3 : ts3) (!u4 : ts4) (!u5 : ts5)
+         !p1 !p2 !p3 !p4 !p5 !pos !n !t1 !t2 !t3 !t4 !t5 =
+          outer n p1 p2 p3 p4 p5 pos
+        where outer !k !q1 !q2 !q3 !q4 !q5 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- go ns ts1 ts2 ts3 ts4 ts5 q1 q2 q3 q4 q5 o
+                             m u1 u2 u3 u4 u5
+                    outer (k - 1)
+                        (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5) o'
+      go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
+        error $ "genericZipWith5Strided: violated contract: "
+                ++ "not one stride per dimension"
+  case (sh, ss1, ss2, ss3, ss4, ss5) of
+    (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3, !t4 : ts4, !t5 : ts5) ->
+      () <$ go ns ts1 ts2 ts3 ts4 ts5 o1 o2 o3 o4 o5 0 n t1 t2 t3 t4 t5
+    _ -> () <$ go [] [] [] [] [] [] o1 o2 o3 o4 o5 0 1 0 0 0 0 0
+  return out
+
 -- The empty vector, which is the class default of 'vEmpty'.
 emptyVector :: VG.Vector v a => v a
 emptyVector = VG.empty
@@ -2349,11 +2656,12 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
     (_, 1) | 0 `notElem` sh ->
       -- Second vector has length 1, so use a map instead.
       vUnsafeWithElem v' 0 $ \ y -> mapT sh (`f` y) t
-    (_, _) ->
-      let !l  = product sh
-          cv  = nonEmptyVectorT sh l t
-          cv' = nonEmptyVectorT sh l t'
-      in  fromVectorT sh $ if l == 0 then vEmpty else vZipWith f cv cv'
+    (_, _) -> case product sh of  -- the branches above do not use the size
+      !l | l > 0
+         , Just cv <- routeSliceT sh l t, Just cv' <- routeSliceT sh l t' ->
+             fromVectorT sh $ vZipWith f cv cv'
+         | l > 0 -> fromVectorT sh $ vZipWithStrided f sh t t'
+         | otherwise -> emptyT sh
 
 -- Zip three arrays with a function.
 {-# INLINE zipWith3T #-}
@@ -2367,35 +2675,41 @@ zipWith3T sh f (T ss _ v) (T _ _ v') (T _ _ v'') |
     vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
       vUnsafeWithElem v'' 0 $ \ z ->
         T ss 0 $ vSingleton $ f x y z
-zipWith3T sh f t t' t'' = fromVectorT sh $
-  if l == 0 then vEmpty else vZipWith3 f v v' v''
-  where !l  = product sh
-        v   = nonEmptyVectorT sh l t
-        v'  = nonEmptyVectorT sh l t'
-        v'' = nonEmptyVectorT sh l t''
+zipWith3T sh f t t' t''
+  | l > 0, Just v <- routeSliceT sh l t
+  , Just v' <- routeSliceT sh l t'
+  , Just v'' <- routeSliceT sh l t'' =
+      fromVectorT sh $ vZipWith3 f v v' v''
+  | l > 0 = fromVectorT sh $ vZipWith3Strided f sh t t' t''
+  | otherwise = emptyT sh
+  where !l = product sh
 
 -- Zip four arrays with a function.
 {-# INLINE zipWith4T #-}
 zipWith4T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d, VecElem v e) => ShapeL -> (a -> b -> c -> d -> e) -> T v a -> T v b -> T v c -> T v d -> T v e
-zipWith4T sh f t t' t'' t''' = fromVectorT sh $
-  if l == 0 then vEmpty else vZipWith4 f v v' v'' v'''
-  where !l  = product sh
-        v   = nonEmptyVectorT sh l t
-        v'  = nonEmptyVectorT sh l t'
-        v'' = nonEmptyVectorT sh l t''
-        v'''= nonEmptyVectorT sh l t'''
+zipWith4T sh f t t' t'' t'''
+  | l > 0, Just v <- routeSliceT sh l t
+  , Just v' <- routeSliceT sh l t'
+  , Just v'' <- routeSliceT sh l t''
+  , Just v''' <- routeSliceT sh l t''' =
+      fromVectorT sh $ vZipWith4 f v v' v'' v'''
+  | l > 0 = fromVectorT sh $ vZipWith4Strided f sh t t' t'' t'''
+  | otherwise = emptyT sh
+  where !l = product sh
 
 -- Zip five arrays with a function.
 {-# INLINE zipWith5T #-}
 zipWith5T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d, VecElem v e, VecElem v f) => ShapeL -> (a -> b -> c -> d -> e -> f) -> T v a -> T v b -> T v c -> T v d -> T v e -> T v f
-zipWith5T sh f t t' t'' t''' t'''' = fromVectorT sh $
-  if l == 0 then vEmpty else vZipWith5 f v v' v'' v''' v''''
-  where !l  = product sh
-        v   = nonEmptyVectorT sh l t
-        v'  = nonEmptyVectorT sh l t'
-        v'' = nonEmptyVectorT sh l t''
-        v'''= nonEmptyVectorT sh l t'''
-        v''''= nonEmptyVectorT sh l t''''
+zipWith5T sh f t t' t'' t''' t''''
+  | l > 0, Just v <- routeSliceT sh l t
+  , Just v' <- routeSliceT sh l t'
+  , Just v'' <- routeSliceT sh l t''
+  , Just v''' <- routeSliceT sh l t'''
+  , Just v'''' <- routeSliceT sh l t'''' =
+      fromVectorT sh $ vZipWith5 f v v' v'' v''' v''''
+  | l > 0 = fromVectorT sh $ vZipWith5Strided f sh t t' t'' t''' t''''
+  | otherwise = emptyT sh
+  where !l = product sh
 
 -- Do an arbitrary transposition.  The first argument should be
 -- a permutation of the dimension, i.e., the numbers [0..r-1] in some order
@@ -2808,8 +3122,8 @@ productT = unorderedPartsT (*) vProduct 1
 -- never compared.  Through the list, on GHC HEAD 10.1.20261120 (2026-12-19),
 -- maximumA of 500 runs of 2 Storable elements ran 3.3 times the instructions.
 -- A view that is one slice is reduced as a slice, even if the slice is the
--- whole vector, as at 'nonEmptyVectorT'.  Any other view is walked, without
--- filling a vector.
+-- whole vector, as at 'routeSliceT'.  Any other view is walked, without filling
+-- a vector.
 {-# INLINE maximumT #-}
 maximumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
 maximumT sh t = extremumT "maximumT" max vMaximum sh t

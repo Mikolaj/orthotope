@@ -194,14 +194,14 @@ test = testGroup "BenchViews"
 -- boxed, Storable and Unboxed.  Each is between what they allocate on GHC
 -- HEAD, with or without -fspec-constr, and what the form that they replaced
 -- allocated: a fill for reduce, the thunk that elemsT consed for traverseA,
--- lazy index lists for generate, a list for iota, and vector's zipWith5 for
--- zipWith5A at boxed.  At Storable and Unboxed, zipWith5A allocates a vector
--- for each argument that is no slice.
+-- lazy index lists for generate, a list for iota, and for zipWith5A vector's
+-- zipWith5 at boxed, and at Storable and Unboxed the zip of the vectors that
+-- toVectorT made of its arguments.
 walkBounds :: [(String, (Double, Double, Double))]
 walkBounds =
   [ ("reduce", (4, 4, 4)), ("traverseA", (128, 120, 120))
   , ("generate", (200, 200, 200)), ("iota", (56, 56, 56))
-  , ("zipWith5A", (300, 40, 40)) ]
+  , ("zipWith5A", (300, 16, 16)) ]
 
 -- The calls of the named operation allocate under its bound at each kind.
 walked :: String -> (Double, Double, Double) -> [Call] -> [Call] -> [Call]

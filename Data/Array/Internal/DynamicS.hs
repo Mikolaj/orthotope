@@ -62,7 +62,9 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 import Data.Array.Internal (ReadMode(..), ShapeL, T(..), Vector(..), genericAll,
                             genericAny, genericFoldlFrom, genericMaximum,
                             genericMinimum, genericUnsafeConcatN,
-                            genericUnsafeFillStrided)
+                            genericUnsafeFillStrided, genericZipWith3Strided,
+                            genericZipWith4Strided, genericZipWith5Strided,
+                            genericZipWithStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -137,6 +139,14 @@ instance Vector V.Vector where
           !u = V.unsafeIndex d i
           !w = V.unsafeIndex e i
       in  f x y z u w
+  {-# INLINE vZipWithStrided #-}
+  vZipWithStrided = genericZipWithStrided ReadForced
+  {-# INLINE vZipWith3Strided #-}
+  vZipWith3Strided = genericZipWith3Strided ReadForced
+  {-# INLINE vZipWith4Strided #-}
+  vZipWith4Strided = genericZipWith4Strided ReadForced
+  {-# INLINE vZipWith5Strided #-}
+  vZipWith5Strided = genericZipWith5Strided ReadForced
   {-# INLINE vAppend #-}
   vAppend = (V.++)
   {-# INLINE vConcat #-}
