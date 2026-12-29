@@ -529,8 +529,8 @@ prop_inView v =
 
 -- update agrees with replacing elements of the list, the last update at an
 -- index being the one that stays, leaves the array it updates as it was, and
--- fails on an index outside the view: every component out of bounds, the first
--- below 0, the last at its extent, or a component too many.
+-- fails naming each index outside the view: every component out of bounds, the
+-- first below 0, the last at its extent, or a component too many.
 prop_update :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_update v =
@@ -554,10 +554,10 @@ prop_update v =
             === fromList xsh (foldl set l us)
           -- x read again, by index, once the update is evaluated
           .&&. map (at x) (indices xsh) === l
-          .&&. conjoin [ failsWith ("update: index out of bounds: "
-                                    ++ show ([b], xsh))
-                                   (update x [(b, 0)])
-                       | b <- bads ]
+          -- each bad index after one inside the view, where there is one
+          .&&. failsWith ("update: index out of bounds: " ++ show (bads, xsh))
+                         (update x [ (is, 0) | b <- bads
+                                   , is <- take 1 (indices xsh) ++ [b] ])
 
 -- fromVector makes an array of the elements of a vector, here a slice of
 -- a longer one, and fails on a vector of another length; iterateN makes

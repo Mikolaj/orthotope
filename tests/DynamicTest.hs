@@ -138,8 +138,14 @@ test = testGroup "Dynamic" $
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
-      vFromListN_1 = assertEqual "1" (V.toList $ V.fromListN 2 [1,2,3::Int])
-                                     (I.vFromListN 2 [1,2,3])
+      -- vFromListN keeps at most n elements, and a shorter list whole.
+      vFromListN_1 = sequence_
+        [ do let ys = take n xs
+             assertEqual "list" ys (I.vFromListN n xs)
+             assertEqual "boxed" (V.fromList ys) (I.vFromListN n xs)
+             assertEqual "Storable" (VS.fromList ys) (I.vFromListN n xs)
+             assertEqual "Unboxed" (VU.fromList ys) (I.vFromListN n xs)
+        | n <- [-1 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
       vSlice_1 = assertEqual "1" ([2,3], [])
                                  (I.vSlice 1 2 [1,2,3::Int],
                                   I.vSlice 3 0 [1,2,3::Int])
