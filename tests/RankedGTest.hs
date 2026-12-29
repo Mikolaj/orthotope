@@ -326,9 +326,9 @@ prop_ravelOuter =
   ravelOuter @1 @v @a [s, 2] .&&. ravelOuter @1 @v @a [s, 0]
   .&&. ravelOuter @2 @v @a [s, 2, 3] .&&. ravelOuter @2 @v @a [s, 3, 0]
 
--- ravel of the array's unravel sliced from 1 to short of its end, reversed and
--- strided by 2, each against the array sliced, reversed and strided, under the
--- name of the operation.
+-- ravel of the array's unravel sliced from 1 to short of its end, sliced to the
+-- one array at 1, reversed and strided by 2, each against the array sliced,
+-- reversed and strided, under the name of the operation.
 ravelOuter :: forall n v a . ( KnownNat n, KnownNat (1 + n), I.Vector v
                              , I.VecElem v a, Elem a ) =>
               [Int] -> Property
@@ -339,6 +339,7 @@ ravelOuter sh@(s : _) =
       outer name f g = counterexample (name ++ " " ++ show sh)
                                       (obs (RG.ravel (f u)) === obs (g r))
   in  outer "slice" (RG.slice [(1, s - 2)]) (RG.slice [(1, s - 2)])
+      .&&. outer "slice to one" (RG.slice [(1, 1)]) (RG.slice [(1, 1)])
       .&&. outer "rev" (RG.rev [0]) (RG.rev [0])
       .&&. outer "stride" (RG.stride [2]) (RG.stride [2])
 

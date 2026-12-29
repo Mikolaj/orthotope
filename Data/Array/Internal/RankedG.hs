@@ -455,9 +455,9 @@ ravelWith :: forall n v v' a b .
              (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
              (b -> Array n v a) -> Array 1 v' b -> Array (1+n) v a
 ravelWith w aa@(A _ ta) = case shapeL aa of
-  [1] -> case w (unScalar (index aa 0)) of  -- one array: a view of it
+  [1] -> case w (unScalarT ta) of  -- one array: a view of it
     A sh t -> A (1 : sh) (insertUnitsT 0 1 t)
-  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (w (unScalar (index aa 0)))) w
+  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (w (unScalarT ta))) w
                                 (toList1T k ta)
   _ -> error "ravel: empty array"
 

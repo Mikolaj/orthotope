@@ -631,9 +631,10 @@ prop_ravel v =
                                          :: Array V.Vector (Array v a))))
 
 -- ravel of an outer array at stride 1 from offset 1 to short of its end, at
--- stride -1 and at stride 2, which it walks by 'I.toList1T', gives the view of
--- the array that slice, rev and stride give, with inner arrays of rank 1 and 2,
--- empty ones among them.
+-- stride -1 and at stride 2, which it walks by 'I.toList1T', and of the one
+-- array at offset 1, of which it returns a view, gives the view of the array
+-- that slice, rev and stride give, with inner arrays of rank 1 and 2, empty
+-- ones among them.
 prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_ravelOuter =
@@ -642,6 +643,7 @@ prop_ravelOuter =
   let x = fromList (s : ish) (upTo (s * product ish)) :: Array v a
       u = unravel x :: Array V.Vector (Array v a)
   in  ravel (slice [(1, s - 2)] u) === slice [(1, s - 2)] x
+      .&&. ravel (slice [(1, 1)] u) === slice [(1, 1)] x
       .&&. ravel (rev [0] u) === rev [0] x
       .&&. ravel (stride [2] u) === stride [2] x
 

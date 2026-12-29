@@ -479,7 +479,7 @@ ravelWith :: forall sh s v v' a b .
               KnownNat s) =>
              (b -> Array sh v a) -> Array '[s] v' b -> Array (s:sh) v a
 ravelWith w (A ta)
-  | natT @s == 1, A t <- w (unScalarT (indexT ta 0)) =
+  | natT @s == 1, A t <- w (unScalarT ta) =
     A (insertUnitsT 0 1 t)  -- one array: a view of it
   | otherwise = unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(s:sh)) $
                 map (viewOfA . w) $ toList1T (natT @s) ta
