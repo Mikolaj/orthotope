@@ -16,6 +16,7 @@
 
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
@@ -53,6 +54,11 @@ module Data.Array.Internal.RankedG(
   ) where
 import Control.DeepSeq hiding (force)
 import Data.Data (Data)
+#if MIN_VERSION_base(4,15,0)
+import GHC.Exts (noinline)
+#else
+import GHC.Base (noinline)
+#endif
 import GHC.Generics (Generic)
 import GHC.Stack
 import GHC.TypeLits (KnownNat, Nat, type (+), type (<=))
@@ -341,7 +347,10 @@ pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: padding past maxBound "
                                    ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
-                       | otherwise = A sh (padT v aps ash at)
+                       -- noinline and the pattern are there for the reasons at
+                       -- DynamicG's pad.
+                       | T ats ao av <- noinline at =
+                           A sh (padCopyT v aps sh ash (T ats ao av))
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.

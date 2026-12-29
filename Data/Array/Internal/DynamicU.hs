@@ -56,11 +56,12 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
-                            genericAny, genericFoldlStored, genericMap,
-                            genericMaximum, genericMinimum,
-                            genericUnsafeConcatN, genericUnsafeFillStrided,
-                            genericZipLoop, genericZipWith, genericZipWith3,
-                            genericZipWith4, genericZipWith5)
+                            genericAny, genericConcatPadN, genericFillInto,
+                            genericFoldlStored, genericMap, genericMaximum,
+                            genericMinimum, genericUnsafeConcatN,
+                            genericUnsafeFillStrided, genericZipLoop,
+                            genericZipWith, genericZipWith3, genericZipWith4,
+                            genericZipWith5)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -137,6 +138,8 @@ instance Vector V.Vector where
   vAny = genericAny ReadAsStored
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 16
+  {-# INLINE vConcatPadN #-}
+  vConcatPadN = genericConcatPadN (genericFillInto 16)
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vUnsafeWithElem #-}

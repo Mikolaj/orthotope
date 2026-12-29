@@ -98,12 +98,21 @@ instance BoolVal 'True where
 
 class Padded (ps :: [(Nat, Nat)]) (sh :: [Nat]) (sh' :: [Nat]) | ps sh -> sh' where
   padded :: Proxy ps -> Proxy sh -> [(Int, Int)]
+  -- | Whether every padding is (0, 0).  A method that the instances unroll, so
+  -- that GHC decides it if ps is known.  It cannot decide 'all' over the list
+  -- of 'padded', which is a loop.
+  unpadded :: Proxy ps -> Proxy sh -> Bool
 instance Padded '[] sh sh where
   padded _ _ = []
+  {-# INLINE unpadded #-}
+  unpadded _ _ = True
 instance (KnownNat l, KnownNat h, (l+s+h) ~ s', Padded ps sh sh') =>
          Padded ('(l,h) ': ps) (s ': sh) (s' ': sh') where
   padded _ _ =
     (natT @l, natT @h) : padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
+  {-# INLINE unpadded #-}
+  unpadded _ _ = natT @l == 0 && natT @h == 0
+                 && unpadded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
 
 -----------------
 

@@ -259,6 +259,21 @@ class Vector v where
   default vEmpty :: (VecElem v a, VG.Vector v a) => v a
   vEmpty = emptyVector
 
+  -- | Concatenate blocks of padding and views.  A Left of k is k copies of
+  -- the given element, and a Right is a view, given as its shape and T, in
+  -- row-major order.  Their sizes sum to the count given first, and the
+  -- contract is that of 'vUnsafeConcatN'.  The default makes each block
+  -- by 'vReplicate' and each view by 'toVectorT' and concatenates them.
+  -- The vector instances write the blocks and the views into the result by
+  -- 'genericConcatPadN'.  A view that is not one slice is filled in place,
+  -- except at Unboxed elements when it has no runs long enough to copy whole.
+  -- Such a view is filled into a separate vector and copied in.
+  vConcatPadN :: (VecElem v a)
+              => Int -> a -> [Either Int (ShapeL, T v a)] -> v a
+  {-# INLINE vConcatPadN #-}
+  vConcatPadN n x =
+    vUnsafeConcatN n . map (either (`vReplicate` x) (uncurry toVectorT))
+
 class None a
 instance None a
 
@@ -795,14 +810,14 @@ checkedT sh t@(T ats ao v)
         bad what = error $ "checkedT: violated contract: " ++ what ++ ": "
                            ++ show (sh, ats, ao, vLength v)
 
--- The fastest fill measured for 'vUnsafeFillStrided'.  It allocates the mutable
--- result once.  It walks the outer dimensions as an odometer, by recursion,
--- and adds a stride to the input offset at each step.  The outer levels are a
--- 'Nest', built innermost first, and its innermost level is a separate loop
--- over the innermost runs.  The loop that fills an innermost run is unrolled by
--- two.  Its bound is on the output cursor, so it is sound for zero and negative
--- strides.  Runs at stride 1 are copied whole if they are at least as long as
--- the instance requires.
+-- The fastest fill measured for 'vUnsafeFillStrided', written into a buffer
+-- from a position, so that 'vConcatPadN' can fill a view in place.  It walks
+-- the outer dimensions as an odometer, by recursion, and adds a stride to the
+-- input offset at each step.  The outer levels are a 'Nest', built innermost
+-- first, and its innermost level is a separate loop over the innermost runs.
+-- The loop that fills an innermost run is unrolled by two.  Its bound is on the
+-- output cursor, so it is sound for zero and negative strides.  Runs at stride
+-- 1 are copied whole if they are at least as long as the instance requires.
 --
 -- Stride 0 has two special cases, and neither is decided per element.  An
 -- innermost run at stride 0 reads its element once and stores it repeatedly,
@@ -871,15 +886,12 @@ checkedT sh t@(T ats ao v)
 -- the boxed cursors in the exit of the exposed loop, because a client's
 -- specialisation keeps them boxed, a box an element, as seen with GHC HEAD 10.1
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27893).
-{-# INLINABLE genericUnsafeFillStrided #-}
-genericUnsafeFillStrided :: forall w a. (VG.Vector w a)
-                         => Int -> Axes -> Int -> Int -> w a -> w a
-genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
-  assert (l > 0) $ VG.create fill
- where
-  fill :: forall s. ST s (VG.Mutable w s a)
-  fill = do
-    out <- VGM.unsafeNew l
+{-# INLINABLE genericUnsafeFillStridedInto #-}
+genericUnsafeFillStridedInto :: forall w a s. (VG.Vector w a)
+                             => Int -> Axes -> Int -> w a
+                             -> VG.Mutable w s a -> Int -> ST s ()
+genericUnsafeFillStridedInto !copyRun (Axes stInner nInner outerAxes) !ao !v
+                             !out !start = do
     let -- The stepping run, an innermost run at nonzero stride.  The source
         -- cursor advances by the stride, and the loop is unrolled by two.  The
         -- run bodies are INLINE so that 'walk' inlines them whatever their
@@ -1007,7 +1019,7 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
         {-# INLINE walk #-}
         walk :: (Int -> Int -> ST s ()) -> ST s ()
         walk writeRun = case innerFirst outerAxes of
-          [] -> writeRun 0 ao
+          [] -> writeRun start ao
           axis0@(Axis _ n0) : outer ->
             let run :: Nest -> Int -> Int -> ST s ()
                 -- The innermost runs' loop has no register to spare, and two
@@ -1024,7 +1036,7 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
                 run (Level axis blk inner) !outPos !baseOff =
                   level (run inner) axis blk outPos baseOff
             in  run (buildNest (Fused axis0) (n0 * nInner) (InnerFirst outer))
-                    0 ao
+                    start ao
     -- Runs at stride 1 have a separate walk.  A run of @copyRun@ elements or
     -- more is copied whole, and a shorter one is stepped with a stride that
     -- GHC knows to be 1, because of the test @stInner == 1@.  In a client that
@@ -1036,9 +1048,26 @@ genericUnsafeFillStrided !copyRun (Axes stInner nInner outerAxes) !ao l !v =
     else if stInner == 1 then
       if nInner >= copyRun then walk writeRunCopy else walk (writeRunStep 1)
     else walk (writeRunStep stInner)
+
+-- The fill into a new vector.  The walk is inlined, so that it writes a
+-- buffer known to start at offset 0.  Unboxed and boxed mutable vectors
+-- have an offset, and Storable ones do not.  With the walk out of line,
+-- force of a large strided view ran 12.55 instructions an element instead of
+-- 8.55 at Unboxed and 51.69 instead of 49.69 at boxed elements on GHC HEAD
+-- 10.1.20261019 (2026-10-23).  With -fspec-constr (2026-10-24) the differences
+-- were the same.  With and without that flag, the walk out of line allocated
+-- 8 more bytes a call, but boxed toVector of [400, 500], summed, ran up to 8
+-- fewer instructions an element.
+{-# INLINABLE genericUnsafeFillStrided #-}
+genericUnsafeFillStrided :: (VG.Vector w a)
+                         => Int -> Axes -> Int -> Int -> w a -> w a
+genericUnsafeFillStrided !copyRun axes !ao l !v =
+  assert (l > 0) $ VG.create $ do
+    out <- VGM.unsafeNew l
+    inline genericUnsafeFillStridedInto copyRun axes ao v out 0
     return out
 
--- The outer levels of a view as data, as 'genericUnsafeFillStrided' walks
+-- The outer levels of a view as data, as 'genericUnsafeFillStridedInto' walks
 -- them: the fused level over the innermost runs, or a level of @n@ blocks of
 -- @blk@ elements at stride @st@, where stride 0 copies the first.  Each has
 -- its 'Axis' from the list of outer axes, for readability and a word less a
@@ -1071,6 +1100,61 @@ genericUnsafeConcatN n vs = VG.create $ do
         assert (i + m <= n) $ VG.unsafeCopy (VGM.unsafeSlice i m out) x
         k (i + m)
   foldr step (\ !i -> assert (i == n) $ return ()) vs 0
+  return out
+
+-- The fill that each vector instance passes to 'writeViewT'.  It fills a view,
+-- given as its axes, offset, count and vector, into a buffer from a position
+-- on.
+type FillInto w a =
+  forall s. Axes -> Int -> Int -> w a -> VG.Mutable w s a -> Int -> ST s ()
+
+-- The fill into a buffer for Unboxed vectors, whose mutable vectors have an
+-- offset.  A view of runs of copyRun elements or more is copied run by run
+-- into the buffer, and any other is filled into a separate vector and copied
+-- in.  When such a view was filled in directly, at an offset, pad of the outer
+-- dimension of a large strided view of Unboxed Doubles ran 1.35 times the
+-- instructions, and of a broadcast one 1.29 times, on GHC HEAD 10.1.20261019
+-- (2026-10-23).
+{-# INLINE genericFillInto #-}
+genericFillInto :: (VG.Vector w a) => Int -> FillInto w a
+genericFillInto !copyRun axes@(Axes st n _) !ao !l !v out !p
+  | st == 1 && n >= copyRun =
+      genericUnsafeFillStridedInto copyRun axes ao v out p
+  | otherwise = VG.unsafeCopy (VGM.unsafeSlice p l out)
+                              (genericUnsafeFillStrided copyRun axes ao l v)
+
+-- Writes a view, given as its size, shape and T, into a buffer of the given
+-- count from a position on, and returns the position past it.  One slice is
+-- copied, and any other view is filled by the given fill.
+{-# INLINE writeViewT #-}
+writeViewT :: (VG.Vector w a)
+           => FillInto w a -> VG.Mutable w s a -> Int -> Int -> ShapeL -> T w a
+           -> Int -> ST s Int
+writeViewT fillInto out n !m sh t@(T _ _ v) !i
+  | m == 0 = return i
+  | otherwise = do
+    assert (i + m <= n) $ case routeT sh m t of
+      RSlice ao _ -> VG.unsafeCopy (VGM.unsafeSlice i m out)
+                                   (VG.unsafeSlice ao m v)
+      RRuns axes ao _ -> fillInto axes ao m v out i
+      RFill axes ao _ -> fillInto axes ao m v out i
+    return (i + m)
+
+-- The concatenation for 'vConcatPadN': 'genericUnsafeConcatN', but with the
+-- blocks of padding set in the buffer and each view written by 'writeViewT'.
+{-# INLINE genericConcatPadN #-}
+genericConcatPadN :: (VG.Vector w a)
+                  => FillInto w a -> Int -> a -> [Either Int (ShapeL, T w a)]
+                  -> w a
+genericConcatPadN fillInto n x ps = VG.create $ do
+  out <- VGM.unsafeNew n
+  let {-# INLINE step #-}
+      step (Left m) k = \ !i -> do
+        assert (i + m <= n) $ VGM.set (VGM.unsafeSlice i m out) x
+        k (i + m)
+      step (Right (sh, t)) k = \ !i ->
+        writeViewT fillInto out n (product sh) sh t i >>= k
+  foldr step (\ !i -> assert (i == n) $ return ()) ps 0
   return out
 
 -- The vector instances' 'vFromListExactN'.  One foldr, which fuses with
@@ -1275,7 +1359,7 @@ genericAny mode q v = go 0
 -- The count is @product sh@, except where 'cellsRouteT' says otherwise.
 --
 -- Some patterns of shape and strides have a route, and others are told apart
--- further down, in 'genericUnsafeFillStrided'.  It tells runs from strided
+-- further down, in 'genericUnsafeFillStridedInto'.  It tells runs from strided
 -- views by the innermost stride, as 'routeOfT' does, and finds broadcasts,
 -- which have no route, in the innermost axis and at each outer level.  The
 -- split was made case by case, mostly for speed.  No system with a route for
@@ -3047,49 +3131,96 @@ zipWithLong2 :: (a -> b -> b) -> [a] -> [b] -> [b]
 zipWithLong2 f (a:as) (b:bs) = f a b : zipWithLong2 f as bs
 zipWithLong2 _     _     bs  = bs
 
--- The padded array without its shape, which each caller computes or takes from
--- its type.
+-- Only the padded array, without its shape.  pad calls 'padCopyT' instead, so
+-- only the tests call this.
 {-# INLINABLE padT #-}
 padT :: forall v a . (Vector v, VecElem v a)
      => a -> [(Int, Int)] -> ShapeL -> T v a -> T v a
 padT v aps ash at
   | all (== (0, 0)) aps = at  -- no padding: the array itself
   | otherwise =
-    T st 0 $ vUnsafeConcatN len $ pad' aps ash st at
-  where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
-        -- The block of the last padded dimension is taken whole.  Recursing
-        -- into it would take a subarray for each index, and so a slice and an
-        -- indexT for each element if the innermost dimension is padded.  It is
-        -- taken as the list of toVectorListT, because vUnsafeConcatN copies
-        -- every part once.  A block filled by toVectorT would be copied twice,
-        -- while the slices of a view of runs are copied once and cost only
-        -- their headers.  The list is written out here, with n*s for the size
-        -- that toVectorListT would multiply from the extents.  The pad list is
-        -- not empty here, because padT returns its array for an empty one.
+      padCopyT v aps (zipWithLong2 (\ (l, h) s -> l + s + h) aps ash) ash at
+
+-- padT past its test for no padding.  pad of the generic modules makes that
+-- test before it calls this, so the padding list is not empty here.  This also
+-- takes the padded shape, which pad has computed for its checks.  With the test
+-- only in padT, inlined into pad, the test became a loop over the padding,
+-- run at every call (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016),
+-- while a test of a constant padding in pad is a constant.  pad of no padding
+-- then ran 27 to 105 more instructions a call, up to 20.7%, on GHC HEAD
+-- 10.1.20261019 (2026-10-22), although summed boxed Shaped pad.outer allocated
+-- 32 fewer bytes a call, because its result was returned unboxed.
+{-# INLINE padCopyT #-}
+padCopyT :: forall v a . (Vector v, VecElem v a)
+         => a -> [(Int, Int)] -> ShapeL -> ShapeL -> T v a -> T v a
+padCopyT v aps sh' ash at =
+  fromVectorT sh' $ vConcatPadN len v $ pad' aps ash st at
+  where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
+             -> [Either Int (ShapeL, T v a)]
+        -- The block of the last padded dimension is one view, which vConcatPadN
+        -- writes into its place in the result.  Recursing into it made each
+        -- core a subarray of that dimension, a scalar if the innermost
+        -- dimension is padded, and so took a slice and an indexT per element.
+        -- On views of about 200000 Doubles with the innermost dimension padded,
+        -- one block, at that time as the list of toVectorListT, took 0.01 to
+        -- 0.32 of the time.  The block is not a vector filled by toVectorT,
+        -- because vConcatPadN would copy that again.  An empty padding list,
+        -- which no caller passes, has no equation here or in padS, because here
+        -- that would be one more copy of the code that writes a view.
         pad' [(l,h)] (s:sh) (!n:_) t =
-          [vReplicate (n*l) v] ++ block ++ [vReplicate (n*h) v]
-          where block = build $ \cons nil ->
-                  if n*s == 0 then nil
-                  else routeSlicesT (values t) (routeT (s:sh) (n*s) t) cons nil
+          [Left (n*l), Right (s:sh, t), Left (n*h)]
         -- These indices are walked even if the result is empty, so a huge
-        -- extent there keeps pad from returning in reasonable time.  Testing
-        -- the size of ss for 0 first cost pads of arrays with elements up to
-        -- 7.0% more instructions on large arrays and 1.5% on small ones, on GHC
-        -- HEAD 10.1.20261120 (2026-12-23).
+        -- extent there keeps pad from returning in reasonable time.  Three ways
+        -- to test for that were tried: len first, no parts if len is 0, and no
+        -- index if the inside is empty.  Each cost pads of arrays with elements
+        -- up to 4.2% to 5.1% more instructions on GHC HEAD 10.1.20261120
+        -- (2026-12-23).
         pad' ((l,h):ps) (s:sh) (!n:ns) t =
-          [vReplicate (n*l) v] ++ concatMap (pad' ps sh ns . indexT t) [0..s-1] ++ [vReplicate (n*h) v]
-        pad' _ _ _ _ = error $
-          "padT: violated contract: padding list longer than the rank "
-          ++ show (length aps, length ash)
-        (len, st) = sizeStridesT ss
-        -- The padded shape.  It fails on more pairs than dimensions, even if an
-        -- empty dimension stops pad' before the surplus pair.
-        ss = padded aps ash
-        padded ((l,h):ps) (s:sh) = let !x = l+s+h; !r = padded ps sh in x : r
-        padded [] sh = sh
-        padded _ [] = error $
-          "padT: violated contract: padding list longer than the rank "
-          ++ show (length aps, length ash)
+          Left (n*l) : concatMap (parts ps sh ns t) [0..s-1]
+            ++ [Left (n*h)]
+        pad' _ _ _ _ = badPadding aps ash
+        -- The parts of core i of an outer padded dimension of t.  If one padded
+        -- dimension is left, the parts are written out, so that the loop that
+        -- vConcatPadN makes of them takes them without a list.  This stands in
+        -- for the SpecConstr that -O1 leaves off.
+        {-# INLINE parts #-}
+        parts :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> Int
+              -> [Either Int (ShapeL, T v a)]
+        parts [(l,h)] (s:sh) (!n:_) t =
+          \ i -> [Left (n*l), Right (s:sh, indexT t i), Left (n*h)]
+        parts ps sh ns t = padS ps sh ns . indexT t
+        -- Like parts, for padS, whose list of parts is built.  The core is
+        -- evaluated first, because each part would otherwise hold a thunk of
+        -- it.  In pad' too, that cost small Dynamic and Ranked pad 5 to 6%
+        -- more instructions, all of them spills, on GHC HEAD 10.1.20261120
+        -- (2026-12-28).
+        {-# INLINE partsS #-}
+        partsS :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
+               -> [Either Int (ShapeL, T v a)]
+        partsS [(l,h)] (s:sh) (!n:_) =
+          \ !t -> [Left (n*l), Right (s:sh, t), Left (n*h)]
+        partsS ps sh ns = padS ps sh ns
+        -- pad' strict in the subarray, so that the recursion passes the T's
+        -- fields instead of the T.  pad' stays lazy in its array, because a
+        -- strict one would take the array apart and build it again.  There is
+        -- no equation for one padded dimension, because parts and partsS handle
+        -- the last one.
+        padS :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
+             -> [Either Int (ShapeL, T v a)]
+        padS ((l,h):ps) (s:sh) (!n:ns) !t =
+          Left (n*l) : concatMap (partsS ps sh ns . indexT t) [0..s-1]
+            ++ [Left (n*h)]
+        padS _ _ _ _ = badPadding aps ash
+        (len, st) = sizeStridesT sh'
+
+-- The failure of padCopyT, at the top level.  One local binding for it, shared
+-- by pad' and padS, cost Shaped pad 96 bytes a call at [3, 3] and 0.06 to 0.07
+-- an element at [400, 500] on GHC HEAD 10.1.20261019 (2026-10-21).
+{-# NOINLINE badPadding #-}
+badPadding :: [(Int, Int)] -> ShapeL -> a
+badPadding aps ash = error $
+  "padCopyT: violated contract: padding list empty or past the rank "
+    ++ show (length aps, length ash)
 
 -- Check if a reshape is just adding/removing some dimensions of
 -- size 1, in which case it can be done by just manipulating

@@ -228,10 +228,10 @@ prop_reduce v@(View sh _) =
            === sort l
 
 -- pad agrees with indexing the view where an index falls inside it, and gives
--- the padding value elsewhere.  The pad list has any length up to the rank
--- and leaves at most 10000 elements.  padT, given a pad list of zeros of that
--- length, returns the layout of the view, and shares its vector if a slice of
--- the vector does.
+-- the padding value elsewhere.  The pad list has any length up to the rank and
+-- leaves at most 10000 elements.  padT, which pad does not call, returns the
+-- same elements as pad.  Given a pad list of zeros of that length, it returns
+-- the layout of the view, and shares its vector if a slice of the vector does.
 prop_pad :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
             View -> Property
 prop_pad v =
@@ -251,6 +251,7 @@ prop_pad v =
       in  product psh <= 10000 ==>
           shapeL p === psh
           .&&. toList p === map elemAt (indices psh)
+          .&&. toList (DG.A psh (I.padT (-1) ps xsh t)) === toList p
           .&&. (I.offset t', I.strides t') === (I.offset t, I.strides t)
           .&&. sameStorage (I.values t') w
                === sameStorage (I.vSlice 0 (I.vLength w) w) w

@@ -48,6 +48,11 @@ module Data.Array.Internal.DynamicG(
 import Control.DeepSeq hiding (force)
 import Data.Data (Data)
 import GHC.Exts (build)
+#if MIN_VERSION_base(4,15,0)
+import GHC.Exts (noinline)
+#else
+import GHC.Base (noinline)
+#endif
 import GHC.Generics (Generic)
 import GHC.Stack
 import Test.QuickCheck hiding (generate)
@@ -317,7 +322,16 @@ pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: padding past maxBound "
                                    ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
-                       | otherwise = A sh (padT v aps ash at)
+                       -- noinline, so that the T of the array is taken apart
+                       -- here and not before the test for no padding.  Without
+                       -- it, on GHC HEAD 10.1.20261120 (2026-12-30), pad of no
+                       -- padding ran 20 to 28 more instructions a call and
+                       -- allocated 32 more bytes.  The pattern takes the T
+                       -- apart once.  With only (noinline at) as the argument,
+                       -- the copy did that again for each row, and pad of large
+                       -- arrays ran up to 2.3% more instructions.
+                       | T ats ao av <- noinline at =
+                           A sh (padCopyT v aps sh ash (T ats ao av))
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.

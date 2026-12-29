@@ -62,19 +62,23 @@ module Data.Array.Internal.Dynamic(
   ) where
 import Control.DeepSeq hiding (force)
 import Control.Exception (assert)
+import Control.Monad.ST (ST)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Primitive.Array as P
 import qualified Data.Vector as V
 import Data.Vector.Fusion.Util (Box(..))
+import qualified Data.Vector.Mutable as MV
 import GHC.Generics (Generic)
 import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal (None, ShapeL, Vector(..), genericUnsafeFillStrided,
-                            genericZipLoop, genericZipWith, genericZipWith3,
-                            genericZipWith4, genericZipWith5, rnfViewT)
+import Data.Array.Internal (Axes, None, ShapeL, Vector(..), genericConcatPadN,
+                            genericUnsafeFillStrided,
+                            genericUnsafeFillStridedInto, genericZipLoop,
+                            genericZipWith, genericZipWith3, genericZipWith4,
+                            genericZipWith5, rnfViewT)
 import qualified Data.Array.Internal.DynamicG as G
 
 instance Vector V.Vector where
@@ -151,16 +155,30 @@ instance Vector V.Vector where
   vUnsafeFillStrided axes !ao !l !v =
     case V.toArraySlice (genericUnsafeFillStrided 5 axes ao l v) of
       (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
-  -- vUnsafeConcatN has the default, vector's concat.  With
+  {-# INLINE vConcatPadN #-}
+  vConcatPadN = genericConcatPadN fillIntoB
+  -- vUnsafeConcatN keeps the default, the vector package's concat.  With
   -- genericUnsafeConcatN, on GHC HEAD 10.1.20261120 (2026-12-22), rerank of
-  -- small arrays ran 0.79 to 0.92 times the instructions.  But at the default
-  -- allocation area, where collections fall between the copies, pad, rerank2
-  -- and rotate along an inner dimension of large arrays ran up to 1.13, 1.17
-  -- and 1.68 times.
+  -- small arrays ran 0.79 to 0.92 times the instructions, but at the default
+  -- allocation area, where collections fall between the copies, rerank2 and
+  -- rotate along an inner dimension of large ones ran up to 1.17 and 1.68
+  -- times.
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
   {-# INLINE vLazyElems #-}
   vLazyElems _ = True
+
+-- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
+-- used, because every view is filled in place.  A fill by 'genericFillInto'
+-- would first write a view without runs of 5 consecutive elements into a
+-- separate vector and then copy it.  With it, pad ran up to 1.35 times the
+-- instructions at [400, 500] and up to 1.3 times at [3, 3], on GHC HEAD
+-- 10.1.20261120 (2026-12-30) with an allocation area of 32 MB.  But pad of
+-- small Shaped slices ran 21 fewer.
+{-# INLINE fillIntoB #-}
+fillIntoB :: Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
+          -> ST s ()
+fillIntoB !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 5 ax ao v out p
 
 -- Reduce the elements of an array at the indices [i .. hi - 1] to normal form.
 -- The function is recursive, so that its loop is compiled separately.

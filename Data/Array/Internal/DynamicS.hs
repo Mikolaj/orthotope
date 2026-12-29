@@ -48,6 +48,7 @@ module Data.Array.Internal.DynamicS(
   bitcast, bitcastT,
   ) where
 import Control.DeepSeq hiding (force)
+import Control.Monad.ST (ST)
 import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Vector.Storable as V
@@ -59,12 +60,13 @@ import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal (ReadMode(..), ShapeL, T(..), Vector(..), genericAll,
-                            genericAny, genericFoldlFrom, genericMaximum,
-                            genericMinimum, genericUnsafeConcatN,
-                            genericUnsafeFillStrided, genericZipWith3Strided,
-                            genericZipWith4Strided, genericZipWith5Strided,
-                            genericZipWithStrided)
+import Data.Array.Internal (Axes, ReadMode(..), ShapeL, T(..), Vector(..),
+                            genericAll, genericAny, genericConcatPadN,
+                            genericFoldlFrom, genericMaximum, genericMinimum,
+                            genericUnsafeConcatN, genericUnsafeFillStrided,
+                            genericUnsafeFillStridedInto,
+                            genericZipWith3Strided, genericZipWith4Strided,
+                            genericZipWith5Strided, genericZipWithStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -179,6 +181,8 @@ instance Vector V.Vector where
   vAny = genericAny ReadForced
   {-# INLINE vUnsafeFillStrided #-}
   vUnsafeFillStrided = genericUnsafeFillStrided 16
+  {-# INLINE vConcatPadN #-}
+  vConcatPadN = genericConcatPadN fillIntoS
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vUnsafeWithElem #-}
@@ -192,6 +196,18 @@ indexLoop !n g = V.create $ do
   let go !i | i >= n = return mv
             | otherwise = MV.unsafeWrite mv i (g i) >> go (i + 1)
   go 0
+
+-- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
+-- used: a Storable mutable vector has no offset, so the walk writes at a given
+-- position as fast as into a separate buffer.
+-- INLINABLE: with INLINE, GHC HEAD 10.1.20261120 (2026-12-30) allocated 1.9%
+-- more when it compiled this module and RankedS, and pad and the concatenations
+-- ran the same instructions.
+{-# INLINABLE fillIntoS #-}
+fillIntoS :: Unbox a
+          => Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
+          -> ST s ()
+fillIntoS !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 16 ax ao v out p
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }

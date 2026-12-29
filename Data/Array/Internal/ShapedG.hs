@@ -321,15 +321,24 @@ zipWith5A f a@(A t) (A t') (A t'') (A t''') (A t'''') =
 pad :: forall ps sh' sh v a .
        (HasCallStack, Vector v, VecElem v a, Padded ps sh sh', Shape sh) =>
        a -> Array sh v a -> Array sh' v a
-pad v a@(A at) -- No padding: the array itself.  This can come before the checks
-               -- below, because a padding of zeros cannot fail them.
-               | all (== (0, 0)) aps = A at
+pad v a@(A at) -- No padding.  This can come before the checks below, because a
+               -- padding of zeros cannot fail them.  The types decide it where
+               -- they are known, so that a call that pads nothing drops the
+               -- copy's branch.  With only the last test, such a call returns
+               -- the array's fields in a new T.
+               | unpadded (Proxy :: Proxy ps) (Proxy :: Proxy sh) = A at
                | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h]) aps ash) =
                    error $ "pad: padding past maxBound " ++ show (aps, ash)
                | not (validShape sh) = error $ "pad: bad shape " ++ show sh
-               -- Built here, after the checks, and not bound above them: see
-               -- natT.
-               | otherwise = A (padT v aps ash at)
+               -- The copy below is built after the checks and not bound above
+               -- them: see natT.  The guard before it is redundant after the
+               -- first, which GHC does not see, but keeps the copy's vector
+               -- boxed in the result.  Without it GHC returns the vector's
+               -- fields and builds its PlainPtr twice:
+               -- on GHC HEAD 10.1.20261120 (2026-12-16), 16 more bytes a call
+               -- in forced Shaped pad and pad.rank3 at Storable.
+               | all (== (0, 0)) aps = A at  -- no padding: the array itself
+               | otherwise = A (padCopyT v aps sh ash at)
   where ash = shapeL a
         aps = padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
         sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
