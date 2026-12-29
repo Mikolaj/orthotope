@@ -195,6 +195,13 @@ class Vector v where
   {-# INLINE vLazyElems #-}
   vLazyElems _ = False
 
+  -- | Reduce to normal form the n elements from index lo on.  They are in
+  -- bounds, and the instance need not check that.  The default is 'rnf' of
+  -- 'vUnsafeSlice'.  The boxed vector instance has a separate loop.
+  vRnfSlice :: (VecElem v a, NFData a, NFData (v a)) => Int -> Int -> v a -> ()
+  {-# INLINE vRnfSlice #-}
+  vRnfSlice lo n v = rnf (vUnsafeSlice lo n v)
+
   -- | A vector of n elements, where element i is g i, evaluated to weak head
   -- normal form before it is stored.  The vector is empty if n is below 0.  The
   -- default, for an instance over the vector package, is 'genericGenerate''.
@@ -339,9 +346,9 @@ data T v a = T
 
 -- TODO: rnf forces the whole vector, including the elements outside the view.
 -- The instances of the generic arrays do the same, because their contexts lack
--- the Vector v and VecElem v a that 'rnfViewT' needs.  The context of the
--- Shaped one also lacks the Shape sh that its shape needs.  The instances of
--- the boxed arrays force only the view, by 'rnfViewT'.
+-- the Vector v, VecElem v a and NFData a that 'rnfViewT' needs.  The context of
+-- the Shaped one also lacks the Shape sh that its shape needs.  The instances
+-- of the boxed arrays force only the view, by 'rnfViewT'.
 instance NFData (v a) => NFData (T v a)
 
 -- Reduce to normal form the strides and the elements of a view of the given
@@ -349,12 +356,27 @@ instance NFData (v a) => NFData (T v a)
 -- part of the vector, that part is reduced.  Otherwise the elements are reduced
 -- without the broadcast dimensions, which only repeat them.
 {-# INLINE rnfViewT #-}
-rnfViewT :: (Vector v, VecElem v a, NFData (v a)) => ShapeL -> T v a -> ()
+rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
+         => ShapeL -> T v a -> ()
 rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
-  Range lo n -> rnf (vUnsafeSlice lo n v)
+  Range lo n -> vRnfSlice lo n v
   EmptyRange -> ()
-  NoRange -> let (_, rsh, r) = dropBroadcastT sh t
-             in  rnf (toVectorListT rsh r)
+  -- 0 for the count of the elements, which no arm reads.
+  NoRange -> case cellsRouteT sh 0 t of
+    -- No view reaches this: 'readRangeT' returns the range of a slice.
+    RSlice o n -> vRnfSlice o n v
+    -- A long run is reduced as a slice, by the loop of the instance.  A loop
+    -- over its elements inside the walk of the runs reloads what the walk
+    -- needs, and with it rnf of boxed runs of 500 elements ran 1.5 times the
+    -- instructions.  At runs of 2 or 3 elements the call would cost 7 to 13%
+    -- (GHC HEAD 10.1.20261120, 2026-12-28).
+    RRuns axes@(Axes _ n (InnerFirst outer)) o _
+      | n >= 5 ->
+        outerOffsetsT outer o (\ p rest -> vRnfSlice p n v `seq` rest) ()
+      | otherwise ->
+        runSlicesT axes o v (\ s rest -> foldr elemRnf rest (vToList s)) ()
+    RFill axes o _ -> elemsT axes o v elemRnf ()
+  where elemRnf x z = rnf x `seq` z
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
@@ -1928,11 +1950,10 @@ unorderedRouteT sh !l (T ats ao _) = case axes of
   where
     (axes, !off) = absAxesAndStartT [] ao ats sh
 
--- 'unorderedRouteT' without the copies of a broadcast, for the consumers
--- that may skip an element they have already read: 'extremumT' and
--- 'unorderedFoldT'.  It reads each cell of a broadcast once.  The count of
--- 'RRuns' and 'RFill' is still that of the view, with its copies, which neither
--- of the two reads.
+-- 'unorderedRouteT' without the copies of a broadcast, for the consumers that
+-- may skip an element they have already read: 'extremumT', 'unorderedFoldT' and
+-- 'rnfViewT'.  It reads each cell of a broadcast once.  The count of 'RRuns'
+-- and 'RFill' is the given one, which none of the three reads.
 {-# INLINE cellsRouteT #-}
 cellsRouteT :: ShapeL -> Int -> T v a -> Route
 cellsRouteT sh !l (T ats ao _) = case axes of

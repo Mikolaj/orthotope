@@ -64,6 +64,7 @@ import Control.DeepSeq hiding (force)
 import Control.Exception (assert)
 import Data.Coerce (coerce)
 import Data.Data (Data)
+import qualified Data.Primitive.Array as P
 import qualified Data.Vector as V
 import Data.Vector.Fusion.Util (Box(..))
 import GHC.Generics (Generic)
@@ -135,6 +136,13 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  -- A separate loop over the vector's array, rnfArrayFrom, which
+  -- gets its registers from its arguments.  vector's loop, compiled
+  -- inside the array's rnf, gets them from the code before it
+  -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27981).
+  {-# INLINABLE vRnfSlice #-}
+  vRnfSlice !lo !n !v = case V.toArraySlice (V.unsafeSlice lo n v) of
+    (arr, off, len) -> rnfArrayFrom off (off + len) arr
   -- The fill returns a new buffer, at offset 0, but where the fill is out of
   -- line, its caller gets the offset as a value, which a loop over the vector
   -- adds to every index.  The vector is rebuilt here with a literal offset, so
@@ -153,6 +161,14 @@ instance Vector V.Vector where
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
   {-# INLINE vLazyElems #-}
   vLazyElems _ = True
+
+-- Reduce the elements of an array at the indices [i .. hi - 1] to normal form.
+-- The function is recursive, so that its loop is compiled separately.
+{-# INLINABLE rnfArrayFrom #-}
+rnfArrayFrom :: NFData a => Int -> Int -> P.Array a -> ()
+rnfArrayFrom !i !hi !arr
+  | i >= hi = ()
+  | otherwise = rnf (P.indexArray arr i) `seq` rnfArrayFrom (i + 1) hi arr
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
