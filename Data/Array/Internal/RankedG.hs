@@ -452,8 +452,7 @@ ravel = ravelWith id
 -- DynamicG's.
 {-# INLINE ravelWith #-}
 ravelWith :: forall n v v' a b .
-             (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b,
-              KnownNat (1+n)) =>
+             (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
              (b -> Array n v a) -> Array 1 v' b -> Array (1+n) v a
 ravelWith w aa@(A _ ta) = case shapeL aa of
   [1] -> case w (unScalar (index aa 0)) of  -- one array: a view of it
@@ -658,7 +657,7 @@ rerank f (A sh t)
 
 -- As DynamicG's ravelOuter.
 {-# INLINE ravelOuter #-}
-ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
 ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) id as
@@ -668,16 +667,11 @@ ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) id as
 --
 -- As DynamicG's ravelOuterOf.
 {-# INLINE ravelOuterOf #-}
-ravelOuterOf :: forall m n v a b .
-                (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
                 String -> ShapeL -> ShapeL -> (b -> Array n v a) -> [b]
                 -> Array m v a
 ravelOuterOf name osh sh w as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  -- fromVector's rank test, which an array built by A with a shape of another
-  -- rank fails.
-  | length sh' /= natT @m =
-      error $ name ++ ": rank mismatch " ++ show (sh', natT @m)
   -- The rest as at DynamicG's ravelOuterOf.
   | otherwise = let !m = product sh
                     v = vUnsafeConcatViewsN l $ map (vec m) as
