@@ -105,7 +105,12 @@ instance (Vector v, Pretty a, VecElem v a, Shape sh) => Pretty (Array sh v a) wh
 -- type.  For Data.Vector that evaluates every element, also those outside the
 -- view, while rnf of the boxed modules evaluates only those of the view.
 instance (NFData (v a)) => NFData (Array sh v a) where
-  rnf (A t) = rnf t
+  -- INLINE, and T's fields are forced here: with no pragma and T's generic rnf,
+  -- the forced results of conversions between these arrays ran 2 to 11 more
+  -- instructions a call on GHC HEAD 10.1.20261120 (2026-12-29), and the rnf of
+  -- a pair of [3, 3] boxed ones 24 more.
+  {-# INLINE rnf #-}
+  rnf (A (T ss o v)) = rnf ss `seq` rnf o `seq` rnf v
 
 -- | The number of elements in the array.
 {-# INLINE size #-}

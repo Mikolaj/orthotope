@@ -87,7 +87,14 @@ instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
 -- | rnf evaluates the fields of the array, and the vector by the rnf of its
 -- type.  For Data.Vector that evaluates every element, also those outside the
 -- view, while rnf of the boxed modules evaluates only those of the view.
-instance (NFData (v a)) => NFData (Array v a)
+instance (NFData (v a)) => NFData (Array v a) where
+  -- The fields of T are forced here.  With the default, which calls T's
+  -- generic rnf, forcing a small Storable or Unboxed result ran 3 to 9 more
+  -- instructions a call on GHC HEAD 10.1.20261120 (2026-12-29).  INLINABLE:
+  -- with INLINE, RankedG's pragma, the rnf of a pair of [3, 3] boxed arrays ran
+  -- 57 more, and that of an Either of Storable or Unboxed ones 7 fewer.
+  {-# INLINABLE rnf #-}
+  rnf (A sh (T ss o v)) = rnf sh `seq` rnf ss `seq` rnf o `seq` rnf v
 
 -- | The number of elements in the array.
 {-# INLINE size #-}
