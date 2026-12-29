@@ -141,8 +141,6 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
-  {-# INLINE vForce #-}
-  vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
 

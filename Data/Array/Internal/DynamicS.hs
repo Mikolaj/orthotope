@@ -173,8 +173,6 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
-  {-# INLINE vForce #-}
-  vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = let x = V.unsafeIndex v i in x `seq` k x
 

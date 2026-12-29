@@ -160,9 +160,13 @@ class Vector v where
   vUnsafeConcatN _ = vConcat
 
   -- | The elements of the vector in separate storage.  A slice keeps alive the
-  -- vector it was taken from, and the result does not.  A vector that is not a
-  -- slice may be copied too.  The vector instances copy by vector's force.
+  -- vector it was taken from, and the result does not.  A vector that is not
+  -- a slice may be copied too.  The default, for an instance over the vector
+  -- package, copies by 'genericForce'.
   vForce :: (VecElem v a) => v a -> v a
+  default vForce :: (VG.Vector v a) => v a -> v a
+  {-# INLINE vForce #-}
+  vForce = genericForce
 
   -- | Apply a continuation to the element at an index that is in bounds, which
   -- the instance need not check.  The instance chooses how the element is read.
@@ -974,6 +978,16 @@ genericUnsafeConcatN n vs = VG.create $ do
         assert (i + m <= n) $ VG.unsafeCopy (VGM.unsafeSlice i m out) x
         k (i + m)
   foldr step (\ !i -> assert (i == n) $ return ()) vs 0
+  return out
+
+-- A copy of the vector in a new one of its length, which is written once.
+-- vector's force fills a new Storable or Unboxed vector with zeros before it
+-- copies into it (https://github.com/haskell/vector/issues/571).
+{-# INLINE genericForce #-}
+genericForce :: VG.Vector w a => w a -> w a
+genericForce v = VG.create $ do
+  out <- VGM.unsafeNew (VG.length v)
+  VG.unsafeCopy out v
   return out
 
 -- A vector of n elements, where element i is what the action at i returns.  It

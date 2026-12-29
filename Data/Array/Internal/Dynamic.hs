@@ -152,8 +152,6 @@ instance Vector V.Vector where
   -- allocation area, where collections fall between the copies, pad, rerank2
   -- and rotate along an inner dimension of large arrays ran up to 1.13, 1.17
   -- and 1.68 times.
-  {-# INLINE vForce #-}
-  vForce = V.force
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
   {-# INLINE vLazyElems #-}
