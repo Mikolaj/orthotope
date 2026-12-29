@@ -3803,21 +3803,14 @@ reshapeT sh st sh' t@(T ost oo v)
 -- Check if a reshape is just adding/removing some dimensions of
 -- size 1, in which case it can be done by just manipulating
 -- the strides.  Given the old strides, the old shapes, and the
--- new shape it will return the possible new strides.
+-- new shape it will return the possible new strides, 0 for each
+-- new dimension of size 1.
 simpleReshape :: [Int] -> ShapeL -> ShapeL -> Maybe [Int]
-simpleReshape osts os ns
-  | filter (1 /=) os == filter (1 /=) ns = Just $ loop ns sts'
-    -- Old and new dimensions agree where they are not 1.
-    where
-      -- Get old strides for non-1 dimensions
-      sts' = [ st | (st, s) <- zip osts os, s /= 1 ]
-      -- Insert stride 0 for all 1 dimensions in new shape.
-      loop [] [] = []
-      loop (1:ss)     sts  = 0  : loop ss sts
-      loop (_:ss) (st:sts) = st : loop ss sts
-      loop _ _ = error $
-        "checkedT: violated contract: not one stride per dimension "
-          ++ show (osts, os, ns)
+simpleReshape (_:osts) (1:os) ns = simpleReshape osts os ns
+simpleReshape osts os (1:ns) = (0 :) <$> simpleReshape osts os ns
+simpleReshape (st:osts) (o:os) (n:ns)
+  | o == n = (st :) <$> simpleReshape osts os ns
+simpleReshape _ [] [] = Just []
 simpleReshape _ _ _ = Nothing
 
 -- f applied n times, each result forced.
