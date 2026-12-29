@@ -634,17 +634,15 @@ rotate d k a@(A sh at@T{values = v})
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array v a -> Array v a
-slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
-  where (o, rsh) = slc asl ash ats
-        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || n < 0 || n > s - k =
-                                         error $ "slice: out of bounds "
-                                           ++ show (asl, ash)
-                                     | otherwise = (i + k*t, n:ns) where (i, ns) = slc sl sh ts
-        slc (_:_) [] _ =
+slice asl (A ash (T ats ao v)) = A (slc asl ash) (T ats (ao + i) v)
+  where i = sum $ zipWith (\ (k, _) t -> k * t) asl ats
+        slc ((k,n):sl) (s:sh) | k < 0 || n < 0 || n > s - k =
+                                  error $ "slice: out of bounds "
+                                    ++ show (asl, ash)
+                              | otherwise = let !ns = slc sl sh in n : ns
+        slc (_:_) [] =
           error $ "slice: slice list too long " ++ show (asl, ash)
-        slc [] sh _ = (ao, sh)
-        slc _ _ _ =
-          error "checkedT: violated contract: not one stride per dimension"
+        slc [] sh = sh
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.

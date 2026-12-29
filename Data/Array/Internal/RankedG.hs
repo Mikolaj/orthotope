@@ -616,17 +616,15 @@ rotate k (A sh t) = case DG.rotate (natT @d) k (DG.A sh t) of
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array n v a -> Array n v a
-slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
-  where (o, rsh) = slc asl ash ats
-        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || n < 0 || n > s - k =
-                                         error $ "slice: out of bounds "
-                                           ++ show (asl, ash)
-                                     | otherwise = (i + k*t, n:ns) where (i, ns) = slc sl sh ts
-        slc (_:_) [] _ =
+slice asl (A ash (T ats ao v)) = A (slc asl ash) (T ats (ao + i) v)
+  where i = sum $ zipWith (\ (k, _) t -> k * t) asl ats
+        slc ((k,n):sl) (s:sh) | k < 0 || n < 0 || n > s - k =
+                                  error $ "slice: out of bounds "
+                                    ++ show (asl, ash)
+                              | otherwise = let !ns = slc sl sh in n : ns
+        slc (_:_) [] =
           error $ "slice: slice list too long " ++ show (asl, ash)
-        slc [] sh _ = (ao, sh)
-        slc _ _ _ =
-          error "checkedT: violated contract: not one stride per dimension"
+        slc [] sh = sh
 
 -- Over an empty outer dimension f is never applied, so the inner shape
 -- is known only for scalars.
