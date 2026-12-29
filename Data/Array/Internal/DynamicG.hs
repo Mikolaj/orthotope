@@ -863,7 +863,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 
 -- INLINE: by the measurement in the module's header, not for fusion: its list
 -- goes to null and, checked as it is taken, to updateT, so it fuses with no
--- producer.
+-- producer but a list written out in the call.
 -- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'
@@ -874,20 +874,22 @@ update :: (HasCallStack, Vector v, VecElem v a) =>
 update a@(A sh t) us | null us = a  -- no update: the array itself
                      | otherwise = A sh $ updateT sh t (checkedUpdatesT sh us)
 
--- The updates, each index checked against the shape as 'updateT' takes it,
--- under 'build', so that updateT's map fuses with the check: the list is walked
--- once, neither copied nor held whole.  The indices before the first bad one
--- are good, so the error lists every bad one.  The error is update's: each
--- generic module's update calls this.
+-- The updates, each index checked against the shape as 'updateT' takes it, by
+-- a 'foldr' under 'build', so that the check fuses with updateT's map and with
+-- a list that the caller writes out: GHC then checks a constant index against
+-- a shape it knows once, and not at every call.  The list is walked once,
+-- neither copied nor held whole.  'bad' gathers the indices out of bounds, the
+-- last first, for the error at the list's end, which names them all; an update
+-- after a bad one is still written, to a vector that the error drops.  The
+-- error is update's: each generic module's update calls this.
 {-# INLINE checkedUpdatesT #-}
 checkedUpdatesT :: HasCallStack => ShapeL -> [([Int], a)] -> [([Int], a)]
 checkedUpdatesT sh us = build $ \ cons nil ->
-  let go (u@(is, _) : rest)
-        | ok is = u `cons` go rest
-        | otherwise = error $ "update: index out of bounds: "
-            ++ show (filter (not . ok) $ map fst (u : rest), sh)
-      go [] = nil
-  in  go us
+  let step u@(is, _) k = \ bad -> if ok is then u `cons` k bad else k (is : bad)
+      end bad | null bad = nil
+              | otherwise = error $ "update: index out of bounds: "
+                                    ++ show (reverse bad, sh)
+  in  foldr step end us []
   where ok = inBounds sh
         inBounds (s : ss) (i : is) = 0 <= i && i < s && inBounds ss is
         inBounds ss is = null ss && null is
