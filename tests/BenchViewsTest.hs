@@ -35,14 +35,14 @@
 -- 9.6.3 on, the first to know that flag, and has no control here: boxed pad
 -- called from Unspecialised, at Double or polymorphic in the element, allocated
 -- like the specialised call, where the boxed modules built without the flag
--- failed the bound on 9.12.4.  The bitcasts, Storable's alone, and the Functor,
--- Foldable, Traversable and Applicative methods and the conversions to Unboxed,
--- boxed's alone, go unchecked, and a row the Unboxed calls lack, a conversion
--- between the families, is checked at Storable alone.  A check of the calls of
--- one name fails where it selects none.  The bounds, being per element of the
--- large view, check nothing of a call that touches few of its elements, such as
--- size's, scalar's or index's, and little of one whose input is a small part of
--- the view, such as sumA.short's.
+-- failed the bound on 9.12.4.  The bitcasts, Storable's alone, the Functor,
+-- Foldable, Traversable and Applicative methods, boxed's alone, and the
+-- conversions to Storable, Unboxed's alone, go unchecked, and the rows the
+-- Unboxed calls lack, the conversions to Unboxed, are checked at Storable
+-- alone.  A check of the calls of one name fails where it selects none.  The
+-- bounds, being per element of the large view, check nothing of a call that
+-- touches few of its elements, such as size's, scalar's or index's, and little
+-- of one whose input is a small part of the view, such as sumA.short's.
 -- And that fillStrided, which clients outside the array modules call, allocates
 -- under the bound of 'fillUnder' at each kind, where at Unboxed a call through
 -- a copy compiled for any vector type, passing both dictionaries at run time,
@@ -235,9 +235,9 @@ families =
       , ("Ranked", OR.opsBLarge, OR.opsSLarge, OR.opsULarge)
       , ("Shaped", OS.opsBLarge, OS.opsSLarge, OS.opsULarge) ] ]
 
--- The calls of the specialisation benchmark's large strided view, a row a
--- name with its boxed and Storable calls and its Unboxed one, which
--- the conversions between the families lack.
+-- The calls of the specialisation benchmark's large strided view, a row a name
+-- with its boxed and Storable calls and its Unboxed one, which the conversions
+-- to Unboxed lack.
 callRows :: [(String, Call, Call, Maybe Call)]
 callRows =
   [ (family ++ "/" ++ name, b, s, listToMaybe (callsNamed name us))

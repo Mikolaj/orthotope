@@ -349,7 +349,8 @@ OPS form view =
                      (IARR.unA t, IARR.unA tn)
 #if ROWS > 0
   , callOnce "compare.shapes" (\ (a, b) -> compare a b) (t, t1)
-  -- Two views of the same strides, where ==.rank5's differ.
+  -- Two views of the same strides, where ==.rank5's differ but on the dense
+  -- view.
   , call "compare.rank5" (\ (a, b) -> compare a b) (tx, tx)
   , call "compare.narrow" (\ (a, b) -> compare a b) (tnr, tnr)
   , callOnce "compare.short" (\ (a, b) -> compare a b) (t2t, t2t)

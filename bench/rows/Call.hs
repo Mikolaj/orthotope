@@ -74,9 +74,9 @@ instance NFData (Opaque a b) where
 data Form = Viewed | Normalized
   deriving Show
 
--- | How the view of a shape lies in its vector, each reaching a route of its
--- own: 'Dense', the natural strides, one slice of the vector, accessed in order
--- or not; 'Strided', the inner dimension at the stride of the outer's extent,
+-- | How the view of a shape lies in its vector, each at strides of its own:
+-- 'Dense', the natural strides, one slice of the vector, accessed in order or
+-- not; 'Strided', the inner dimension at the stride of the outer's extent,
 -- filled element by element in order and one slice out of order; 'Runs', rows
 -- cut out of wider ones, runs in order or not, no one slice; 'Scaled', every
 -- other element of each row, filled in order or not; 'Bcastmid', one row

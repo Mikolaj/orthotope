@@ -846,7 +846,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 
 -- INLINE: by the measurement in the module's header, not for fusion: its list
 -- goes to null and, checked as it is taken, to updateT, so it fuses with no
--- producer.
+-- producer but a list written out in the call.
 -- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'

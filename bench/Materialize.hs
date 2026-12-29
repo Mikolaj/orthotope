@@ -13,7 +13,7 @@
 -- limitations under the License.
 
 -- Whether a client's call builds a value of a type the library marks as never
--- to be built, Route, Range and Axes: each binding that returns or takes one,
+-- to be built, Route, Range and Axes: bindings that return or take one, each
 -- called as a client calls it on each view of the small size, at Storable and
 -- at Unboxed, whose instances of the vector class differ, the value taken apart
 -- at once, with the bytes the call allocates as compiled and with the value
@@ -59,8 +59,7 @@ probesU =
 -- line, which takes 'built' or the identity as an argument and so builds the
 -- value either way.
 --
--- The bindings that take or return one, each as compiled and with the value
--- built.
+-- Bindings that take or return one, each as compiled and with the value built.
 {-# INLINE calls #-}
 calls :: (I.Vector v, I.VecElem v Double, VG.Vector v Double)
       => (a -> DG.Array v Double) -> [(String, String, a -> Int, a -> Int)]
@@ -115,8 +114,8 @@ routeOf b (DG.A sh t@(I.T _ o _)) =
 
 -- INLINE: Route, A3: see route.
 --
--- The consumers of a route that 'route' takes: its fields, and each binding
--- that takes one.
+-- The consumers of a route that 'route' takes: its fields, and bindings that
+-- take one.
 {-# INLINE fields #-}
 fields :: v Double -> I.Route -> Int
 fields _ = routeSum
@@ -197,7 +196,7 @@ canonicalizeSorted b (DG.A sh (I.T ats ao _)) =
 
 -- INLINE: Axes, A3: it builds the Axes its callers hand on.
 --
--- The canonical axes handed to each binding that takes them.
+-- The canonical axes handed to the bindings that take them.
 {-# INLINE axesOf #-}
 axesOf :: I.ShapeL -> I.T v Double -> I.Axes
 axesOf (n : ns) (I.T (st : sts) _ _) =

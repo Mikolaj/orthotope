@@ -19,7 +19,7 @@
 #### 0.2.0.0
 
 - These changes break the API:
-  - A Shape constraint on the NFData instance of Shaped arrays, on the Convert instances between Shaped arrays and on the result of Shaped window
+  - A Shape constraint on the NFData instance of boxed Shaped arrays, on the Convert instances between Shaped arrays and on the result of Shaped window
   - A KnownNat constraint on the extent ShapedG's stretchOuter stretches to
   - The constraint 1 <= p on Ranked rotate
   - The shape or rank before the vector and element types among the type variables of the Ranked and Shaped operations, as issue 11 (https://github.com/augustss/orthotope/issues/11) asked

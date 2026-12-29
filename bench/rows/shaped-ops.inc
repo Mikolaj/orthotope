@@ -1,15 +1,15 @@
 -- Every operation of a Shaped module, included by OpsShaped once a vector kind
 -- and a size with ARR the module of the kind, OPS its list on a view in a form,
--- SH the shape, ROWS its rows, SIZE the size's other values, IARR the kind's
--- internal module, CONV the module of the kind convert converts to, BOXED or
--- STORABLE defined at those kinds, CD and CR the kind's Dynamic and Ranked
--- modules, and SHT, SHT2, FLAT, ROW1, SL, CAT, NN, SHR, SLR, SHW, SH3, SH13,
--- SH5, SHB, SHO, WINO, COL1, EMP, SLNR, SLC, SLA, SLW, SLB, SLZ, TW4 to TW6 and
--- TWN the type arguments of the size.  After an operation's call come those of
--- the arms it leaves untaken and of the code GHC compiles for an element or a
--- function of another kind, each named for its operation and its arm or input;
--- at ROWS 0 only the calls an empty array takes, on every view but the window,
--- whose type has no array of no rows.
+-- SH the shape, ROWS and COLS its rows and columns, SIZE the size's other
+-- values, IARR the kind's internal module, CONV the module of the kind convert
+-- converts to, BOXED or STORABLE defined at those kinds, CD and CR the kind's
+-- Dynamic and Ranked modules, and SHT, SHT2, FLAT, ROW1, SL, CAT, NN, SHR, SLR,
+-- SHW, SH3, SH13, SH5, SHB, SHO, WINO, COL1, EMP, SLNR, SLC, SLA, SLW, SLB,
+-- SLZ, TW4 to TW6 and TWN the type arguments of the size.  After an operation's
+-- call come those of the arms it leaves untaken and of the code GHC compiles
+-- for an element or a function of another kind, each named for its operation
+-- and its arm or input; at ROWS 0 only the calls an empty array takes, on every
+-- view but the window, whose type has no array of no rows.
 OPS :: Form -> View -> [Call]
 OPS form view =
   [ callOnce "size" (\ a -> ARR.size a) t
@@ -344,7 +344,8 @@ OPS form view =
   , call "compare.g" (\ (a, b) -> (compare a b, compare b a))
                      (IARR.unA t, IARR.unA tn)
 #if ROWS > 0
-  -- Two views of the same strides, where ==.rank5's differ.
+  -- Two views of the same strides, where ==.rank5's differ but on the dense
+  -- view.
   , call "compare.rank5" (\ (a, b) -> compare a b) (tx, tx)
   , call "compare.narrow" (\ (a, b) -> compare a b) (tnr, tnr)
   , callOnce "compare.short" (\ (a, b) -> compare a b) (t2t, t2t)

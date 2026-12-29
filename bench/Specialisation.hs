@@ -82,11 +82,11 @@
 -- and its bytes, as its table entry has them, or given --count, its name,
 -- its user-space instructions a call of the process's own thread, by Linux's
 -- perf_event_open, a status, 0 for a cell counted, 1 for one whose repetitions'
--- differences spread over 1% of its figure and 2 for one not counted, and its
--- bytes a call, by the thread's allocation counter, the loop's included, 40
--- a call forced and 32 summed on GHC HEAD 10.1.20261120 (2026-12-23), so that
--- a small figure's ratio in --compare is nearer 1 than the call's, and none
--- goes up from 0.  The times are the table's,
+-- differences spread over 1% of its figure and 2 for one not counted or whose
+-- figure is below 0, and its bytes a call, by the thread's allocation counter,
+-- the loop's included, 40 a call forced and 32 summed on GHC HEAD 10.1.20261120
+-- (2026-12-23), so that a small figure's ratio in --compare is nearer 1 than
+-- the call's, and none goes up from 0.  The times are the table's,
 -- in lines that --out keeps across a stopped run and --compare reads; the
 -- counts are for comparing two builds, whose times measure no change.  Each
 -- is the lowest count at 2N calls less the lowest at N, over N, of --reps R
@@ -154,12 +154,11 @@
 --
 -- A property no construction keeps, so check it once a year or every 100
 -- commits, whichever comes first: the large size's rows and the small size's
--- take the same arms of the library's code but those only a longer run reaches,
--- genericFillInto's copy and the boxed folds of runOutOfLineT, which the large
--- size's alone take.  It last held on 2026-12-20, on GHC HEAD 10.1.20261120.
--- Where it fails, widen a call until it holds again, rather than adding a
--- narrow one.  From the package's directory, with the hpc of the GHC that
--- builds it:
+-- take the same arms of the library's code but those chosen by the length of a
+-- run or a row, such as genericFillInto's copy and those under longRowT.  It
+-- last held on 2026-12-29, on GHC HEAD 10.1.20261120.  Where it fails, widen
+-- a call until it holds again, rather than adding a narrow one.  From the
+-- package's directory, with the hpc of the GHC that builds it:
 --
 --   cabal build bench:specialisation --ghc-options=-fhpc --builddir=dist-hpc
 --   B=$(find dist-hpc -type f -name specialisation -perm -u+x)

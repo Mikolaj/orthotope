@@ -874,14 +874,15 @@ update :: (HasCallStack, Vector v, VecElem v a) =>
 update a@(A sh t) us | null us = a  -- no update: the array itself
                      | otherwise = A sh $ updateT sh t (checkedUpdatesT sh us)
 
--- The updates, each index checked against the shape as 'updateT' takes it, by
--- a 'foldr' under 'build', so that the check fuses with updateT's map and with
--- a list that the caller writes out: GHC then checks a constant index against
--- a shape it knows once, and not at every call.  The list is walked once,
--- neither copied nor held whole.  'bad' gathers the indices out of bounds, the
--- last first, for the error at the list's end, which names them all; an update
--- after a bad one is still written, to a vector that the error drops.  The
--- error is update's: each generic module's update calls this.
+-- The updates, each index checked against the shape as 'updateT' takes it,
+-- by a 'foldr' under 'build', so that the check fuses with updateT's map and
+-- with a list that the caller writes out: GHC can then check a constant index
+-- against a shape it knows once, and not at every call.  The list is walked
+-- once, neither copied nor held whole.  'bad' gathers the indices out
+-- of bounds, the last first, for the error at the list's end, which names
+-- them all; an update after a bad one is still written, to a vector that
+-- the error drops.  The error is update's: each generic module's update calls
+-- this.
 {-# INLINE checkedUpdatesT #-}
 checkedUpdatesT :: HasCallStack => ShapeL -> [([Int], a)] -> [([Int], a)]
 checkedUpdatesT sh us = build $ \ cons nil ->

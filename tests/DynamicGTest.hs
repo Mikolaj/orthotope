@@ -17,15 +17,17 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector, prop_share at the first three alone
--- and prop_fromListMax at the list alone: over random views, but for
--- prop_fromVector, prop_rotate, prop_vZipWith and prop_vUpdate, over vectors,
--- prop_arbitrary, over the Arbitrary instance's arrays, prop_longRows,
--- over fixed views of long rows, prop_shortRows, over views of short rows,
--- prop_ravelOuter, over arrays of fixed inner shapes, and prop_fromListMax,
--- over a short list; with Int elements, and Word8 ones at Storable and Unboxed,
--- but for prop_allSameA, whose elements are Doubles.  The list instance runs
--- the generic code with the lists' own methods.
+-- Unboxed and list instances of Vector, prop_share at the first three
+-- alone and prop_fromListMax at the list alone: over random views, but for
+-- prop_fromVector, prop_vZipWith and prop_vUpdate, over vectors, prop_rotate,
+-- over arrays fromList makes, prop_arbitrary, over the Arbitrary instance's
+-- arrays, prop_longRows, over fixed views of long rows, prop_shortRows, over
+-- views of short rows, prop_reduceRows, over views of rows of drawn lengths,
+-- prop_longRuns, over views of runs of drawn lengths, prop_ravelOuter, over
+-- arrays of fixed inner shapes, and prop_fromListMax, over a short list; with
+-- Int elements, and Word8 ones at Storable and Unboxed, but for prop_allSameA,
+-- whose elements are Doubles.  The list instance runs the generic code with the
+-- lists' own methods.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -275,7 +277,7 @@ prop_viewOps (View sh ops) =
   in  conjoin (map step (zip3 steps ops (drop 1 steps)))
 
 -- mapA id of a view that reads every element of one part of its vector keeps
--- its strides over a copy of that part, a layout no random view starts from;
+-- its strides over a copy of that part, a layout few random views start from;
 -- and mapA id of any view, under further operations, gives what the view gives:
 -- its elements, its vector, its sum and normalize.
 prop_mapAViews :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
@@ -392,9 +394,9 @@ prop_longRows =
 
 -- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
 -- views of 2 to 4 rows of 2 to 17 elements under one outer axis, which the
--- element walk ('I.elemsT') takes a row at a time: the rows at strides 1, 2,
+-- walks of runs and of elements take a row at a time: the rows at strides 1, 2,
 -- -1, -2 and 0, and rows at stride 2 at stride 0, broadcast, where the random
--- views, of extents up to 4, have rows of 4 elements at most.
+-- views, of extents up to 4, have longer rows only by merging axes.
 prop_shortRows :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
                                , Elem a ) =>
                   Bool -> Property
@@ -412,10 +414,11 @@ prop_shortRows nan =
   prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
   .&&. (if nan then prop_allSameA @v v else property True)
 
--- reduce at views no slice serves, of one row or of rows under one to three
--- outer axes, the rows of 1 to 3 elements and of the lengths about the one from
--- which reduce folds each by itself ('I.longRowT'); by a function GHC knows and
--- by one it does not, for which reduce calls code of its own.
+-- reduce at views that no slice serves, but for those of one element, of one
+-- row or of rows under one to four outer axes, the rows of 1 to 3 elements
+-- and of the lengths about the one from which reduce folds each by itself
+-- ('I.longRowT'); by a function GHC knows and by one it does not, for which
+-- reduce calls code of its own.
 prop_reduceRows :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_reduceRows =
   forAll (elements [1, 2, 3, 31, 32, 33]) $ \ r ->
@@ -479,9 +482,8 @@ prop_share v =
              (not (sameStorage (valuesG (force x)) w))
 
 -- fromList of a list of three elements at a shape of maxBound elements fails
--- naming the list's length: at the list, whose vFromListExactN is the class's
--- default, and not at the vector instances, which would allocate the size
--- first.
+-- naming the list's length: at the list, whose vFromListExactN splits it, and
+-- not at the vector instances, whose default would allocate the size first.
 prop_fromListMax :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                     Property
 prop_fromListMax =

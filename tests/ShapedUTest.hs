@@ -293,7 +293,8 @@ test = testGroup "ShapedU" $
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
       allSameA_1 = assertEqual "1" True (allSameA (slice @'[ '(2,0)] a1))
-      -- As allSame . toList, comparing the first element with the others only.
+      -- As allSame . toList: a single element is compared with nothing, so a
+      -- NaN gives True.
       allSameA_2 = assertEqual "2" [True, False, False, False, True]
                      [ allSameA (fromList [nan] :: Array '[1] Double)
                      , allSameA (fromList [nan, nan] :: Array '[2] Double)

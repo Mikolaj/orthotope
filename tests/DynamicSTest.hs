@@ -119,8 +119,8 @@ test = testGroup "DynamicS" $
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
-      -- toVector of a transposed view takes the strided fill, which has loops
-      -- of its own for elements of two and of four bytes.
+      -- toVector of a transposed view takes the strided fill, here at elements
+      -- of two and of four bytes.
       toVector_9 = assertEqual "9" (V.fromList [1,4,2,5,3,6 :: Word16])
                      (toVector (transpose [1,0] (fromList [2,3] [1..6])))
       toVector_10 = assertEqual "10" (V.fromList [1,4,2,5,3,6 :: Word32])
@@ -427,7 +427,8 @@ test = testGroup "DynamicS" $
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
       allSameA_1 = assertEqual "1" True (allSameA (slice [(2,0)] a1))
-      -- As allSame . toList, comparing the first element with the others only.
+      -- As allSame . toList: a single element is compared with nothing, so a
+      -- NaN gives True.
       allSameA_2 = assertEqual "2" [True, False, False, False, True]
                                    (map (\ a -> allSameA a)
                                       [ fromList [1] [nan]

@@ -38,9 +38,9 @@
 -- maximumA and minimumA in up to 1.6 times the instructions, though in up to
 -- 3% fewer at boxed Dynamic and Ranked arrays, and permute without a pragma
 -- ran Ranked transpose in up to 1.08 times.  Those it leaves out keep the
--- pragma their types give them, but emptyVector, NOINLINE for the reason at
--- it, and isPermutation and allDistinct, NOINLINE as isPermutation measured
--- on GHC HEAD 10.1.20260918 on 2026-10-13: inlined into transpose, the
+-- pragma their types give them, but those with a reason at them, as
+-- emptyVector, and isPermutation and allDistinct, NOINLINE as isPermutation
+-- measured on GHC HEAD 10.1.20260918 on 2026-10-13: inlined into transpose, the
 -- check of a literal permutation was computed once in a library built at
 -- -funfolding-creation-threshold=30, and in every call in one built at the
 -- default thresholds with Dynamic's transpose INLINE; out of line, a call of
@@ -274,23 +274,22 @@ class Vector v where
   {-# INLINE vUnsafeSlice #-}
   vUnsafeSlice = VG.unsafeSlice
 
-  -- | Materialize a strided view in row-major order, unchecked: the
-  -- arguments and the contract are those of 'fillStrided', which checks the
-  -- contract and says what breaking it does here.  It makes 'toVectorT' and
-  -- 'toVectorListT' fast: what they do not hand out as slices of the source
-  -- they fill through it, over the view's canonical axes ('routeT'), and the
-  -- vector instances write a mutable buffer across runs, which no other method
-  -- can ('vGenerate' is stateless).
+  -- | Materialize a strided view in row-major order, unchecked: the arguments
+  -- and the contract are those of 'fillStrided', which checks the contract and
+  -- says what breaking it does here.  It makes 'toVectorT' and 'toVectorListT'
+  -- fast: what they do not hand out as slices of the source they fill through
+  -- it, over the view's canonical axes ('routeT'), and the vector instances
+  -- write a mutable buffer across runs.
   --
   -- The default lists the view's elements as 'toListT' does ('elemsT') and
   -- builds its result from that list.  The vector-backed instances override it
   -- with a faster mutable fill, 'genericUnsafeFillStrided', each passing the
   -- run length from which it copies runs whole.  An instance that keeps the
-  -- default fills element by element every view that is not one slice, runs of
-  -- a contiguous view included, which 'toVectorT' and the operations built on
-  -- it then pay: override it, with 'genericUnsafeFillStrided' where the vector
-  -- type is an instance of 'Data.Vector.Generic.Vector', or risk their slowness
-  -- on such views.
+  -- default fills element by element every view that is not one slice, one of
+  -- long runs included, which 'toVectorT' and the operations built on it then
+  -- pay: override it, with 'genericUnsafeFillStrided' where the vector type is
+  -- an instance of 'Data.Vector.Generic.Vector', or risk their slowness on such
+  -- views.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   {-# INLINABLE vUnsafeFillStrided #-}
   vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT True axes ao v (:) [])
@@ -322,18 +321,18 @@ class Vector v where
   vUnsafeWithElem = genericUnsafeWithElem
 
   -- | Whether reading an element can evaluate it, as at a boxed vector, whose
-  -- elements are stored unevaluated: the order-free reductions then fold each
-  -- run of a view of long runs out of line ('runOutOfLineT'), 'compareT' tests
-  -- whether a part is one element, and 'toListT' lists a whole vector unsliced.
-  -- The default, False, serves the other instances.
+  -- elements are stored unevaluated: the operations that read elements one by
+  -- one choose the forms of their loops by it.  The default, False, serves
+  -- the other instances, the list's too, though a list's elements are stored
+  -- unevaluated.
   vLazyElems :: v a -> Bool
   {-# INLINE vLazyElems #-}
   vLazyElems _ = False
 
   -- | The n elements from lo reduced to normal form, a slice in bounds, which
-  -- the instance need not check, for a view that one slice of the vector
-  -- serves: the default is the 'rnf' of 'vUnsafeSlice', and the boxed vector
-  -- instance walks the vector's array by a loop of its own, without the check.
+  -- the instance need not check: the default is the 'rnf' of 'vUnsafeSlice',
+  -- and the boxed vector instance walks the vector's array by a loop of its
+  -- own, without the check.
   vRnfSlice :: (VecElem v a, NFData a, NFData (v a)) => Int -> Int -> v a -> ()
   {-# INLINE vRnfSlice #-}
   vRnfSlice lo n v = rnf (vUnsafeSlice lo n v)
@@ -604,17 +603,13 @@ rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
 rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   Range lo n -> vRnfSlice lo n v
   -- An empty view has no element to force; without EmptyRange it would build
-  -- the shape and strides without its broadcast dimensions first.  A test of
-  -- the shape here, for the empty views readRangeT finds no slice of, cost
-  -- every other view it finds none of the walk: on GHC HEAD 10.1.20261120
-  -- (2026-12-17) the specialisation benchmark's forced boxed Dynamic and Ranked
-  -- arrays ran up to 124 instructions a call more with it, their empty ones up
-  -- to 51 more, and Shaped's small ones up to 16 more.
+  -- the shape and strides without its broadcast dimensions first.
   EmptyRange -> ()
   NoRange ->
     let (_, rsh, r) = dropBroadcastT sh t
         elemRnf x z = rnf x `seq` z
     in  case routeT rsh (product rsh) r of
+          -- Reached by no view: 'readRangeT' finds the range of a slice.
           RSlice o n -> vRnfSlice o n v
           -- A long run by the instance's own loop, as a slice: in the walk of
           -- the runs, a loop over the elements reloads what the walk needs, and
@@ -744,8 +739,8 @@ eqWithT u w !ox !oy !k = loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
 -- -O1 ran 1.7 times the instructions at Storable elements and 1.4 times at
 -- Unboxed ones, though 0.96 times at boxed ones.
 --
--- In place of goWith, goLong takes the runs of two views of the same strides,
--- none of them 0, where long accepts the length of the runs.
+-- In place of goWith, goLong takes the runs of two views of runs of the same
+-- strides, none of them 0, where long accepts the length of the runs.
 {-# INLINE foldPartsT #-}
 foldPartsT :: (Vector v, VecElem v a)
            => (r -> r -> r) -> r -> (a -> a -> r)
@@ -835,7 +830,9 @@ compareT = foldPartsT (Prelude.<>) EQ cmpElemT cmpLazyOr long goLong
 -- The comparison of two elements, equal ones found by ==: of two Doubles or
 -- Ints 'compare' makes two tests to find them equal.  An Ord instance that
 -- breaks the law @(x == y) == (compare x y == EQ)@ has elements that are equal
--- by == alone taken for equal.
+-- by == alone taken for equal.  And where == of two elements fails, so does
+-- this, though 'compare' of them may return: == of two boxed arrays can fail on
+-- an undefined element that 'compare' does not reach ('equalT').
 --
 -- INLINE [1], and not INLINE, for GHC's cost, as at 'vMapStridedLate'.
 {-# INLINE [1] cmpElemT #-}
@@ -964,8 +961,7 @@ toList1T k (T ss o v)
 -- accesses: its start and its length, EmptyRange where it found it accesses
 -- none, or NoRange; each function returning one says in its comment when it
 -- returns NoRange.  EmptyRange is told apart for 'rnfViewT' alone, every other
--- client taking it as NoRange: the functions returning one meet an extent of 0
--- in tests they make anyway.
+-- client taking it as NoRange.
 data Range = Range !Int !Int | EmptyRange | NoRange
   deriving (Eq, Show)
 
@@ -1259,9 +1255,8 @@ genericUnsafeWithElem v i k = case VG.unsafeIndexM v i of Box x -> k x
 genericGenerate' :: VG.Vector w a => Int -> (Int -> a) -> w a
 genericGenerate' !n g = genericZipLoop (max 0 n) (\ i -> return $! g i)
 
--- | How the walks over views read their vectors' elements, as the instances'
--- zips read them, for the reasons at them: forced, at Storable vectors,
--- or as stored.
+-- | How a loop reads a vector's elements: forced, as at Storable vectors, or as
+-- stored, for the reasons at the instances' zips.
 data ReadMode = ReadForced | ReadAsStored
 
 -- An element of a vector, read as the mode says, in the monad of a loop that
@@ -1984,15 +1979,15 @@ genericFromListExactN n xs = case VG.createT (do
 -- 0.98 of their instructions and allocated 64 to 80 bytes a call less at [3, 3]
 -- and of an empty array.
 --
--- The length is tested first, on the evaluated n, so that an empty list
--- allocates an empty buffer and nothing else.  With the buffer of max 0 n
--- allocated first, a constant n (a Shaped array's) leaves that max, the
--- allocation's two bound tests and the test of n as top-level constants entered
--- at every call; a test of an unevaluated n is one such constant too.  On GHC
--- HEAD 10.1.20261120 (2026-12-16) this form ran an empty Shaped traverseA at
--- Storable and Unboxed 12 to 35% fewer instructions, and traverseA, traverse
--- and sequenceA of a small array up to 5% fewer, but traverseA of a small dense
--- Storable Dynamic or Ranked array 6 more (0.45%).
+-- The length is tested first, on the evaluated n, so that an n of 0 allocates
+-- an empty buffer and nothing else.  With the buffer of max 0 n allocated
+-- first, a constant n (a Shaped array's) leaves that max, the allocation's two
+-- bound tests and the test of n as top-level constants entered at every call; a
+-- test of an unevaluated n is one such constant too.  On GHC HEAD 10.1.20261120
+-- (2026-12-16) this form ran an empty Shaped traverseA at Storable and Unboxed
+-- 12 to 35% fewer instructions, and traverseA, traverse and sequenceA of a
+-- small array up to 5% fewer, but traverseA of a small dense Storable Dynamic
+-- or Ranked array 6 more (0.45%).
 {-# INLINE genericFromListN #-}
 genericFromListN :: VG.Vector w a => Int -> [a] -> w a
 genericFromListN !n xs = VG.create (
@@ -2144,10 +2139,9 @@ data Nest = Fused !Axis | Level !Axis !Int !Nest
 -- takes or returns one inlined: GHC HEAD 10.1.20260918 returns no sum
 -- unboxed, so a call out of line on either side builds it.
 -- | The route a non-empty view takes once canonicalized: what its consumer does
--- with it, which is what every consumer of a view in this module dispatches on,
--- some on the view with its axes reordered.  A view of no elements
--- (@product sh == 0@) has no route: each consumer answers it before
--- computing one.
+-- with it, which is what consumers of a view in this module dispatch on, some
+-- on the view with its axes reordered.  A view of no elements (@product sh ==
+-- 0@) has no route: each consumer answers it before computing one.
 --
 -- Three constructors: slice the view, walk its runs as slices, or fill a
 -- vector from it.  Every route carries the offset it starts at and the count
@@ -2204,18 +2198,18 @@ data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
 -- that would prevent it; the annotation is one GHC documents as deprecated.
 {-# ANN type Axis NoSpecConstr #-}
 
--- | Axes innermost first: the orientation 'routeT' and
--- 'unorderedRouteT' write and every consumer of a canonical view reads.
+-- | Axes innermost first: the orientation 'routeT', 'unorderedRouteT' and
+-- 'cellAxesT' write and every consumer of a canonical view reads.
 newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
 
 -- Unmaterialized: a product, which worker/wrapper passes and returns unboxed
 -- out of line on GHC HEAD 10.1.20260918, so that only a binding storing one
 -- builds it, as 'RRuns' and 'RFill' do.
 -- | The canonical axes of a non-empty view: the innermost stride
--- and extent, then the axes outside it, innermost first.  What
--- 'canonicalizeT' takes and returns and 'routeOfT', 'vUnsafeFillStrided',
--- 'elemsT' and the runs walker take, so that none of them has to find the
--- innermost axis in a list.
+-- and extent, then the axes outside it, innermost first; of an empty
+-- one 'cellAxesT' returns an innermost extent of 0.  What
+-- 'canonicalizeT' takes and returns and 'routeOfT' and the walks and fills of a
+-- view take, so that none of them has to find the innermost axis in a list.
 --
 -- In effect a non-empty t'InnerFirst' with a strict head, and the head
 -- is two 'Int' fields, unboxed by the type, where an '!Axis' is unboxed
@@ -2390,12 +2384,12 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 --
 -- The flag, a constant at every caller, says whether the tail of the list
 -- of outer axes is matched before the axis at its head.  All callers but
--- 'routeFoldT' have it so: with the axis first, toList and reduce of small
--- views of one outer axis ran up to 4 instructions a call more, on GHC HEAD
--- 10.1.20261120 (2026-12-20).  'routeFoldT' has the axis first: with the tail
--- first, productA of one long row of boxed elements ran 3 instructions an
--- element more.  The flag is tested before the tail is matched, so that the
--- tail is evaluated ahead of the axis only where the flag asks.
+-- 'routeFoldT' and 'rnfViewT' have it so: with the axis first, toList and
+-- reduce of small views of one outer axis ran up to 4 instructions a call more,
+-- on GHC HEAD 10.1.20261120 (2026-12-20).  'routeFoldT' has the axis first:
+-- with the tail first, productA of one long row of boxed elements ran 3
+-- instructions an element more.  The flag is tested before the tail is matched,
+-- so that the tail is evaluated ahead of the axis only where the flag asks.
 --
 -- The odometer is left without a bang in 'rows' on purpose: with one, allSameA,
 -- which took this walk then, ran 3 instructions more an element on one long row
@@ -2443,10 +2437,10 @@ elemsT tailFirst (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
       in  rows so d start
 
 -- The offsets of a counter axis's positions under the axes outside it, in
--- row-major order, each handed to the step as the walk reaches it: the loop of
--- 'runSlicesT', 'routePartsT' and 'subArraysT'.  The arguments are the counter
--- axis, the axes outside it innermost first, the start offset, and the step and
--- nil of the 'build' fold the walk is written under.
+-- row-major order, each handed to the step as the walk reaches it.  The
+-- arguments are the counter axis, the axes outside it innermost first, the
+-- start offset, and the step and nil of the 'build' fold the walk is written
+-- under.
 --
 -- 'go' walks the counter axis with a counter and a cursor, and 'block'
 -- holds the levels above it, an 'Odometer' stepped only when the
@@ -2495,40 +2489,40 @@ offsetsT (Axis sk dk) above !start step nil =
         in  go dk o
   in  block start (odometerT start above)
 
--- The first state of the odometer of 'offsetsT' and 'elemsT', every level
--- at the start.  Top-level, so that it takes the start as an argument: as
--- a 'foldr' in 'offsetsT', it was a closure of the start, allocated before
--- the walk, and with the strict list of 'Axes' its heap check, merged into
--- the route's dispatch, loaded there what the other routes keep in the stack
--- frame: 4 instructions a call more on sumA of a view of one axis, and 16 bytes
--- a walk, on GHC HEAD 10.1.20261120 (2026-12-17).
+-- The first state of a walk's odometer, every level at the start.  Top-level,
+-- so that it takes the start as an argument: as a 'foldr' in 'offsetsT', it was
+-- a closure of the start, allocated before the walk, and with the strict list
+-- of 'Axes' its heap check, merged into the route's dispatch, loaded there what
+-- the other routes keep in the stack frame: 4 instructions a call more on sumA
+-- of a view of one axis, and 16 bytes a walk, on GHC HEAD 10.1.20261120
+-- (2026-12-17).
 odometerT :: Int -> [Axis] -> Odometer
 odometerT !_ [] = OdoDone
 odometerT start (axis@(Axis _ d) : above) =
   OdoLevel start d axis (odometerT start above)
 
--- The offsets 'offsetsT' walks under the outer axes, innermost first, the
--- start alone where there is no outer axis: the walk of 'runSlicesT', of
--- 'routePartsT' on 'RRuns' and of 'subArraysT'.  On 'RRuns' there is always an
--- outer axis: 'routeOfT' sends a view of one run to 'RSlice', where it is the
--- vector or one slice of it.
+-- The offsets 'offsetsT' walks under the outer axes, innermost first, the start
+-- alone where there is no outer axis.  On 'RRuns' there is always an outer
+-- axis: 'routeOfT' sends a view of one run to 'RSlice', where it is the vector
+-- or one slice of it.  But 'foldNumT' takes off a broadcast's, which can leave
+-- none.
 {-# INLINE outerOffsetsT #-}
 outerOffsetsT :: [Axis] -> Int -> (Int -> b -> b) -> b -> b
 outerOffsetsT outer start step nil = case outer of
   [] -> step start nil
   axis : above -> offsetsT axis above start step nil
 
--- The outer levels of the odometer of 'offsetsT' and 'elemsT', innermost first,
--- each at an offset, with indices left, of an 'Axis', the canonical list's own,
--- shared by every state of the level, so that a step allocates the level and
--- nothing else: copied into the level, the stride and the extent cost a word a
--- step and a fifth more allocation on windows over an array.  A strict list,
--- hand-rolled so that a level and its cell are one object: a list cell cannot
--- unpack a strict record, so a list of level records took two objects and a
--- pointer hop a level, and two fifths more allocation on windows over an array.
--- The tail's bang makes 'odometerT' build the odometer whole; without it that
--- leaves a thunk a level, 64 to 121 bytes an iteration on windows and under a
--- tenth of a percent in instructions.
+-- The outer levels of a walk's odometer, innermost first, each at an offset,
+-- with indices left, of an 'Axis', the canonical list's own, shared by every
+-- state of the level, so that a step allocates the level and nothing else:
+-- copied into the level, the stride and the extent cost a word a step and a
+-- fifth more allocation on windows over an array.  A strict list, hand-rolled
+-- so that a level and its cell are one object: a list cell cannot unpack a
+-- strict record, so a list of level records took two objects and a pointer hop
+-- a level, and two fifths more allocation on windows over an array.  The tail's
+-- bang makes 'odometerT' build the odometer whole; without it that leaves a
+-- thunk a level, 64 to 121 bytes an iteration on windows and under a tenth of a
+-- percent in instructions.
 data Odometer = OdoLevel !Int !Int !Axis !Odometer | OdoDone
 
 -- The odometer one step on, 'OdoDone' once it has gone round.
@@ -2561,9 +2555,9 @@ toVectorListT sh a@(T _ _ v) = build $ \cons nil ->
   if l == 0 then nil else routeSlicesT v (routeT sh l a) cons nil
   where !l = product sh
 
--- The slice of the vector an 'RSlice' route stands for, at an offset
--- and of a length: the vector itself where the slice is all of it, so
--- that a dense array's conversion hands back no new header.
+-- The slice of the vector at an offset and of a length: the vector itself where
+-- the slice is all of it, so that a dense array's conversion hands back no new
+-- header.
 {-# INLINE wholeOrSliceT #-}
 wholeOrSliceT :: (Vector v, VecElem v a) => Int -> Int -> v a -> v a
 wholeOrSliceT ao l v
@@ -2618,7 +2612,8 @@ routePartsT route step stepElem nil =
 
 -- INLINE: Route, A3: it takes apart the Route its callers build.
 --
--- 'routePartsT' with a step, stepLong, for the runs whose length long accepts.
+-- 'routePartsT' with a step, stepLong, for the runs of an 'RRuns' whose length
+-- long accepts; the slice of an 'RSlice' goes to step at any length.
 {-# INLINE routeLongPartsT #-}
 routeLongPartsT :: Route -> (Int -> Bool)
                 -> (Int -> Int -> b -> b) -> (Int -> Int -> b -> b)
@@ -2724,8 +2719,7 @@ forcedVectorT sh !l t@(T _ _ v)
 -- INLINE: Route, A3: it takes apart the Route its callers build.
 --
 -- The vector a route stands for: one slice of the vector, or the view
--- filled as one vector, runs included.  'toVectorT' and
--- 'toUnorderedVectorT' both take it.
+-- filled as one vector, runs included.
 {-# INLINE routeVectorT #-}
 routeVectorT :: (Vector v, VecElem v a) => v a -> Route -> v a
 routeVectorT v route = case route of
@@ -2905,21 +2899,20 @@ furtherAxesT a axes off _ _ = let !sorted = sortAxesT a [] axes in (sorted, off)
 noCells :: (Axes, Int)
 noCells = (Axes 1 0 (InnerFirst []), 0)
 
--- The sort of 'unorderedRouteT', into 'byStrideRank''s order: an
--- insertion over the walk's list, the outermost axis so far held apart
--- from the rest, each axis after every axis it ranks after, so one
--- comparison an axis where the walk's list is already in reverse order;
--- at the end it enters the merge loop with the held axis as the merge's
--- first, so the sorted axes are never one list.  Both loops are out of
--- line, as 'canonicalizeT' is, and return 'Axes', which worker/wrapper
--- returns unboxed.  As measured against 'sortBy', which compiles to a
--- merge sort calling the comparator through a closure, into a merge loop
+-- The sort of a view's axes into 'byStrideRank''s order: an insertion over the
+-- walk's list, the outermost axis so far held apart from the rest, each axis
+-- after every axis it ranks after, so one comparison an axis where the walk's
+-- list is already in reverse order; at the end it enters the merge loop with
+-- the held axis as the merge's first, so the sorted axes are never one list.
+-- Both loops are out of line, as 'canonicalizeT' is, and return 'Axes', which
+-- worker/wrapper returns unboxed.  As measured against 'sortBy', which compiles
+-- to a merge sort calling the comparator through a closure, into a merge loop
 -- local to the route: 22 to 1250 instructions a call fewer on every view
--- measured, and up to 856 bytes fewer, none more.  Returning the sorted
--- list for the route to take apart cost 40 to 249 instructions and 22 to
--- 97 bytes more on every view, and inserting during the walk, which meets
--- the axes outermost first and so put each at the end, 111 to 697
--- instructions more than 'sortBy' on views of rank 5 to 7.
+-- measured, and up to 856 bytes fewer, none more.  Returning the sorted list
+-- for the route to take apart cost 40 to 249 instructions and 22 to 97 bytes
+-- more on every view, and inserting during the walk, which meets the axes
+-- outermost first and so put each at the end, 111 to 697 instructions more than
+-- 'sortBy' on views of rank 5 to 7.
 sortAxesT :: Axis -> [Axis] -> [Axis] -> Axes
 sortAxesT h !rest (x : xs)
   | GT <- byStrideRank x h = sortAxesT h (insertAxis x rest) xs
@@ -2932,13 +2925,12 @@ insertAxis x (y : ys)
   | GT <- byStrideRank x y = let !r = insertAxis x ys in y : r
 insertAxis x ys = x : ys
 
--- The merge loop of 'unorderedRouteT', entered from the end of
--- 'sortAxesT', in the sorted order, its 'Axes' last as 'canonicalizeT'
--- has it, and free to reorder at its exit, the result need keep only the
--- multiset: a zero-stride head moves there just outside the unit-stride
--- axis next to it.  Moved after the loop, into the route, the move read
--- 6 to 10 instructions a call fewer on views with a zero stride and 3 to
--- 9 more on views without one, wherever the count resolves.
+-- The merge loop of 'sortAxesT', entered from its end, in the sorted order,
+-- its 'Axes' last as 'canonicalizeT' has it, and free to reorder at its exit,
+-- the result need keep only the multiset: a zero-stride head moves there just
+-- outside the unit-stride axis next to it.  Moved after the loop, into the
+-- route, the move read 6 to 10 instructions a call fewer on views with a zero
+-- stride and 3 to 9 more on views without one, wherever the count resolves.
 canonicalizeSortedT :: [Axis] -> Axes -> Axes
 canonicalizeSortedT (Axis st n : ps)
                     (Axes stHead nHead irest@(InnerFirst rest))
@@ -3024,14 +3016,15 @@ canonicalizeSortedT [] axes = axes
 -- and a unit-stride axis worth moving it over is the one after it.
 -- The merge loop does the look and the move at its exit.
 --
--- Just outside the run rather than outermost is a choice neither
--- placement wins.  A cons there saves the append, 26 to 36
--- instructions a call where the move passes no axis, and makes the
--- broadcast's extent the one the odometer turns over on, which read
--- 1.58 times the instructions and 30 KB a call more at a broadcast of
--- 2, and 0.46 times and 62 KB a call less at a broadcast of 52, both on
--- views of 4992 elements.  Placing it just outside the run only where
--- its extent exceeds that of the axis it would displace would take the
+-- Just outside the run is where 'foldNumT' looks for the axis, to fold each
+-- run once however often the broadcast repeats it.  For the walks that repeat
+-- it, just outside the run rather than outermost is a choice neither placement
+-- wins.  A cons there saves the append, 26 to 36 instructions a call where the
+-- move passes no axis, and makes the broadcast's extent the one the odometer
+-- turns over on, which read 1.58 times the instructions and 30 KB a call more
+-- at a broadcast of 2, and 0.46 times and 62 KB a call less at a broadcast of
+-- 52, both on views of 4992 elements.  Placing it just outside the run only
+-- where its extent exceeds that of the axis it would displace would take the
 -- better of both; untried.
 
 -- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
@@ -3198,13 +3191,13 @@ vMapStridedLate :: (Vector v, VecElem v a, VecElem v b)
                 => (a -> b) -> ShapeL -> T v a -> v b
 vMapStridedLate = vMapStrided
 
--- Convert the vector of an array by the first function given, which takes only
--- the part of the vector the view reads, or, where no range serves the view,
--- by the second, which walks the view without its broadcast dimensions, whose
--- elements no slice holds either: 'mapT' is this at 'vMap' and 'vMapStrided',
--- and the conversions between the boxings of the vector package take it too.
--- The future TODO at 'mapT' holds of every use: a view that skips elements and
--- reads others more than once is built whole here.
+-- Convert the vector of an array by the first function given, which takes
+-- only the part of the vector the view reads, or, where no range serves a
+-- non-empty view, by the second, which walks the view without its broadcast
+-- dimensions, whose elements no slice holds either: 'mapT' is this at 'vMap'
+-- and 'vMapStrided', and the conversions between the boxings of the vector
+-- package take it too.  The future TODO at 'mapT' holds of every use: a view
+-- that skips elements and reads others more than once is built whole here.
 {-# INLINE convertT #-}
 convertT :: (Vector v, VecElem v a, Vector w, VecElem w b)
          => ShapeL -> (v a -> w b) -> (ShapeL -> T v a -> w b) -> T v a -> T w b
@@ -3220,12 +3213,12 @@ convertT sh _ gs t = broadcastT bs $ fromVectorT rsh $ gs rsh r
 -- takes it, rather than hand the map a thunk of the read, which cost it at
 -- Storable and Unboxed four to six times its instructions.  Like the branch for
 -- two such vectors, they skip an empty view, whose element lies outside it,
--- and each returns the empty array itself rather than fall through to the
--- next branch, whose tests fail too: on a Shaped array each is a top-level
--- constant entered at every call.  On GHC HEAD 10.1.20261120 (2026-12-16)
--- returning it ran an empty Shaped zipWithA of one broadcast element 5 to 23%
--- fewer instructions, but zipWithA and rerank2 of some small arrays up to 15
--- (0.5%) more.
+-- and each returns the empty array itself rather than fall through to the last
+-- branch: on a Shaped array each test on the way is a top-level constant
+-- entered at every call.  On GHC HEAD 10.1.20261120 (2026-12-16) returning it
+-- ran an empty Shaped zipWithA of one broadcast element 5 to 23% fewer
+-- instructions, but zipWithA and rerank2 of some small arrays up to 15 (0.5%)
+-- more.
 -- TODO: two views of the same strides that each read every element of one
 -- part could zip those parts and keep the strides, as 'convertT' maps a view.
 -- Measured on 60000 Doubles, that pays only where they broadcast, from 550
@@ -3669,8 +3662,8 @@ zipWithLong2 :: (a -> b -> b) -> [a] -> [b] -> [b]
 zipWithLong2 f (a:as) (b:bs) = f a b : zipWithLong2 f as bs
 zipWithLong2 _     _     bs  = bs
 
--- The padded array alone, its callers computing its shape: a shape returned
--- beside it, forced for their checks, built the array before them.
+-- The padded array alone, without its shape: a shape returned beside it, forced
+-- for a caller's checks, built the array before them.
 {-# INLINE padT #-}
 padT :: forall v a . (Vector v, VecElem v a)
      => a -> [(Int, Int)] -> ShapeL -> T v a -> T v a
@@ -3761,8 +3754,9 @@ badPadding aps ash = error $
     ++ show (length aps, length ash)
 
 -- The view of the first shape given, of strides the second, reshaped from the
--- view of the third shape of the same size, sharing its vector where its
--- vector is one element or 'simpleReshape' serves, and copied otherwise.
+-- view of the third shape of the same size, sharing its vector where its vector
+-- is one element, 'simpleReshape' serves or the view is one slice, and copied
+-- otherwise.
 {-# INLINE reshapeT #-}
 reshapeT :: (Vector v, VecElem v a)
          => ShapeL -> [Int] -> ShapeL -> T v a -> T v a
@@ -3791,9 +3785,10 @@ applyN n f = go n
   where go !j !x | j <= 0 = x
                  | otherwise = go (j - 1) (f x)
 
--- Whether the order-free reductions fold each run of a view of runs, and the
--- one slice of a view that is a part of its vector, out of line, by a local
--- NOINLINE function (@foldSlice@ in 'foldNumT', @slice@ in 'foldCellsT').
+-- Whether the order-free reductions fold each run of a view of runs, and
+-- 'foldNumT' the one slice of a view that is a part of its vector too, out of
+-- line, by a local NOINLINE function (@foldSlice@ in 'foldNumT', @slice@ in
+-- 'foldCellsT', which folds a view that is one slice by it at any length).
 -- It captures no vector, so that it floats to the top level specialised and
 -- allocates nothing: one capturing the vector is a closure allocated at
 -- each call, and boxed sumA of a view of runs allocated 280 bytes a call
@@ -3908,11 +3903,13 @@ maximumT sh t = extremumT "maximumT" max vMaximum sh t
 minimumT :: (Vector v, VecElem v a, Ord a) => ShapeL -> T v a -> a
 minimumT sh t = extremumT "minimumT" min vMinimum sh t
 
--- The fold of 'maximumT' and 'minimumT', by the function and its reduction of
--- a vector, the name the error's.  The fold compares no element with itself,
--- which can fail where comparing it with the others does not: max of the pair
--- (1, undefined) and itself does.  The fold's start is read forced, where
--- Storable's read is a thunk holding the vector
+-- The fold of 'maximumT' and 'minimumT', by the function and its reduction
+-- of a vector, the name the error's.  The first element starts the fold,
+-- which goes on from the second: comparing an element with itself can fail
+-- where comparing it with the others does not, as max of the pair (1,
+-- undefined) and itself does.  A view of overlapping windows still has an
+-- element compared with itself where it reads it again.  The fold's start
+-- is read forced, where Storable's read is a thunk holding the vector
 -- (https://github.com/haskell/vector/issues/570).
 {-# INLINE extremumT #-}
 extremumT :: (Vector v, VecElem v a) =>

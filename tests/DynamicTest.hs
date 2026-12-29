@@ -761,8 +761,8 @@ test = testGroup "Dynamic" $
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
       allSameA_1 = assertEqual "1" True (allSameA (slice [(2,0)] a1))
-      -- As allSame . toList, comparing the first element with the others only,
-      -- so that a single one is not evaluated.
+      -- As allSame . toList: a single element is compared with nothing, so it
+      -- is not evaluated, and a NaN gives True.
       allSameA_2 = assertEqual "2" [ True, True, True, True, False, False, False
                                    , True ]
                                    (map (\ a -> allSameA a)
@@ -1262,10 +1262,10 @@ prop_allSameALazy :: View -> Property
 prop_allSameALazy v@(View sh _) =
   allSameA (mkView v (replicate (product sh) (undefined :: L))) === True
 
--- maximumA and minimumA compare no element with itself: over a view in which
--- no element repeats, of elements that differ in their first part and have no
--- second, they find the list's extrema.  Few random views are runs without
--- a repeated element, so one such view is checked each time.
+-- Over a view in which no element repeats, maximumA and minimumA compare none
+-- with itself: of elements that differ in their first part and have no second,
+-- they find the list's extrema.  Few random views are runs without a repeated
+-- element, so one such view is checked each time.
 prop_extremaPartial :: View -> Property
 prop_extremaPartial v@(View sh _) =
   let is = viewIndices v
