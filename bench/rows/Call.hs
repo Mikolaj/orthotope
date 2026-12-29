@@ -83,11 +83,11 @@ data Form = Viewed | Normalized
 -- repeated at stride 0, runs in order, one slice to a consumer that visits
 -- a repeated element once; 'Flip', each row reversed, at stride -1, filled
 -- element by element in order and one slice out of order; 'Window', each
--- row one element on from the one before, overlapping runs in order or not;
--- 'Bcast', one column repeated at stride 0, filled by setting runs in order,
--- one slice to a consumer that visits a repeated element once; 'Scalar', one
--- element at stride 0 throughout, filled by setting one run in order, one slice
--- of one element to such a consumer.
+-- row one element on from the one before, overlapping runs in order, one slice
+-- to a consumer that visits a repeated element once; 'Bcast', one column
+-- repeated at stride 0, filled by setting runs in order, one slice to such
+-- a consumer; 'Scalar', one element at stride 0 throughout, filled by setting
+-- one run in order, one slice of one element to such a consumer.
 data View = Dense | Strided | Runs | Scaled | Bcastmid
           | Flip | Window | Bcast | Scalar
   deriving (Eq, Show, Enum, Bounded)
