@@ -71,11 +71,10 @@ import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import qualified Data.Array.DynamicG as G
 import Data.Array.Internal (None, ShapeL, Vector(..), genericUnsafeFillStrided,
                             genericZipLoop, genericZipWith, genericZipWith3,
                             genericZipWith4, genericZipWith5, rnfViewT)
-import qualified Data.Array.Internal.DynamicG as DG
+import qualified Data.Array.Internal.DynamicG as G
 
 instance Vector V.Vector where
   type VecElem V.Vector = None
@@ -161,7 +160,7 @@ newtype Array a = A { unA :: G.Array V.Vector a }
 
 instance NFData a => NFData (Array a) where
   {-# INLINABLE rnf #-}
-  rnf (A (DG.A sh t)) = rnf sh `seq` rnfViewT sh t
+  rnf (A (G.A sh t)) = rnf sh `seq` rnfViewT sh t
 
 instance (Show a) => Show (Array a) where
   showsPrec p = showsPrec p . unA
@@ -384,9 +383,9 @@ ravel = A . G.ravel . G.mapA unA . unA
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
 -- Fails if the array has rank 0.
-{-# INLINABLE unravel #-}
+{-# INLINE unravel #-}
 unravel :: (HasCallStack) => Array a -> Array (Array a)
-unravel = A . G.mapA A . G.unravel . unA
+unravel = A . G.unravelWith A . unA
 
 -- | Make a window of the outermost dimensions.
 -- The rank increases with the length of the window list.
