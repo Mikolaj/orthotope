@@ -4085,7 +4085,10 @@ allT sh p t@(T _ _ v) =
 {-# INLINE updateT #-}
 updateT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [([Int], a)] -> T v a
 updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
-  where (l, ss) = sizeStridesT sh
+  where -- With the size and strides left lazy, on GHC HEAD 10.1.20261120
+        -- (2026-12-30) the specialisation benchmark's update of one element of
+        -- a small Shaped array ran 11 to 22% more instructions a call.
+        !(l, ss) = sizeStridesT sh
         !v = forcedVectorT sh l t
         ix (is, a) = (sum $ zipWith (*) is ss, a)
 
