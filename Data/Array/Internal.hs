@@ -872,24 +872,9 @@ compareShapesT = go
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
---
--- INLINE, by a foldr, as sizeStridesT is: where a client knows the shape,
--- GHC computes the strides as it compiles, where it entered a constant built
--- by a call of the recursive definition.  A trade, on GHC HEAD 10.1.20261120
--- (2026-12-16), in the specialisation benchmark: Shaped rerank of empty and
--- [3, 3] arrays ran up to 24 instructions a call fewer, and Shaped rerank2
--- and rerank2.one at [3, 3] up to 66 fewer, Storable in every view but scalar
--- and Unboxed and boxed in the views bcast, flip, scaled and strided; but
--- Unboxed and boxed rerank2 and rerank2.one at [3, 3] in the views dense, runs,
--- bcastmid and window ran 12 and 4 more, their worker's Core otherwise the same
--- and its assembly reloading more values from the stack, and Unboxed rerank.one
--- ran 1 more.
 {-# INLINE getStridesT #-}
 getStridesT :: ShapeL -> [Int]
-getStridesT = foldr step [1]
-  where step s r = case r of
-          m : _ -> let !x = s * m in x : r
-          [] -> []
+getStridesT sh = let (l, st) = sizeStridesT sh in l : st
 
 -- The size of a shape and its strides, the head and the tail of 'getStridesT',
 -- as a pair, so that no caller tests for an empty list.  In place of a lazy
@@ -3109,25 +3094,17 @@ toUnorderedVectorT sh a@(T _ _ v)
 
 -- Convert from a vector.
 --
--- Point-free in the vector, as the next definition is in the list: so T is
--- applied in part, and its argument tail (getStridesT sh) is let-bound and
--- floated out of a Shaped client as a constant, while with either named, T,
--- strict in that field, is applied in full, its field evaluated by a case
--- at each call and kept live across the client's fill loop; on GHC HEAD
--- 10.1.20260918, 2026-10-14, Shaped traverse with its result forced then took
--- 13 instructions a call more and one an element, the same on 2026-10-15 with
--- the benchmark's calls saturated, and the same again with neither named and
--- traverseT's call of fromListT saturated.  The strides' tail by tail and not
--- drop 1: with drop 1, on GHC HEAD 10.1.20260918, 2026-10-13, its callers
--- allocated up to 104 bytes more a call.  And by getStridesT, not
--- sizeStridesT: with sizeStridesT, on GHC HEAD 10.1.20261019, 2026-10-26,
--- Shaped convert of an empty array computed the strides of its
--- constant shape at each call, 40 bytes a dimension more, the call of
--- sizeStridesT's worker, whose result is an unboxed pair, not floated out
--- (https://gitlab.haskell.org/ghc/ghc/-/work_items/20269); see also padCopyT's.
+-- The vector is evaluated before the strides are computed.  The other way
+-- round, the strides are live across the loop that fills the vector: on GHC
+-- HEAD 10.1.20261120 (2026-12-29), of arrays of 200000 Storable or Unboxed
+-- elements in the specialisation benchmark, traverseA of Dynamic and Ranked
+-- ones then ran an instruction an element more, zipWith3A of a dense Unboxed
+-- Shaped one two, and rotate.inner of each kind up to 9% more in all.  The
+-- strides of a Shaped client, a constant, are taken out of a pair at each call,
+-- by 3 instructions.
 {-# INLINE fromVectorT #-}
 fromVectorT :: ShapeL -> v a -> T v a
-fromVectorT sh = T (tail $ getStridesT sh) 0
+fromVectorT sh v = v `seq` T (snd $ sizeStridesT sh) 0 v
 
 -- The array of a shape with an extent 0, which has no elements.
 {-# INLINE emptyT #-}
@@ -3255,6 +3232,13 @@ convertT sh _ gs t = broadcastT bs $ fromVectorT rsh $ gs rsh r
 -- us to 1.9 us, gains nothing on transpositions and costs 14% on dense arrays;
 -- a guard confining it to parts smaller than the view would complicate this
 -- function and slow down every call.
+--
+-- The strides are computed before the vector is filled, here and in zipWith4T
+-- and zipWith5T, and by 'fromVectorT' after it in zipWith3T alone.  In the
+-- specialisation benchmark, on GHC HEAD 10.1.20261120 (2026-12-29), the zips
+-- of two, four and five [3, 3] arrays ran up to 5% more instructions with the
+-- strides after the fill, and zipWith3A of large dense Unboxed arrays up to 14%
+-- more with them before it.
 {-# INLINE zipWithT #-}
 zipWithT :: (Vector v, VecElem v a, VecElem v b, VecElem v c) =>
             ShapeL -> (a -> b -> c) -> T v a -> T v b -> T v c
@@ -3281,8 +3265,8 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
     (_, _)
       | l <= 0 -> emptyT sh
       | Just cv <- sliceOfT sh l t, Just cv' <- sliceOfT sh l t' ->
-          fromVectorT sh $ vZipWith f cv cv'
-      | otherwise -> fromVectorT sh $ vZipWithStrided f sh t t'
+          T (snd $ sizeStridesT sh) 0 $ vZipWith f cv cv'
+      | otherwise -> T (snd $ sizeStridesT sh) 0 $ vZipWithStrided f sh t t'
   where l = product sh
 
 -- Zip three arrays with a function.
@@ -3316,8 +3300,8 @@ zipWith4T sh f t t' t'' t'''
   , Just v' <- sliceOfT sh l t'
   , Just v'' <- sliceOfT sh l t''
   , Just v''' <- sliceOfT sh l t''' =
-      fromVectorT sh $ vZipWith4 f v v' v'' v'''
-  | l > 0 = fromVectorT sh $ vZipWith4Strided f sh t t' t'' t'''
+      T (snd $ sizeStridesT sh) 0 $ vZipWith4 f v v' v'' v'''
+  | l > 0 = T (snd $ sizeStridesT sh) 0 $ vZipWith4Strided f sh t t' t'' t'''
   | otherwise = emptyT sh
   where l = product sh
 
@@ -3333,8 +3317,9 @@ zipWith5T sh f t t' t'' t''' t''''
   , Just v'' <- sliceOfT sh l t''
   , Just v''' <- sliceOfT sh l t'''
   , Just v'''' <- sliceOfT sh l t'''' =
-      fromVectorT sh $ vZipWith5 f v v' v'' v''' v''''
-  | l > 0 = fromVectorT sh $ vZipWith5Strided f sh t t' t'' t''' t''''
+      T (snd $ sizeStridesT sh) 0 $ vZipWith5 f v v' v'' v''' v''''
+  | l > 0 =
+      T (snd $ sizeStridesT sh) 0 $ vZipWith5Strided f sh t t' t'' t''' t''''
   | otherwise = emptyT sh
   where l = product sh
 
@@ -3539,8 +3524,7 @@ foldrT
   :: (Vector v, VecElem v a) => ShapeL -> (a -> b -> b) -> b -> T v a -> b
 foldrT sh f z a = foldr f z (toListT sh a)
 
--- Traversal via toListT/fromListT, the latter applied in part for the reason at
--- fromVectorT: saturated, it applies T in full, at the cost given there.
+-- Traversal via toListT/fromListT.
 {-# INLINE traverseT #-}
 traverseT
   :: (Vector v, VecElem v a, VecElem v b, Applicative f)
@@ -3765,11 +3749,7 @@ padCopyT v aps sh' ash at =
           Left (n*l) : concatMap (partsS ps sh ns . indexT t) [0..s-1]
             ++ [Left (n*h)]
         padS _ _ _ _ = badPadding aps ash
-        -- By getStridesT, as fromVectorT's strides are: with either of the two
-        -- alone by sizeStridesT, Dynamic and Ranked pad allocated 40 bytes a
-        -- dimension more on GHC HEAD 10.1.20261019 (2026-10-26), and with this
-        -- one ran up to 160 instructions a call more.
-        len : st = getStridesT sh'
+        (len, st) = sizeStridesT sh'
 
 -- The failure of padCopyT, at the top level: one local binding for it, which
 -- pad' and padS shared, cost Shaped pad 96 bytes a call at [3, 3] and 0.06 to

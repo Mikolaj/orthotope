@@ -242,7 +242,7 @@ reshape a = reshape' (shapeT @sh') (shapeL a) a
 {-# INLINABLE reshape' #-}
 reshape' :: (Vector v, VecElem v a) =>
             ShapeL -> ShapeL -> Array sh v a -> Array sh' v a
-reshape' sh sh' (A t) = A $ reshapeT sh (tail (getStridesT sh)) sh' t
+reshape' sh sh' (A t) = A $ reshapeT sh (snd (sizeStridesT sh)) sh' t
 
 -- | Change the size of dimensions with size 1.  These dimensions can be changed
 -- to any size.
