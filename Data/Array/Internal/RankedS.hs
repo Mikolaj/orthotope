@@ -345,13 +345,7 @@ stride ws = A . G.stride ws . unA
 {-# INLINABLE rotate #-}
 rotate :: forall d p a.
           (HasCallStack, KnownNat d, Unbox a,
-          1 <= p,  -- d is a dimension of the array
-          -- Nonsense
-          (d + (p + 1)) ~ ((p + d) + 1),
-          (d + p) ~ (p + d),
-          1 <= p + 1,
-          KnownNat ((p + d) + 1),
-          KnownNat (p + 1)
+          1 <= p  -- d is a dimension of the array
           ) =>
           Int -> Array (p + d) a -> Array (p + d + 1) a
 rotate k = A . G.rotate @d @p k . unA

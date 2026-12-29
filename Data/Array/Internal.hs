@@ -1727,6 +1727,37 @@ normalizeT sh t = fromVectorT sh $ case sliceOfT sh t of
 insertUnitsT :: Int -> Int -> T v a -> T v a
 insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 
+-- The k rotations, 2 or more, of each subarray of an array of shape sh along
+-- its first dimension.  ish is the shape of the subarrays and sh' that of the
+-- result, which has elements.  Each rotation is two slices of its subarray.
+-- All are copied once into the result.
+{-# INLINE rotateT #-}
+rotateT :: (Vector v, VecElem v a)
+        => Int -> ShapeL -> ShapeL -> ShapeL -> T v a -> T v a
+rotateT _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
+rotateT !k sh (h : t) sh' at@(T _ _ v) =
+  fromVectorT sh' $ vUnsafeConcatN (product sh') $ slices (product sh - n) 0 []
+ where
+  !m = product t
+  !n = h * m
+  -- noinline, so that the case on the vector stays in this path.  Without it,
+  -- the callers' workers bound the fields of the vector and kept them across
+  -- the calls of their checks on every path.
+  !w = toVectorT sh (at { values = noinline v })
+  -- Puts the slices of subarray b's rotations in front of acc, from the last
+  -- rotation down to r, and those of every subarray before b in front of them.
+  -- The list is built from its end, and each slice is forced as it is consed.
+  -- The second slice of a rotation is left out if it is empty, and the first
+  -- never is.
+  slices !b !r !acc
+    | b < 0 = acc
+    | r == k = slices (b - n) 0 acc
+    | otherwise =
+        let !j = (r `rem` h) * m
+            !s = vUnsafeSlice (b + j) (n - j) w
+        in  if j == 0 then slices b (r + 1) (s : acc)
+            else let !s' = vUnsafeSlice b j w in slices b (r + 1) (s : s' : acc)
+
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
 -- vector in that order, 'vForce' copies the part, and otherwise the elements

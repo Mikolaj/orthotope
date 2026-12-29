@@ -476,31 +476,19 @@ rotate d k a@(A sh at)
   -- result is a view, as with k = 1.
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
   | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
-  -- Normalized, because rerank of one subarray returns a view of f's result,
-  -- itself a view if reshape copied nothing.
-  | otherwise = normalize $ rerank d f a
+  | otherwise = A sh' $ rotateT k sh ish sh' at
  where
   (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
-  -- Whether f's c copies of a subarray hold more than maxBound elements.  They
-  -- hold fewer than twice the k * n of its rotations, so that happens only if
-  -- those are more than half of maxBound.  The test cannot overflow: here k >=
-  -- 2 and h, n >= 1, so c is k + 1 + (k - 2) `quot` h.
+  -- Whether (k + (k + h - 2) `quot` h) * n is past maxBound, the limit that
+  -- the documentation gives.  The rotations were once windows into that many
+  -- elements, copies of a subarray.  The number is less than twice the k * n
+  -- of the rotations.  The test cannot overflow: here k >= 2 and h, n >= 1, so
+  -- (k + h - 2) `quot` h is (k - 2) `quot` h + 1.
   tooMany = let h = head ish
                 n = product ish
                 q = (k - 2) `quot` h
             in  k > maxBound - 1 - q || k + 1 + q > maxBound `quot` n
-  f arr = let h:t = shapeL arr
-              m = product t
-              n = h * m
-              -- copies to fit k windows n + m apart
-              c = k + (k + h - 2) `quot` h
-          -- The k windows as one view: window [n] would first view all
-          -- c * n - n + 1 of them, a view whose size can pass maxBound.
-          in case reshape [c * n] (stretchOuter c (reshape (1:h:t) arr)) of
-               A _ (T ss o v) ->
-                 reshape (k:h:t) $
-                 rev [0] $ A [k, n] (T (map (* (n + m)) ss ++ ss) o v)
 
 -- | Extract a slice of an array.
 -- The first argument is a list of (offset, length) pairs.
