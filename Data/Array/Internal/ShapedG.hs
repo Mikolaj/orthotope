@@ -364,7 +364,7 @@ pad v a@(A at) -- No padding.  Before the checks below, none of which a
                -- on GHC HEAD 10.1.20261120 (2026-12-16), 16 bytes a call more
                -- in forced Shaped pad and pad.rank3 at Storable.
                | all (== (0, 0)) aps = A at  -- no padding: the array itself
-               | otherwise = A (padCopyT v aps ash at)
+               | otherwise = A (padCopyT v aps sh ash at)
   where ash = shapeL a
         aps = padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
         sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash

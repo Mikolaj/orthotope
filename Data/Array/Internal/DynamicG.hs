@@ -372,7 +372,7 @@ pad aps v a@(A ash at) | length aps > length ash =
                              ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
                        -- Built past the checks, not bound above them: see natT.
-                       | otherwise = A sh (padCopyT v aps ash at)
+                       | otherwise = A sh (padCopyT v aps sh ash at)
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.

@@ -3690,10 +3690,12 @@ padT :: forall v a . (Vector v, VecElem v a)
      => a -> [(Int, Int)] -> ShapeL -> T v a -> T v a
 padT v aps ash at
   | all (== (0, 0)) aps = at  -- no padding: the array itself
-  | otherwise = padCopyT v aps ash at
+  | otherwise =
+      padCopyT v aps (zipWithLong2 (\ (l, h) s -> l + s + h) aps ash) ash at
 
 -- padT past its test for no padding, which pad of the generic modules makes
--- itself before calling this: the padding list is not empty here.  With the
+-- itself before calling this: the padding list is not empty here.  It takes the
+-- padded shape too, which its callers have computed for their checks.  With the
 -- test in padT alone, inlined into pad, it became a loop over the padding run
 -- at every call (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016), where
 -- pad's own test of a constant padding is a constant: pad of no padding ran
@@ -3702,9 +3704,9 @@ padT v aps ash at
 -- less, its result returned unboxed.
 {-# INLINE padCopyT #-}
 padCopyT :: forall v a . (Vector v, VecElem v a)
-         => a -> [(Int, Int)] -> ShapeL -> T v a -> T v a
-padCopyT v aps ash at =
-  fromVectorT ss $ vConcatPadN len v $ pad' aps ash st at
+         => a -> [(Int, Int)] -> ShapeL -> ShapeL -> T v a -> T v a
+padCopyT v aps sh' ash at =
+  fromVectorT sh' $ vConcatPadN len v $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a
              -> [Either Int (ShapeL, T v a)]
         -- The last padded dimension's block is taken whole, as its view, which
@@ -3728,13 +3730,7 @@ padCopyT v aps ash at =
         pad' ((l,h):ps) (s:sh) (!n:ns) t =
           Left (n*l) : concatMap (parts ps sh ns t) [0..s-1]
             ++ [Left (n*h)]
-        -- The message written out at each equation: one local binding for it,
-        -- which pad', padS and padded shared, cost Shaped pad 96 bytes a call
-        -- at [3, 3] and 0.06 to 0.07 an element at [400, 500] on GHC HEAD
-        -- 10.1.20261019 (2026-10-21).
-        pad' _ _ _ _ = error $
-          "padCopyT: violated contract: padding list empty or past the rank "
-            ++ show (length aps, length ash)
+        pad' _ _ _ _ = badPadding aps ash
         -- The parts of core i of an outer padded dimension of t.  Where one
         -- padded dimension is left they are written out, so that the loop
         -- vConcatPadN makes of the parts takes these as they are, and no list
@@ -3766,26 +3762,21 @@ padCopyT v aps ash at =
         padS ((l,h):ps) (s:sh) (!n:ns) !t =
           Left (n*l) : concatMap (partsS ps sh ns . indexT t) [0..s-1]
             ++ [Left (n*h)]
-        padS _ _ _ _ = error $
-          "padCopyT: violated contract: padding list empty or past the rank "
-            ++ show (length aps, length ash)
+        padS _ _ _ _ = badPadding aps ash
         -- By getStridesT, as fromVectorT's strides are: with either of the two
         -- alone by sizeStridesT, Dynamic and Ranked pad allocated 40 bytes a
         -- dimension more on GHC HEAD 10.1.20261019 (2026-10-26), and with this
         -- one ran up to 160 instructions a call more.
-        len : st = getStridesT ss
-        -- The padded shape, which fails on more pairs than dimensions even
-        -- where an empty dimension stops pad' or padS before the surplus
-        -- pair.  Each extent and the rest of the shape built evaluated: lazy,
-        -- at -O1 on GHC HEAD 10.1.20261019 (2026-10-26) the specialisation
-        -- benchmark's Dynamic and Ranked pad allocated 80 bytes and ran about
-        -- 61 instructions a call more for each pair of the padding.
-        ss = padded aps ash
-        padded ((l,h):ps) (s:sh) = let !x = l+s+h; !r = padded ps sh in x : r
-        padded [] sh = sh
-        padded _ [] = error $
-          "padCopyT: violated contract: padding list longer than the rank "
-            ++ show (length aps, length ash)
+        len : st = getStridesT sh'
+
+-- The failure of padCopyT, at the top level: one local binding for it, which
+-- pad' and padS shared, cost Shaped pad 96 bytes a call at [3, 3] and 0.06 to
+-- 0.07 an element at [400, 500] on GHC HEAD 10.1.20261019 (2026-10-21).
+{-# NOINLINE badPadding #-}
+badPadding :: [(Int, Int)] -> ShapeL -> a
+badPadding aps ash = error $
+  "padCopyT: violated contract: padding list empty or past the rank "
+    ++ show (length aps, length ash)
 
 -- The view of the first shape given, of strides the second, reshaped from the
 -- view of the third shape of the same size, sharing its vector where its
