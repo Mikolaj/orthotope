@@ -297,18 +297,16 @@ class Vector v where
 
   -- | Concatenate vectors whose lengths sum to the count given first, which
   -- every caller already has.  The contract: the count is the sum of their
-  -- lengths.  The default returns a lone vector of that length as it is and
-  -- otherwise is 'vConcat', reading the count for nothing else.  The Storable
+  -- lengths.  The default is 'vConcat', which needs no count.  The Storable
   -- and Unboxed instances override it with 'genericUnsafeConcatN', which copies
   -- each vector as the list yields it into a buffer of the count's length and
   -- checks the count only by assertions that an optimised build drops unless
   -- asserts are kept, so a call that breaks the contract writes outside the
   -- result or leaves part of it unwritten, which can corrupt memory; the boxed
-  -- one keeps the default and says why.
+  -- one is the default out of line and says why.
   vUnsafeConcatN :: (VecElem v a) => Int -> [v a] -> v a
-  {-# INLINABLE vUnsafeConcatN #-}
-  vUnsafeConcatN n [v] | vLength v == n = v
-  vUnsafeConcatN _ vs = vConcat vs
+  {-# INLINE vUnsafeConcatN #-}
+  vUnsafeConcatN _ = vConcat
 
   -- | Hand the element at an index in bounds to a continuation, read as the
   -- instance chooses.  The list of a view's elements that 'elemsT' builds holds

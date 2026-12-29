@@ -204,13 +204,18 @@ instance Vector V.Vector where
     genericMapStrided ReadAsStored (\ n _ -> n <= 16) f sh t
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 5)
-  -- vUnsafeConcatN keeps the default, the vector package's concat but for a
-  -- lone vector: on GHC HEAD, copying each vector as the list yields it, as
+  -- NOINLINE: inlined into rotate, as the default is, the loop of concat ran 3
+  -- instructions a slice more, up to 1.9% of rotate 1 2 of a view of 500 rows
+  -- of 2 elements, on GHC HEAD 10.1.20261120 (2026-12-29).
+  -- vUnsafeConcatN is the vector package's concat, as the default is:
+  -- on GHC HEAD, copying each vector as the list yields it, as
   -- genericUnsafeConcatN does, took 0.95 to 1.28 times as long on boxed
   -- vectors of 500 elements or more at a 32 MB allocation area and 1.22
   -- to 2.21 at 4 MB, running 1.02 to 1.41 and 1.35 to 2.88 times the
   -- instructions, though it took 0.41 to 0.79 and 0.50 to 0.76 of the time
   -- on rows of 2 to 8 elements.
+  {-# NOINLINE vUnsafeConcatN #-}
+  vUnsafeConcatN _ = vConcat
 
 -- The elements of an array at the indices [i .. hi - 1], reduced to normal
 -- form, by a recursive function, so that its loop is compiled as its own.
