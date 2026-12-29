@@ -1808,6 +1808,7 @@ reachAxesAndStartT axes off _ _ = (axes, off)
 -- By absolute stride, descending.  On a tie at stride 1 the length that
 -- 'runRank' prefers comes last, so that it is the run, and on any other tie the
 -- smaller extent comes first.
+{-# INLINE byStrideRank #-}
 byStrideRank :: Axis -> Axis -> Ordering
 byStrideRank (Axis s1 n1) (Axis s2 n2) = case compare s2 s1 of
   EQ | s1 == 1 -> runRank n2 n1
