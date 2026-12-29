@@ -602,27 +602,21 @@ rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
          => ShapeL -> T v a -> ()
 rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   Range lo n -> vRnfSlice lo n v
-  -- An empty view has no element to force; without EmptyRange it would build
-  -- the shape and strides without its broadcast dimensions first.
+  -- An empty view has no element to force.
   EmptyRange -> ()
-  NoRange ->
-    let (_, rsh, r) = dropBroadcastT sh t
-        elemRnf x z = rnf x `seq` z
-    in  case routeT rsh (product rsh) r of
-          -- Reached by no view: 'readRangeT' finds the range of a slice.
-          RSlice o n -> vRnfSlice o n v
-          -- A long run by the instance's own loop, as a slice: in the walk of
-          -- the runs, a loop over the elements reloads what the walk needs, and
-          -- rnf of boxed runs of 500 elements ran 1.5 times the instructions.
-          -- The call costs runs of 2 or 3 elements 7 to 13% (GHC HEAD
-          -- 10.1.20261120, 2026-12-28).
-          RRuns axes@(Axes _ n (InnerFirst outer)) o _
-            | n >= 5 ->
-              outerOffsetsT outer o (\ p rest -> vRnfSlice p n v `seq` rest) ()
-            | otherwise ->
-              runSlicesT axes o v (\ s rest -> foldr elemRnf rest (vToList s))
-                         ()
-          RFill axes o _ -> elemsT False axes o v elemRnf ()
+  NoRange -> case cellAxesT sh t of
+    -- A long run by the instance's own loop, as a slice: in the walk of
+    -- the runs, a loop over the elements reloads what the walk needs, and
+    -- rnf of boxed runs of 500 elements ran 1.5 times the instructions.
+    -- The call costs runs of 2 or 3 elements 7 to 13% (GHC HEAD
+    -- 10.1.20261120, 2026-12-28).
+    (axes@(Axes 1 n (InnerFirst outer)), o)
+      | n >= 5 ->
+        outerOffsetsT outer o (\ p rest -> vRnfSlice p n v `seq` rest) ()
+      | otherwise ->
+        runSlicesT axes o v (\ s rest -> foldr elemRnf rest (vToList s)) ()
+    (axes, o) -> elemsT False axes o v elemRnf ()
+  where elemRnf x z = rnf x `seq` z
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
@@ -2844,9 +2838,10 @@ unorderedRouteT sh !l (T ats ao _) = case axes of
 
 -- The canonical axes of a view and its lowest offset, for a consumer to which
 -- an element read again adds nothing, as 'allSameT', 'maximumT', 'minimumT',
--- 'anyT' and 'allT' are.  They are 'unorderedRouteT''s without the axes of
--- stride 0, which only repeat what the others reach.  An extent of 0 ends the
--- walk with 'noCells', which spares the callers the product of the shape.
+-- 'anyT', 'allT' and 'rnfViewT' are.  They are 'unorderedRouteT''s without the
+-- axes of stride 0, which only repeat what the others reach.  An extent of 0
+-- ends the walk with 'noCells', which spares the callers the product of the
+-- shape.
 --
 -- The first two axes are held as arguments, by a function each, and a view of
 -- two axes that merge is answered before a list of them is built; the rest go
