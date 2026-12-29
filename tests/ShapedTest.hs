@@ -558,6 +558,14 @@ test = testGroup "Shaped" $
       rnf_1 = assertEqual "1" ()
                 (rnf (index (fromList [1,2,undefined,undefined]
                                :: Array '[2,2] Int) 0))
+      -- The generic arrays' rnf forces the strides and the elements.
+      rnf_2 = do
+        assertThrowsWith "2" "stride"
+          (SG.A (I.T [1, error "stride"] 0 (V.fromList [1, 2 :: Int]))
+             :: SG.Array '[2, 1] V.Vector Int)
+        assertThrowsWith "2" "element"
+          (SG.A (I.T [1] 0 (V.fromList [1, error "element" :: Int]))
+             :: SG.Array '[2] V.Vector Int)
       -- The conversions between boxings convert no element outside the view.
       convert_1 = assertEqual "1" ([1,2], [1,2])
                     (SU.toList (convert x :: SU.Array '[2] Int),
@@ -846,6 +854,7 @@ test = testGroup "Shaped" $
         , testCase "convertE_1" convertE_1
         , testCase "convertE_2" convertE_2
         , testCase "rnf_1" rnf_1
+        , testCase "rnf_2" rnf_2
         , testCase "convert_1" convert_1
         , testCase "convert_2" convert_2
         , testCase "convert_4" convert_4

@@ -27,7 +27,9 @@ import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.DynamicU as DU
+import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Ranked as RI
+import qualified Data.Array.Internal.RankedG as RG
 import Data.Array.Ranked
 import qualified Data.Array.RankedS as RS
 import qualified Data.Array.RankedU as RU
@@ -554,6 +556,17 @@ test = testGroup "Ranked" $
       rnf_1 = assertEqual "1" ()
                 (rnf (index (fromList [2,2] [1,2,undefined,undefined]) 0
                         :: Array 1 Int))
+      -- The generic arrays' rnf forces the shape, the strides and the elements.
+      rnf_2 = do
+        assertThrowsWith "2" "extent"
+          (RG.A [2, error "extent"] (I.T [1, 1] 0 (V.fromList [1, 2 :: Int]))
+             :: RG.Array 2 V.Vector Int)
+        assertThrowsWith "2" "stride"
+          (RG.A [2, 1] (I.T [1, error "stride"] 0 (V.fromList [1, 2 :: Int]))
+             :: RG.Array 2 V.Vector Int)
+        assertThrowsWith "2" "element"
+          (RG.A [2] (I.T [1] 0 (V.fromList [1, error "element" :: Int]))
+             :: RG.Array 1 V.Vector Int)
       -- The conversions between boxings convert no element outside the view.
       convert_1 = assertEqual "1" ([1,2], [1,2])
                     (RU.toList (convert x :: RU.Array 1 Int),
@@ -830,6 +843,7 @@ test = testGroup "Ranked" $
         , testCase "rev_3" rev_3
         , testCase "convertE_1" convertE_1
         , testCase "rnf_1" rnf_1
+        , testCase "rnf_2" rnf_2
         , testCase "convert_1" convert_1
         , testCase "convert_2" convert_2
         , testCase "convert_4" convert_4

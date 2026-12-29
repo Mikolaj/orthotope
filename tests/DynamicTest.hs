@@ -700,6 +700,14 @@ test = testGroup "Dynamic" $
       rnf_3 = assertThrowsWith "3" "stride"
                 (DI.A (DG.A [0,1,2,2] (I.T [4, error "stride", 2, 1] 0
                                            (V.fromList [1 .. 8 :: Int]))))
+      -- The generic arrays' rnf forces the shape, the strides and the elements.
+      rnf_4 = do
+        assertThrowsWith "4" "extent"
+          (DG.A [2, error "extent"] (I.T [1, 1] 0 (V.fromList [1, 2 :: Int])))
+        assertThrowsWith "4" "stride"
+          (DG.A [2, 1] (I.T [1, error "stride"] 0 (V.fromList [1, 2 :: Int])))
+        assertThrowsWith "4" "element"
+          (DG.A [2] (I.T [1] 0 (V.fromList [1, error "element" :: Int])))
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList [2] [6,120])
                                  (rerank 1 (\ r -> reduce (*) 1 r) a1)
@@ -1024,6 +1032,7 @@ test = testGroup "Dynamic" $
         , testCase "rnf_1" rnf_1
         , testCase "rnf_2" rnf_2
         , testCase "rnf_3" rnf_3
+        , testCase "rnf_4" rnf_4
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
