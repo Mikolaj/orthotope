@@ -17,7 +17,7 @@ module DynamicTest(test) where
 
 import Control.DeepSeq hiding (force)
 import Control.Exception (evaluate)
-import Data.Array.Convert (convert)
+import Data.Array.Convert (convert, convertE)
 import Data.Array.Dynamic
 import qualified Data.Array.DynamicG as G
 import qualified Data.Array.DynamicS as DS
@@ -1330,5 +1330,9 @@ prop_convert v =
   in  DU.toList u === l .&&. DS.toList s === l
       .&&. toList (convert u :: Array Int) === l
       .&&. toList (convert s :: Array Int) === l
+      .&&. convertE u === Right (convert u :: Array Int)
+      .&&. convertE s === Right (convert s :: Array Int)
+      .&&. convertE u === Right (convert u :: DS.Array Int)
+      .&&. convertE s === Right (convert s :: DU.Array Int)
       .&&. VU.length (valuesG (convert u :: G.Array VU.Vector Int)) <= length l
       .&&. VS.length (valuesG (convert s :: G.Array VS.Vector Int)) <= length l
