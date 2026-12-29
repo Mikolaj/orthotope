@@ -87,8 +87,6 @@ instance Vector V.Vector where
     in  go 0
   {-# INLINE vFromList #-}
   vFromList = V.fromList
-  {-# INLINE vFromListN #-}
-  vFromListN = V.fromListN
   {-# INLINE vSingleton #-}
   vSingleton = V.singleton
   {-# INLINE vReplicate #-}

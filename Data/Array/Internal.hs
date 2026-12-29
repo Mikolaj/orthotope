@@ -64,18 +64,6 @@ data LengthMismatch = TooShort Int  -- ^ The list is shorter and has this
                     | TooLong  -- ^ The list is longer.
   deriving (Eq, Show)
 
--- | How the length of the list differs from the number, if it does.  Not
--- inlined, so that a client does not compile the counting at every call of
--- fromList.
-lengthMismatch :: Int -> [a] -> Maybe LengthMismatch
-lengthMismatch n xs
-  | l < n = Just (TooShort l)
-  -- By drop, because counting to n + 1 would wrap at maxBound.
-  | null (drop n xs) = Nothing
-  | otherwise = Just TooLong
-  where !l = length (take n xs)
-{-# NOINLINE lengthMismatch #-}
-
 -- | The interface to the underlying storage of the arrays.  'VecElem' is the
 -- constraint that the vector type needs on its elements, such as 'Unbox' for
 -- unboxed vectors, or a class with an instance for every type if it needs
@@ -111,15 +99,20 @@ class Vector v where
   vAll      :: (VecElem v a) => (a -> Bool) -> v a -> Bool
   vAny      :: (VecElem v a) => (a -> Bool) -> v a -> Bool
 
-  vFromListN n = vFromList . take n
+  -- For an instance over the vector package.  Any other defines this method.
+  default vFromListN :: (VG.Vector v a) => Int -> [a] -> v a
+  {-# INLINE vFromListN #-}
+  vFromListN = genericFromListN
 
   -- | A vector of the elements of the list, if the list has exactly the
   -- given number of them, and otherwise how its length differs.  The list is
-  -- traversed no further than one element past that number.
+  -- traversed no further than one element past that number.  The default is for
+  -- an instance over the vector package.
   vFromListExactN :: (VecElem v a) => Int -> [a] -> Either LengthMismatch (v a)
-  {-# INLINABLE vFromListExactN #-}
-  vFromListExactN n xs =
-    maybe (Right (vFromListN n xs)) Left (lengthMismatch n xs)
+  default vFromListExactN :: (VG.Vector v a)
+                          => Int -> [a] -> Either LengthMismatch (v a)
+  {-# INLINE vFromListExactN #-}
+  vFromListExactN = genericFromListExactN
 
   -- | 'vIndex' at an index that is in bounds.  The instance need not check
   -- that.  The default is 'vIndex', and the vector instances read without the
@@ -228,6 +221,12 @@ instance Vector [] where
   vToList = id
   vFromList = id
   vFromListN = take
+  -- This splits at n because taking n + 1 elements would wrap at maxBound.
+  vFromListExactN n xs = case splitAt n xs of
+    (ys, rest) | l < n -> Left (TooShort l)
+               | null rest -> Right ys
+               | otherwise -> Left TooLong
+      where !l = length ys
   vSingleton = pure
   vReplicate = replicate
   vMap = map
@@ -995,6 +994,45 @@ genericUnsafeConcatN n vs = VG.create $ do
         k (i + m)
   foldr step (\ !i -> assert (i == n) $ return ()) vs 0
   return out
+
+-- The vector instances' 'vFromListExactN'.  One foldr, which fuses with
+-- the producer of the list where it is inlined, writes the list into a
+-- vector of n elements and stops at an element past n.  The loop returns
+-- the excess of the count over n, or 1 if the list is longer.  If it
+-- returned the count, in a Left, the count would stay boxed in the loop
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/24203).
+{-# INLINE genericFromListExactN #-}
+genericFromListExactN :: (VG.Vector w a)
+                      => Int -> [a] -> Either LengthMismatch (w a)
+genericFromListExactN n xs = case VG.createT (do
+    out <- VGM.unsafeNew n
+    let {-# INLINE step #-}
+        step x k = \ !i -> if i < n then VGM.unsafeWrite out i x >> k (i + 1)
+                                    else return (Left 1)
+    foldr step (\ !i -> return $ if i == n then Right out else Left (i - n))
+                xs 0) of
+  Left d | d > 0 -> Left TooLong
+         | otherwise -> Left (TooShort (n + d))
+  Right v -> Right v
+
+-- The vector instances' 'vFromListN'.  One foldr, as in
+-- 'genericFromListExactN', writes at most n elements of the list into
+-- a vector of n.  Like 'take', it reaches no cell past the nth, and it
+-- returns only the elements written if the list is shorter.  vector's
+-- fromListN takes its list apart by case and fuses with no producer
+-- (https://github.com/haskell/vector/issues/578).  The length is tested first,
+-- on the evaluated n, so that an n of 0 allocates only an empty vector.
+{-# INLINE genericFromListN #-}
+genericFromListN :: VG.Vector w a => Int -> [a] -> w a
+genericFromListN !n xs = VG.create (
+  if n <= 0 then VGM.unsafeNew 0
+  else do
+    out <- VGM.unsafeNew n
+    let {-# INLINE step #-}
+        step x k = \ !i -> do
+          VGM.unsafeWrite out i x
+          if i + 1 < n then k (i + 1) else return out
+    foldr step (\ !i -> return (VGM.unsafeSlice 0 i out)) xs 0)
 
 -- A copy of the vector in a new one of its length, which is written once.
 -- vector's force fills a new Storable or Unboxed vector with zeros before it

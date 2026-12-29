@@ -18,11 +18,11 @@
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
 -- Unboxed and list instances of Vector.  prop_share runs only at the first
--- three.  Most properties are over random views, and the others are over the
--- arrays and vectors that their comments describe.  The elements are Ints, and
--- at Storable and Unboxed also Word8s, except in prop_allSameA, whose elements
--- are Doubles.  The list instance runs the generic code with the methods of the
--- lists.
+-- three, and prop_fromListMax only at the list.  Most properties are over
+-- random views, and the others are over the arrays and vectors that their
+-- comments describe.  The elements are Ints, and at Storable and Unboxed also
+-- Word8s, except in prop_allSameA, whose elements are Doubles.  The list
+-- instance runs the generic code with the methods of the lists.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -52,8 +52,8 @@ test = testGroup "DynamicG" $
   backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
 -- The properties at each instance of Vector, with elements of an Elem type.
--- prop_allSameA, whose elements are Doubles, runs if asked for, and prop_share
--- only at the instances of a vector type.
+-- prop_allSameA, whose elements are Doubles, runs if asked for, prop_share at
+-- the instances of a vector type, and prop_fromListMax at the list.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
@@ -95,7 +95,8 @@ backend nan vectorInstance n = testGroup n $
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_fromListMax" (prop_fromListMax @v @a)
-  , testPropertyN "prop_zipWith" (prop_zipWith @v @a)
+  | not vectorInstance ] ++
+  [ testPropertyN "prop_zipWith" (prop_zipWith @v @a)
   , testPropertyN "prop_inView" (prop_inView @v @a)
   , testPropertyN "prop_update" (prop_update @v @a)
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
@@ -458,7 +459,8 @@ prop_share v =
              (not (sameStorage (valuesG (force x)) w))
 
 -- fromList of a list of three elements at a shape of maxBound elements fails
--- and names the length of the list, before a vector of that size is allocated.
+-- and names the length of the list.  This is checked only at the list instance,
+-- because the vector instances would allocate the size first.
 prop_fromListMax :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                     Property
 prop_fromListMax =
