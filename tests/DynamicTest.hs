@@ -146,6 +146,18 @@ test = testGroup "Dynamic" $
              assertEqual "Storable" (VS.fromList ys) (I.vFromListN n xs)
              assertEqual "Unboxed" (VU.fromList ys) (I.vFromListN n xs)
         | n <- [-1 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
+      -- vFromListExactN takes a list of n elements alone, and tells how long
+      -- a shorter one is.
+      vFromListExactN_1 = sequence_
+        [ do let r = case compare (length xs) n of
+                       LT -> Left $ I.TooShort (length xs)
+                       EQ -> Right xs
+                       GT -> Left I.TooLong
+             assertEqual "list" r (I.vFromListExactN n xs)
+             assertEqual "boxed" (V.fromList <$> r) (I.vFromListExactN n xs)
+             assertEqual "Storable" (VS.fromList <$> r) (I.vFromListExactN n xs)
+             assertEqual "Unboxed" (VU.fromList <$> r) (I.vFromListExactN n xs)
+        | n <- [0 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
       vSlice_1 = assertEqual "1" ([2,3], [])
                                  (I.vSlice 1 2 [1,2,3::Int],
                                   I.vSlice 3 0 [1,2,3::Int])
@@ -922,6 +934,7 @@ test = testGroup "Dynamic" $
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "vFromListN_1" vFromListN_1
+        , testCase "vFromListExactN_1" vFromListExactN_1
         , testCase "vSlice_1" vSlice_1
         , testCase "vSlice_2" vSlice_2
         , testCase "normalize_1" normalize_1
