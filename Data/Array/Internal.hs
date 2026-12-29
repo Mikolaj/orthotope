@@ -530,14 +530,19 @@ cmpElemT a b
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
--- Each stride is evaluated as the list is built, while scanr would store it as
--- a thunk.
 {-# INLINE getStridesT #-}
 getStridesT :: ShapeL -> [Int]
-getStridesT = foldr step [1]
-  where step s r = case r of
-          m : _ -> let !x = s * m in x : r
-          [] -> []
+getStridesT sh = let (l, st) = sizeStridesT sh in l : st
+
+-- The size of a shape and its strides, which are the head and the tail of
+-- 'getStridesT'.  They are returned as a pair, so no caller has to test for an
+-- empty list.  This is a foldr, so GHC computes them at compile time where a
+-- client knows the shape.  Each stride is evaluated when the list is built,
+-- while scanr would store it as a thunk.
+{-# INLINE sizeStridesT #-}
+sizeStridesT :: ShapeL -> (Int, [Int])
+sizeStridesT = foldr step (1, [])
+  where step s (m, st) = let !x = s * m in (x, m : st)
 
 -- Convert an array to a list of its elements in row-major order.
 -- The first argument is the array shape.
@@ -1777,9 +1782,11 @@ nonEmptyVectorT sh !l a@(T _ _ v) = case routeT sh l a of
 -- vector.
 {-# INLINE normalizeT #-}
 normalizeT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
-normalizeT sh t = fromVectorT sh $ case sliceOfT sh t of
-  Just v -> v
-  Nothing -> sizedVectorT sh (shapeSizeT sh) t
+normalizeT sh t = T s 0 v
+  where !(l, s) = sizeStridesT sh
+        !v | l == 0 = vEmpty
+           | Just w <- sliceOfT sh t = w
+           | otherwise = nonEmptyVectorT sh l t
 
 -- The view with k dimensions of stride 0 inserted before its dimension d,
 -- sharing the vector.  If their extent is 1, they add no element, and if it is
@@ -1822,17 +1829,23 @@ rotateT !k sh (h : t) sh' at@(T _ _ v) =
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
 -- vector in that order, 'vForce' copies the part, and otherwise the elements
--- are put into a new vector as in 'toVectorT'.  'nonEmptyVectorT' does that.
--- It never returns a slice here, because 'sliceOfT' found none.  With a test
--- for the whole vector in its place, on GHC HEAD 10.1.20261120 (2026-12-27),
--- force of small arrays ran up to 16 more instructions.
+-- are put into a new vector as in 'toVectorT'.
 {-# INLINE forceT #-}
 forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
-forceT sh t = fromVectorT sh $ case sliceOfT sh t of
-  Just v -> vForce v
-  Nothing | l == 0 -> vEmpty
-          | otherwise -> nonEmptyVectorT sh l t
-    where !l = shapeSizeT sh
+forceT sh t = T s 0 v
+  where !(l, s) = sizeStridesT sh
+        !v = forcedVectorT sh l t
+
+-- The vector of 'forceT', given the size.  'nonEmptyVectorT' never returns a
+-- slice here, because 'sliceOfT' found none.  With a test for the whole vector
+-- there as well, force of small arrays ran up to 16 more instructions on GHC
+-- HEAD 10.1.20261120 (2026-12-27).
+{-# INLINE forcedVectorT #-}
+forcedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
+forcedVectorT sh !l t
+  | l == 0 = vEmpty
+  | Just w <- sliceOfT sh t = vForce w
+  | otherwise = nonEmptyVectorT sh l t
 
 -- The vector of a route: one slice of the vector, or the view filled as one
 -- vector, also if it consists of runs.
@@ -2216,10 +2229,12 @@ toUnorderedVectorT sh a@(T _ _ v)
   | otherwise = routeVectorT v (unorderedRouteT sh l a)
   where !l = product sh
 
--- Convert from a vector.
+-- Convert from a vector.  The vector is evaluated before the strides are
+-- computed.  In the other order, the strides would be live during the loop that
+-- fills it.
 {-# INLINE fromVectorT #-}
 fromVectorT :: ShapeL -> v a -> T v a
-fromVectorT sh = T (tail $ getStridesT sh) 0
+fromVectorT sh v = v `seq` T (snd $ sizeStridesT sh) 0 v
 
 -- The array of a shape with an extent of 0, which has no elements.
 {-# INLINE emptyT #-}
@@ -2678,7 +2693,7 @@ ppT_ show_ sh t = showsT sh t'
         maxW = maximum $ map rectWidth ss
         ss' = map (rectPad maxH maxW) ss
         t' :: T [] Rect
-        t' = T (tail (getStridesT sh)) 0 ss'
+        t' = fromVectorT sh ss'
 
 -- In linear time: the subarrays are split off one list and joined by a right
 -- fold.  Reading each through 'indexT' would walk the list from its head.
@@ -2726,7 +2741,7 @@ padT :: forall v a . (Vector v, VecElem v a)
 padT v aps ash at
   | all (== (0, 0)) aps = at  -- no padding: the array itself
   | otherwise =
-    fromVectorT ss $ vUnsafeConcatN (product ss) $ pad' aps ash st at
+    T st 0 $ vUnsafeConcatN len $ pad' aps ash st at
   where pad' :: [(Int, Int)] -> ShapeL -> [Int] -> T v a -> [v a]
         -- The block of the last padded dimension is taken whole.  Recursing
         -- into it would take a subarray for each index, and so a slice and an
@@ -2752,7 +2767,7 @@ padT v aps ash at
         pad' _ _ _ _ = error $
           "padT: violated contract: padding list longer than the rank "
           ++ show (length aps, length ash)
-        _ : st = getStridesT ss
+        (len, st) = sizeStridesT ss
         -- The padded shape.  It fails on more pairs than dimensions, even if an
         -- empty dimension stops pad' before the surplus pair.
         ss = padded aps ash
@@ -2861,19 +2876,27 @@ allT sh p = unorderedFoldT id (\ s r -> allSlice s && r) (&&) p True sh
         {-# NOINLINE allSlice #-}
         allSlice x = vAll p x
 
--- The vector of 'forceT' is updated in place, instead of copied a second time.
--- At the vector instances it is never the array's vector or a slice of it,
--- because 'nonEmptyVectorT' returns one only for a view that 'sliceOfT' finds
--- to be one.  A list, which can be the array's, is not updated in place.
+-- The vector from 'forcedVectorT' is updated in place, which saves a second
+-- copy.  At the vector instances it is never the vector of the array or a slice
+-- of that, because 'nonEmptyVectorT' returns a slice only of a view that
+-- 'sliceOfT' finds to be one.  A list can be the one of the array, and is not
+-- updated in place.
 {-# INLINE updateT #-}
 updateT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [([Int], a)] -> T v a
 updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
-  where -- noinline, so that a client takes t apart here and not before
+  where -- The strides are computed here and not read from the result of
+        -- 'forceT'.  On GHC HEAD 10.1.20261120 (2026-12-30), reading them from
+        -- there cost large Dynamic and Ranked arrays 2 instructions an update
+        -- at Storable elements and 1 at Unboxed ones, and saved Shaped arrays
+        -- 4.  Without the bang, each update of a Shaped array ran 8 to 37 more
+        -- instructions.
+        !(l, ss) = sizeStridesT sh
+        -- noinline, so that a client takes t apart here and not before
         -- update's test for no updates.  Without it, on GHC HEAD 10.1.20261120
         -- (2026-12-29), update with none ran 8 more instructions a call at
         -- Storable and Unboxed elements.  In Shaped it ran 33 to 37 more at
         -- every kind of element and allocated 32 more bytes.
-        !(T ss _ v) = forceT sh (noinline t)
+        !v = forcedVectorT sh l (noinline t)
         ix (is, a) = (sum $ zipWith (*) is ss, a)
 
 -- Each index list is under a 'build', and each component is computed when the
@@ -2883,7 +2906,7 @@ updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
 {-# INLINE generateT #-}
 generateT :: (Vector v, VecElem v a) => ShapeL -> ([Int] -> a) -> T v a
 generateT sh f = T ss 0 $ vGenerate s g
-  where s : ss = getStridesT sh
+  where (s, ss) = sizeStridesT sh
         g i = f (build $ \cons nil ->
                    let go [] !_ = nil
                        go (n : ns) !j = case quotRem j n of

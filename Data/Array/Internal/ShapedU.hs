@@ -352,7 +352,7 @@ stride = A . G.stride @ts . unA
 -- May fail if the result has more than half of 'maxBound' elements.
 -- With k = 1, or if the array is broadcast along that dimension, the result is
 -- a view of the array and shares its vector; 'force' copies it out.
-{-# INLINABLE rotate #-}
+{-# INLINE rotate #-}
 rotate :: forall d k sh a .
           (HasCallStack, KnownNat d, KnownNat k, Unbox a, Shape sh,
            d + 1 <= Rank sh, Shape (Take d sh ++ (k ': Drop d sh))) =>

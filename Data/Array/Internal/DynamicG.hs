@@ -158,7 +158,7 @@ fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
                    Right v -> A ss $ T st 0 v
                    Left m -> error $ "fromList: size mismatch "
                                      ++ showShapeLength ss n m
-  where n : st = getStridesT ss
+  where (n, st) = sizeStridesT ss
 
 -- | Convert from a vector with the elements given in the linearization order.
 -- Fails if the given shape does not have the same number of elements as the
@@ -169,7 +169,7 @@ fromVector :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> v a -> Array v 
 fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
                 | n /= l = error $ "fromVector: size mismatch " ++ show (ss, l)
                 | otherwise = A ss $ T st 0 v
-  where n : st = getStridesT ss
+  where (n, st) = sizeStridesT ss
         l = vLength v
 
 -- | Make sure the underlying vector is in the linearization order.
@@ -205,7 +205,7 @@ reshape sh (A sh' t@(T ost oo v))
   | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
   | otherwise = A sh $ T st 0 $ toVectorT sh' t
-  where n : st = getStridesT sh
+  where (n, st) = sizeStridesT sh
         n' = product sh'
 
 -- | Change the size of dimensions with size 1.  These dimensions can be changed
