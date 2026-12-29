@@ -43,6 +43,11 @@ import Data.Proxy
 import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
+#if MIN_VERSION_base(4,15,0)
+import GHC.Exts (noinline)
+#else
+import GHC.Base (noinline)
+#endif
 import GHC.Exts (Constraint, SpecConstrAnnotation(..), build, inline, lazy)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
@@ -168,6 +173,16 @@ class Vector v where
   {-# INLINE vForce #-}
   vForce = genericForce
 
+  -- | 'vUpdate' of a vector that has no other reference, so that the instance
+  -- may update it in place.  The default, for an instance over the vector
+  -- package, does so by 'genericUnsafeUpdateOwned'.  'updateT' passes it
+  -- 'vForce' of a slice, so an instance that writes in place must copy in
+  -- 'vForce'.
+  vUnsafeUpdateOwned :: (VecElem v a) => v a -> [(Int, a)] -> v a
+  default vUnsafeUpdateOwned :: (VG.Vector v a) => v a -> [(Int, a)] -> v a
+  {-# INLINE vUnsafeUpdateOwned #-}
+  vUnsafeUpdateOwned = genericUnsafeUpdateOwned
+
   -- | Apply a continuation to the element at an index that is in bounds, which
   -- the instance need not check.  The instance chooses how the element is read.
   -- The default passes 'vUnsafeIndex' unevaluated, a thunk that keeps the
@@ -254,6 +269,7 @@ instance Vector [] where
           LT -> error "vUpdate: violated contract: bad index"
           EQ -> loop (a':as) ias' n  -- the last update at n stays, as in (//)
           GT -> a  : loop as ias  (n+1)
+  vUnsafeUpdateOwned = vUpdate
   vGenerate n f = map f [0 .. n-1]
   vGenerate' n g = [ x | i <- [0 .. n - 1], let !x = g i ]
   vAll = all
@@ -989,6 +1005,16 @@ genericForce v = VG.create $ do
   out <- VGM.unsafeNew (VG.length v)
   VG.unsafeCopy out v
   return out
+
+-- The update for 'vUnsafeUpdateOwned'.  The vector is thawed without a copy and
+-- the updates are written in turn, so that, as in vector's (//), the last one
+-- at an index stays.  Sound only for a vector that has no other reference.
+{-# INLINE genericUnsafeUpdateOwned #-}
+genericUnsafeUpdateOwned :: VG.Vector w a => w a -> [(Int, a)] -> w a
+genericUnsafeUpdateOwned v us = VG.create $ do
+  mv <- VG.unsafeThaw v
+  mapM_ (\ (i, x) -> VGM.write mv i x) us
+  return mv
 
 -- A vector of n elements, where element i is what the action at i returns.  It
 -- is stored as returned: unevaluated, if the vector can store such an element,
@@ -2728,10 +2754,19 @@ allT sh p = unorderedFoldT id (\ s r -> allSlice s && r) (&&) p True sh
         {-# NOINLINE allSlice #-}
         allSlice x = vAll p x
 
+-- The vector of 'forceT' is updated in place, instead of copied a second time.
+-- At the vector instances it is never the array's vector or a slice of it,
+-- because 'nonEmptyVectorT' returns one only for a view that 'sliceOfT' finds
+-- to be one.  A list, which can be the array's, is not updated in place.
 {-# INLINE updateT #-}
 updateT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [([Int], a)] -> T v a
-updateT sh t us = T ss 0 $ vUpdate (sizedVectorT sh (shapeSizeT sh) t) $ map ix us
-  where _ : ss = getStridesT sh
+updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
+  where -- noinline, so that a client takes t apart here and not before
+        -- update's test for no updates.  Without it, on GHC HEAD 10.1.20261120
+        -- (2026-12-29), update with none ran 8 more instructions a call at
+        -- Storable and Unboxed elements.  In Shaped it ran 33 to 37 more at
+        -- every kind of element and allocated 32 more bytes.
+        !(T ss _ v) = forceT sh (noinline t)
         ix (is, a) = (sum $ zipWith (*) is ss, a)
 
 -- Each index list is under a 'build', and each component is computed when the

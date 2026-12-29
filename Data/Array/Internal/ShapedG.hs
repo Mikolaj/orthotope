@@ -654,7 +654,9 @@ broadcast a = sizeT @sh' `seq`  -- the result's size checked now; see natT
 {-# INLINE update #-}
 update :: forall sh v a . (HasCallStack, Vector v, VecElem v a, Shape sh) =>
           Array sh v a -> [([Int], a)] -> Array sh v a
-update a@(A t) us = case DG.update (DG.A (shapeL a) t) us of DG.A _ t' -> A t'
+update a@(A t) us | null us = a  -- no update: the array itself
+                  | otherwise = A $ updateT sh t (DG.checkedUpdatesT sh us)
+  where sh = shapeL a
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}

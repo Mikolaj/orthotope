@@ -14,6 +14,7 @@
 
 {-# OPTIONS_GHC -Wno-incomplete-uni-patterns #-}
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE FlexibleInstances #-}
@@ -41,11 +42,12 @@ module Data.Array.Internal.DynamicG(
   sumA, productA, maximumA, minimumA,
   anyA, allA,
   broadcast,
-  update,
+  update, checkedUpdatesT,
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
 import Data.Data (Data)
+import GHC.Exts (build)
 import GHC.Generics (Generic)
 import GHC.Stack
 import Test.QuickCheck hiding (generate)
@@ -721,12 +723,28 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 update :: (HasCallStack, Vector v, VecElem v a) =>
           Array v a -> [([Int], a)] -> Array v a
 update a@(A sh t) us | null us = a  -- no update: the array itself
-                     | all (ok . fst) us = A sh $ updateT sh t us
-                     | otherwise =
-                         error $ "update: index out of bounds: "
-                                 ++ show (filter (not . ok) $ map fst us, sh)
-  where ok is = length is == r && and (zipWith (\ i s -> 0 <= i && i < s) is sh)
-        r = length sh
+                     | otherwise = A sh $ updateT sh t (checkedUpdatesT sh us)
+
+-- The updates, with each index checked against the shape when 'updateT' reaches
+-- it.  A 'foldr' under 'build', so that the check fuses with updateT's map
+-- and with a list that the caller writes out.  GHC can then check a constant
+-- index against a shape it knows once, instead of at every call.  The list is
+-- walked once and never kept whole in memory.  'bad' collects the indices out
+-- of bounds, last first, for the error at the end of the list, which names them
+-- all.  An update after a bad one is still written, to a vector that the error
+-- drops.  The error names update, because the update of each generic module
+-- calls this.
+{-# INLINE checkedUpdatesT #-}
+checkedUpdatesT :: HasCallStack => ShapeL -> [([Int], a)] -> [([Int], a)]
+checkedUpdatesT sh us = build $ \ cons nil ->
+  let step u@(is, _) k = \ bad -> if ok is then u `cons` k bad else k (is : bad)
+      end bad | null bad = nil
+              | otherwise = error $ "update: index out of bounds: "
+                                    ++ show (reverse bad, sh)
+  in  foldr step end us []
+  where ok = inBounds sh
+        inBounds (s : ss) (i : is) = 0 <= i && i < s && inBounds ss is
+        inBounds ss is = null ss && null is
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}

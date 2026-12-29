@@ -779,7 +779,9 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 {-# INLINE update #-}
 update :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
           Array n v a -> [([Int], a)] -> Array n v a
-update (A sh t) us = case DG.update (DG.A sh t) us of DG.A _ t' -> A sh t'
+update a@(A sh t) us | null us = a  -- no update: the array itself
+                     | otherwise =
+                         A sh $ updateT sh t (DG.checkedUpdatesT sh us)
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}
