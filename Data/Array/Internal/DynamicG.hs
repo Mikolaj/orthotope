@@ -86,7 +86,14 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array v a) where
   {-# INLINE (==) #-}
 
 instance (Vector v, Ord a, VecElem v a) => Ord (Array v a) where
-  (A s v) `compare` (A s' v') = compare s s' <> compareT s v v'
+  -- At a boxed vector, noinline id s is a call before the walk of the elements.
+  -- Without it, compare of large boxed views that are walked element by element
+  -- ran 13% more instructions on GHC HEAD 10.1.20261120 (2026-12-30).  At the
+  -- other vectors the call is left out, because it would cost up to 34
+  -- instructions.
+  (A s v) `compare` (A s' v') = compareShapesT s s' <> compareT sh v v'
+    where sh | vLazyElems (values v) = noinline id s
+             | otherwise = s
   {-# INLINABLE compare #-}
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where

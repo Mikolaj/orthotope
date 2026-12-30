@@ -516,7 +516,8 @@ equalT s s' x@(T _ _ vx) y@(T _ _ vy) =
                (\lo n -> eqWith vx vy lo (lo + offset y - offset x) n)
                s s' x y
   where parts | l == 0 = True
-              | otherwise = foldPartsT (&&) True (==) eqWith s l x y
+              | otherwise = foldPartsT (&&) True (==) eqWith eqWith
+                                       (\_ _ -> False) eqWith s l x y
         l = product s
         eqWith u w !ox !oy !k =
           loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
@@ -529,6 +530,11 @@ equalT s s' x@(T _ _ vx) y@(T _ _ vy) =
 -- element by element.  Two runs of n elements, in u from p on and in w from
 -- q on, give goWith u w p q n, and two elements give elemWith of them.  c
 -- combines these results, and e ends the fold.
+--
+-- If two views have the same strides, none of them 0, all their runs have one
+-- length, which is tested only once: long accepts it or not, and goLong or
+-- goShort is then used instead of goWith.  If such views are one slice, goShort
+-- is used at any length.
 --
 -- Two views with the same strides have their elements at the same places
 -- relative to their offsets.  They are folded along one route ('routePartsT'),
@@ -544,30 +550,38 @@ equalT s s' x@(T _ _ vx) y@(T _ _ vy) =
 -- that skip every second element, and of a transposed view and a dense one, ran
 -- 1.9 to 4.1 times the instructions.  The callers test for empty arrays.  With
 -- the test here, compare ran 1.2 times the instructions.
-{-# INLINE foldPartsT #-}
+--
+-- INLINE [2] instead of INLINE, so that the first run of the simplifier meets
+-- only a call.  The code is the same, and GHC HEAD 10.1.20261120 (2026-12-30)
+-- allocated 1.7 to 2.5% less to compile this module and those of the generic
+-- arrays.  Inlined from phase 1 on, it cost compare of small Unboxed views of
+-- one repeated element 4 more instructions.
+{-# INLINE [2] foldPartsT #-}
 foldPartsT :: (Vector v, VecElem v a)
            => (r -> r -> r) -> r -> (a -> a -> r)
            -> (v a -> v a -> Int -> Int -> Int -> r)
+           -> (v a -> v a -> Int -> Int -> Int -> r)
+           -> (v a -> Int -> Bool) -> (v a -> v a -> Int -> Int -> Int -> r)
            -> ShapeL -> Int -> T v a -> T v a -> r
-foldPartsT c e elemWith goWith s !l x@(T _ _ vx) y@(T _ _ vy)
+foldPartsT c e elemWith goWith goShort long goLong s !l
+           x@(T _ _ vx) y@(T _ _ vy)
   | strides x == strides y =
-      let route = case routeT s l x of
-            -- One slice repeats nothing, so its strides need no search.
-            rx@(RSlice _ _) -> rx
-            rx | 0 `notElem` strides x -> rx
-               | otherwise -> routeDropBroadcastT s x
-      in  routePartsT route (\p n rest -> go p (p + d) n `c` rest)
-                      (\p rest -> elemAt vx vy p (p + d) `c` rest) e
+      if 0 `notElem` strides x
+      then routeLongPartsT (routeT s l x) (long vx) (part goLong) (part goShort)
+                           elemPart e
+      else let (_, rs, x') = dropBroadcastT s x
+           in  routePartsT (routeT rs (product rs) x') (part goWith) elemPart e
   | otherwise = case (routeT s l x, routeT s l y) of
       (rx, RSlice oy _) -> against rx vy oy
       (RSlice ox _, ry) ->
-        routePartsT ry (\p n rest !q -> go q p n `c` rest (q + n))
+        routePartsT ry (\p n rest !q -> goWith vx vy q p n `c` rest (q + n))
                     (\p rest !q -> elemAt vx vy q p `c` rest (q + 1))
                     (\ !_ -> e) ox
       (rx, ry) -> against rx (routeVectorT vy ry) 0
   where
     !d = offset y - offset x
-    go = goWith vx vy
+    part go p n rest = go vx vy p (p + d) n `c` rest
+    elemPart p rest = elemAt vx vy p (p + d) `c` rest
     -- One walk of the parts of x, against the slice of y or the normalized y.
     against rx !vz !oz =
       routePartsT rx (\p n rest !q -> goWith vx vz p q n `c` rest (q + n))
@@ -579,21 +593,34 @@ foldPartsT c e elemWith goWith s !l x@(T _ _ vx) y@(T _ _ vy)
 -- as 'foldPartsT' folds them.  Leaving out the broadcast dimensions keeps the
 -- order: the first element that differs in the views is also the first that
 -- differs in what remains.
-{-# INLINABLE compareT #-}
-compareT :: forall v a. (Vector v, VecElem v a, Ord a)
+--
+-- Runs of 32 elements or more, and at a boxed vector all runs, are compared by
+-- 'cmpLongT', out of line, where the loop shares no registers with the walk
+-- of the runs.  With the loop in place instead, on GHC HEAD 10.1.20261120
+-- (2026-12-30), compare of large arrays ran up to 25% more instructions at
+-- Unboxed elements and up to 55% more at boxed ones.  The one slice of two
+-- views with the same strides, none of them 0, is compared in place at any
+-- length ('routeLongPartsT').  cmpPart is defined here, because in 'foldPartsT'
+-- it allocated 24 bytes a call.
+--
+-- INLINE, because with INLINABLE compare ran up to 10% more instructions on
+-- small arrays, and up to 13% more on empty ones.
+{-# INLINE compareT #-}
+compareT :: (Vector v, VecElem v a, Ord a)
             => ShapeL -> T v a -> T v a -> Ordering
 compareT s x y
   | l == 0 = EQ
-  | otherwise = foldPartsT (Prelude.<>) EQ cmpElemT cmpWith s l x y
+  | otherwise =
+      foldPartsT (Prelude.<>) EQ cmpElemT cmpPart cmpShort long cmpLong s l x y
   where !l = product s
-        -- Out of line.  GHC would inline it into the walks of the parts, and
-        -- there, on GHC HEAD 10.1.20261120 (2026-12-27), it cost compare of
-        -- large boxed arrays up to 41% more instructions.  The signature
-        -- keeps it at the caller's types.  Generalised over them, it stays
-        -- unspecialised.
-        {-# NOINLINE cmpWith #-}
-        cmpWith :: v a -> v a -> Int -> Int -> Int -> Ordering
-        cmpWith u w !ox !oy !k =
+        long u k = vLazyElems u || longRowT k
+        cmpPart u w !ox !oy !k
+          | long u k = cmpLong u w ox oy k
+          | otherwise = cmpShort u w ox oy k
+        cmpLong u w ox oy k =
+          cmpLongT (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) k 0
+        {-# INLINE cmpShort #-}
+        cmpShort u w !ox !oy !k =
           loop (vUnsafeSlice ox k u) (vUnsafeSlice oy k w) 0
           where loop !u' !w' !i
                   | i >= k = EQ
@@ -613,6 +640,32 @@ cmpElemT :: Ord a => a -> a -> Ordering
 cmpElemT a b
   | a == b = EQ
   | otherwise = compare a b
+
+-- The comparison of two vectors of k elements from element i on.  It is
+-- recursive, instead of a wrapper of a loop, so that GHC does not inline it.
+{-# INLINABLE cmpLongT #-}
+cmpLongT :: (Vector v, VecElem v a, Ord a)
+         => v a -> v a -> Int -> Int -> Ordering
+cmpLongT !u !w !k !i
+  | i >= k = EQ
+  | otherwise = case cmpElemT (vUnsafeIndex u i) (vUnsafeIndex w i) of
+      EQ -> cmpLongT u w k (i + 1)
+      o -> o
+
+-- Compare two shapes as base's compare of lists does.  INLINE, because base's
+-- is a call.  With base's instead, on GHC HEAD 10.1.20261120 (2026-12-21),
+-- compare of Dynamic and Ranked arrays of two different shapes ran 19 more
+-- instructions a call at Storable and Unboxed elements and 20 more at boxed
+-- ones, and about the same with this loop NOINLINE.
+{-# INLINE compareShapesT #-}
+compareShapesT :: ShapeL -> ShapeL -> Ordering
+compareShapesT = go
+  where go (m : ms) (n : ns) = case compare m n of
+          EQ -> go ms ns
+          o -> o
+        go [] [] = EQ
+        go [] _ = LT
+        go _ [] = GT
 
 -- Given the dimensions, return the stride in the underlying vector
 -- for each dimension.  The first element of the list is the total length.
@@ -1860,19 +1913,22 @@ routeSlicesT v route cons nil = case route of
 -- an 'RFill', where the uniform run length is one.
 {-# INLINE routePartsT #-}
 routePartsT :: Route -> (Int -> Int -> b -> b) -> (Int -> b -> b) -> b -> b
-routePartsT route step stepElem nil = case route of
+routePartsT route step stepElem nil =
+  routeLongPartsT route (const False) step step stepElem nil
+
+-- 'routePartsT' with another step, stepLong, for the runs of an 'RRuns' if long
+-- accepts their length.  The slice of an 'RSlice' goes to step at any length.
+{-# INLINE routeLongPartsT #-}
+routeLongPartsT :: Route -> (Int -> Bool)
+                -> (Int -> Int -> b -> b) -> (Int -> Int -> b -> b)
+                -> (Int -> b -> b) -> b -> b
+routeLongPartsT route long stepLong step stepElem nil = case route of
   RSlice ao l -> step ao l nil
-  RRuns (Axes _ n (InnerFirst outerAxes)) ao _ ->
-    outerOffsetsT outerAxes ao (\p rest -> step p n rest) nil
+  RRuns (Axes _ n (InnerFirst outerAxes)) ao _
+    | long n -> outerOffsetsT outerAxes ao (\p rest -> stepLong p n rest) nil
+    | otherwise -> outerOffsetsT outerAxes ao (\p rest -> step p n rest) nil
   RFill (Axes t n (InnerFirst outerAxes)) ao _ ->
     offsetsT (Axis t n) outerAxes ao stepElem nil
-
--- The route of a non-empty view without its broadcast dimensions.  Not INLINE:
--- inlined in 'foldPartsT', it cost GHC HEAD 10.1.20261120 (2026-12-20) 1% more
--- instructions to compile this module.
-routeDropBroadcastT :: ShapeL -> T v a -> Route
-routeDropBroadcastT sh a = routeT sh' (product sh') a'
-  where (_, sh', a') = dropBroadcastT sh a
 
 -- Convert an array to one vector holding all the elements in the
 -- natural order.  It dispatches as 'toVectorListT' does, except that

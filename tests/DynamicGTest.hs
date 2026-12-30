@@ -429,7 +429,7 @@ prop_reduceRows =
       .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
 
 -- reduce and compare at views of runs of 15 and 16 elements and of lengths
--- about the one from which reduce folds each run separately ('I.longRowT').  A
+-- about the one from which both take each run separately ('I.longRowT').  A
 -- view of one run is a slice.  compare is of two views of the same strides and
 -- other offsets, equal or different in the first or the last element of a run.
 prop_longRuns :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
