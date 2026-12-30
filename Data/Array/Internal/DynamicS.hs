@@ -168,17 +168,18 @@ instance Vector V.Vector where
   vConcat = V.concat
   -- The fold and the two tests apply a function of the client to each element,
   -- so they read it as vToList does.  As loops over the indices, the tests, the
-  -- maximum and the minimum also need no SpecConstr, which -O1 leaves off.
+  -- sum, the product, the maximum and the minimum also need no SpecConstr,
+  -- which -O1 leaves off.
   {-# INLINE vFold #-}
-  vFold f z v = genericFoldlFrom f z 0 v
+  vFold f z v = genericFoldlFrom ReadForced 0 f z v
   {-# INLINE vSlice #-}
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
   vUnsafeSlice = V.unsafeSlice
   {-# INLINE vSum #-}
-  vSum = V.sum
+  vSum = genericFoldlFrom ReadForced 0 (+) 0
   {-# INLINE vProduct #-}
-  vProduct = V.product
+  vProduct = genericFoldlFrom ReadForced 0 (*) 1
   {-# INLINE vMaximum #-}
   vMaximum v = genericMaximum v
   {-# INLINE vMinimum #-}

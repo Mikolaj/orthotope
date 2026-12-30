@@ -1320,32 +1320,38 @@ readAtT :: (VG.Vector w x, Monad m) => ReadMode -> w x -> Int -> m x
 readAtT ReadForced v i = let !x = VG.unsafeIndex v i in return x
 readAtT ReadAsStored v i = VG.unsafeIndexM v i
 
--- Fold a function over the elements of a vector from the given index on, by
--- a loop over the indices in the order of vector's foldl'.  Each element is
--- forced as it is read.
+-- Fold a function over the elements of a vector from the given index on, by a
+-- loop over the indices in the order of vector's foldl'.  Each element is read
+-- by the given mode.
 {-# INLINE genericFoldlFrom #-}
-genericFoldlFrom :: VG.Vector w a => (b -> a -> b) -> b -> Int -> w a -> b
-genericFoldlFrom f z !i0 v = go z i0
+genericFoldlFrom :: VG.Vector w a
+                 => ReadMode -> Int -> (b -> a -> b) -> b -> w a -> b
+genericFoldlFrom mode !i0 f z v = go z i0
   where !n = VG.length v
         go !acc !i | i >= n = acc
-                   | otherwise =
-                       let !x = VG.unsafeIndex v i in go (f acc x) (i + 1)
+                   | otherwise = case readAtT mode v i of
+                       Box x -> go (f acc x) (i + 1)
 
 -- Fold a function over a non-empty vector from its first element, by a loop
 -- over the indices in the order of vector's foldl1'.  Each element is forced.
 {-# INLINE genericFoldl1 #-}
 genericFoldl1 :: VG.Vector w a => (a -> a -> a) -> w a -> a
-genericFoldl1 f v = let !x0 = VG.unsafeIndex v 0 in genericFoldlFrom f x0 1 v
+genericFoldl1 f v =
+  let !x0 = VG.unsafeIndex v 0 in genericFoldlFrom ReadForced 1 f x0 v
 
--- Fold a function over the elements of a vector, by a loop over the indices in
--- the order of vector's foldl'.  Each element is read as stored.
-{-# INLINE genericFoldlStored #-}
-genericFoldlStored :: VG.Vector w a => (b -> a -> b) -> b -> w a -> b
-genericFoldlStored f z v = go z 0
-  where !n = VG.length v
-        go !acc !i | i >= n = acc
-                   | otherwise = case VG.unsafeIndexM v i of
-                       Box x -> go (f acc x) (i + 1)
+-- The fold of 'genericFoldlFrom' over all the elements, each read as stored, by
+-- a loop over tails of the vector instead of indices.
+--
+-- INLINE [1] instead of INLINE, because the loop captures no vector.  If it is
+-- inlined before GHC floats what it can to the top level, it becomes a function
+-- there, called once a run, and Unboxed sumA of runs of 2 elements ran 1.5
+-- times the instructions on GHC HEAD 10.1.20261120 (2026-12-30).
+{-# INLINE [1] genericFoldlTail #-}
+genericFoldlTail :: VG.Vector w a => (b -> a -> b) -> b -> w a -> b
+genericFoldlTail f z v0 = go z v0
+  where go !acc !v | VG.null v = acc
+                   | otherwise = case VG.unsafeIndexM v 0 of
+                       Box x -> go (f acc x) (VG.unsafeTail v)
 
 -- The maximum and the minimum by 'genericFoldl1'.  No reduction here passes an
 -- empty vector.

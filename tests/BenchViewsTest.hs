@@ -277,13 +277,16 @@ specialised b s mu = do
 -- (2026-12-19 and 2026-12-21).  Before GHC 9.14, ==.narrow is one too: on
 -- 9.12.4 (2026-12-23) its Unboxed call takes the element's dictionary at run
 -- time and allocates 128 bytes an element, while on 9.14.2 it allocates none.
--- The older GHCs are assumed to do as 9.12.4.
+-- So are sumA, sumA.word8 and sumA.int16 there, whose Unboxed calls walk the
+-- tail of the vector, as the comment at DynamicU's vSum says.  The older GHCs
+-- are assumed to do as 9.12.4.
 unspecialisedRows :: [String]
 unspecialisedRows =
   [ family ++ "/" ++ name
   | (family, _, _, _) <- families
   , name <-
-      [ "==.narrow" | compilerVersion < makeVersion [9, 14] ] ++
+      concat [ ["==.narrow", "sumA", "sumA.word8", "sumA.int16"]
+             | compilerVersion < makeVersion [9, 14] ] ++
       [ "/=", "/=.g", "==", "==.g", "==.rank3", "==.rank3.rev", "==.rank5"
       , "allA.opaque", "anyA.opaque", "compare", "compare.g", "compare.narrow"
       , "compare.rank5", "convert", "convert.rank5", "convertE", "fromList"

@@ -59,8 +59,8 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
                             genericAny, genericConcatPadN, genericFillInto,
-                            genericFoldlStored, genericMap, genericMapStrided,
-                            genericMaximum, genericMinimum,
+                            genericFoldlFrom, genericFoldlTail, genericMap,
+                            genericMapStrided, genericMaximum, genericMinimum,
                             genericUnsafeConcatN, genericUnsafeConcatViewsN,
                             genericUnsafeFillStrided, genericZipLoop,
                             genericZipWith, genericZipWith3, genericZipWith4,
@@ -123,18 +123,41 @@ instance Vector V.Vector where
   vAppend = (V.++)
   {-# INLINE vConcat #-}
   vConcat = V.concat
-  -- The fold, the maximum, the minimum and the two tests are loops over the
-  -- indices, which stand in for the SpecConstr that -O1 leaves off.
+  -- The fold, the product, the maximum, the minimum and the two tests are loops
+  -- over the indices, which stand in for the SpecConstr that -O1 leaves off.
   {-# INLINE vFold #-}
-  vFold = genericFoldlStored
+  vFold = genericFoldlFrom ReadAsStored 0
   {-# INLINE vSlice #-}
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
   vUnsafeSlice = V.unsafeSlice
+  -- vSum walks the vector's tail ('genericFoldlTail'), which adds no offset to
+  -- an index at each element.  In a fold over the indices, inlined into the
+  -- walk of a view's runs, the sum of offset and index took a register that the
+  -- NCG spilled and reloaded at every element.  With that fold, on GHC HEAD
+  -- 10.1.20261120 (2026-12-17), Unboxed sumA of 200 runs of 1000 Word8s ran
+  -- 1.60 times the instructions and 1.79 times the cycles in a separate test
+  -- program.
+  --
+  -- vProduct still folds over the indices.  With the walk of the tail, the
+  -- specialisation benchmark's productA of a large view ran fewer instructions
+  -- but took the same number of cycles at Double, Word8 and Int16, on Zen 3
+  -- and the same GHC (2026-12-18), and on GHC 9.12.4 it allocates more.  With
+  -- vFold, vAll and vAny walking the tail, reduce of Unboxed Doubles ran up to
+  -- 7.8% more instructions and allSameA of Bools 6.3%.
+  --
+  -- On GHC 9.12.4 (2026-12-18), with the walk of the tail, Unboxed sumA of
+  -- the benchmark's large strided view allocated 64 more bytes an element
+  -- than boxed sumA, while with the fold over the indices it allocated the
+  -- same.  With the walk, sumA of Word8s and Int16s allocated 40 to 60 more.
+  -- GHC 9.14.2 and GHC HEAD 10.1.20261120 met BenchViewsTest's bound there.
+  -- GHCs before 9.12 are assumed, without a run, to allocate as 9.12.4 does.
+  -- The cost is accepted for the gain on later compilers, and BenchViewsTest
+  -- exempts those rows on GHCs before 9.14.
   {-# INLINE vSum #-}
-  vSum = V.sum
+  vSum = genericFoldlTail (+) 0
   {-# INLINE vProduct #-}
-  vProduct = V.product
+  vProduct = genericFoldlFrom ReadAsStored 0 (*) 1
   {-# INLINE vMaximum #-}
   vMaximum v = genericMaximum v
   {-# INLINE vMinimum #-}
