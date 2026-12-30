@@ -1909,11 +1909,16 @@ routeDropBroadcastT sh a = routeT sh' (product sh') a'
 -- ('genericUnsafeFillStrided').  On 200000 boxed Doubles that took 0.36 to 0.46
 -- of the slice list's time in runs of 5 to 16, and the same time from runs of
 -- 1000 on.
+--
+-- The T is taken apart after the test for an empty array.  With its pattern in
+-- the function's head, a client took the array apart first, and toVector of an
+-- empty Shaped array ran 58 more instructions a call on GHC HEAD 10.1.20261120
+-- (2026-12-30).
 {-# INLINE toVectorT #-}
 toVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
-toVectorT sh a@(T _ _ v)
+toVectorT sh a
   | l == 0 = vEmpty
-  | otherwise = routeVectorT v (routeT sh l a)
+  | T _ _ v <- a = routeVectorT v (routeT sh l a)
   where !l = product sh
 
 -- The slice of the vector that 'toVectorT' returns for the view, if it returns
