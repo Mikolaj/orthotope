@@ -1251,7 +1251,9 @@ type FillInto w a =
 -- dimension of a large strided view of Unboxed Doubles ran 1.35 times the
 -- instructions, and of a broadcast one 1.29 times, on GHC HEAD 10.1.20261019
 -- (2026-10-23).
-{-# INLINE genericFillInto #-}
+--
+-- INLINE [0] instead of INLINE, like 'writeViewT', its only caller.
+{-# INLINE [0] genericFillInto #-}
 genericFillInto :: (VG.Vector w a) => Int -> FillInto w a
 genericFillInto !copyRun axes@(Axes st n _) !ao !l !v out !p
   | st == 1 && n >= copyRun =
@@ -1262,7 +1264,19 @@ genericFillInto !copyRun axes@(Axes st n _) !ao !l !v out !p
 -- Writes a view, given as its size, shape and T, into a buffer of the given
 -- count from a position on, and returns the position past it.  One slice is
 -- copied, and any other view is filled by the given fill.
-{-# INLINE writeViewT #-}
+--
+-- INLINE [0] instead of INLINE, so that the simplifier meets only a call before
+-- the last phase.  With INLINE it simplified the route of each view in each
+-- of its runs.  GHC HEAD 10.1.20261120 (2027-01-01) then took 1.05 to 1.08
+-- times the instructions to compile the specialisation benchmark's module of
+-- operations on Shaped arrays, cut to the rows of pad, of the concatenations or
+-- of rerank and rerank2.
+--
+-- 'genericConcatPadN', 'genericUnsafeConcatViewsN' and 'padCopyT' must not be
+-- inlined so late.  When they were inlined from phase 1 on, their lists did not
+-- fuse with their folds, and pad of Storable and Unboxed arrays ran up to 3
+-- times the instructions.
+{-# INLINE [0] writeViewT #-}
 writeViewT :: (VG.Vector w a)
            => FillInto w a -> VG.Mutable w s a -> Int -> Int -> ShapeL -> T w a
            -> Int -> ST s Int

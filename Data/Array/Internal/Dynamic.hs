@@ -28,8 +28,9 @@
 -- The structural operations here have no constraint on the element that a
 -- client could specialise them on.  The copies that this module makes of the
 -- INLINABLE functions it calls, for the vector type only, are therefore their
--- specialisations.  Only -fpolymorphic-specialisation makes them, and it is off
--- by default before GHC 10.0.
+-- specialisations.  Except for the fills that have a SPECIALISE pragma, only
+-- -fpolymorphic-specialisation makes them, and it is off by default before GHC
+-- 10.0.
 --
 -- GHC turned polymorphic specialisation off by default, and
 -- added the flag, after wrong results at run time, such as
@@ -205,6 +206,16 @@ instance Vector V.Vector where
 fillIntoB :: Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
           -> ST s ()
 fillIntoB !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 5 ax ao v out p
+
+-- The rule that this pragma makes is for clients.  'writeViewT' is inlined
+-- after GHC's specialiser has run, so the specialiser does not see the call of
+-- the fill in 'fillIntoB'.  Without the rule that call stayed overloaded, and
+-- pad of large boxed arrays ran up to 6.5 times the instructions on GHC HEAD
+-- 10.1.20261120 (2027-01-01).  With 'fillIntoB' NOINLINE instead, each view of
+-- a small boxed array that is filled took 9 to 11 more instructions, for one
+-- more call.
+{-# SPECIALISE genericUnsafeFillStridedInto
+  :: Int -> Axes -> Int -> V.Vector a -> MV.MVector s a -> Int -> ST s () #-}
 
 -- Reduce the elements of an array at the indices [i .. hi - 1] to normal form.
 -- The function is recursive, so that its loop is compiled separately.
