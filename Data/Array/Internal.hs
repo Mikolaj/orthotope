@@ -2812,6 +2812,20 @@ indexT _ _ = error "indexT: violated contract: rank 0"
 stretchT :: [Bool] -> T v a -> T v a
 stretchT bs (T ss o v) = T (zipWith (\ b s -> if b then 0 else s) bs ss) o v
 
+-- The view with its outermost strides multiplied by the given numbers, in
+-- order, and the rest unchanged.
+{-# INLINE strideT #-}
+strideT :: [Int] -> T v a -> T v a
+strideT ts (T ss o v) = T (go ts ss) o v
+  where go (t : ts') (s : ss') = let !x = t * s in x : go ts' ss'
+        go _ ss' = ss'
+
+-- The view of rank 1 or more stretched along its outermost dimension, of extent
+-- 1, by setting its stride to 0.
+{-# INLINE stretchOuterT #-}
+stretchOuterT :: T v a -> T v a
+stretchOuterT (T ss o v) = T (0 : drop 1 ss) o v
+
 -- Map over the array elements.  A view that skips elements is mapped
 -- without its broadcast dimensions, which then repeat the result.
 -- Future TODO: a view that skips elements and reads others more than once, as

@@ -234,8 +234,7 @@ stretch sh (A sh' vs) | Just bs <- str sh sh' = A sh $ stretchT bs vs
 stretchOuter :: (HasCallStack) => Int -> Array v a -> Array v a
 stretchOuter s (A (1:sh) vs)
   | badShape (s:sh) = error $ "stretchOuter: bad shape " ++ show (s:sh)
-  | otherwise =
-      A (s:sh) $ stretchT (True : map (const False) (strides vs)) vs
+  | otherwise = A (s:sh) $ stretchOuterT vs
 stretchOuter _ (A sh _) =
   error $ "stretchOuter: needs outermost dimension of size 1 " ++ show sh
 
@@ -487,14 +486,14 @@ window aws (A ash (T ss o v))
 -- O(1) time.
 {-# INLINE stride #-}
 stride :: HasCallStack => [Int] -> Array v a -> Array v a
-stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
-  A rsh (T (zipWith (*) (ats ++ repeat 1) ss) o v)
+stride ats (A ash at) = length rsh `seq` A rsh (strideT ats at)  -- check now
   where rsh = str ats ash
         str (t:ts) (s:sh) | t <= 0 =
                               error $ "stride: non-positive stride " ++ show ats
                           | otherwise =
                               -- s / t rounded up, without overflow
-                              negate (negate s `div` t) : str ts sh
+                              let !e = negate (negate s `div` t)
+                              in  e : str ts sh
         str [] sh = sh
         str _ _ = error $ "stride: rank mismatch " ++ show (ats, ash)
 

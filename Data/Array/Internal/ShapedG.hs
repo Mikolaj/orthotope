@@ -247,7 +247,7 @@ stretchOuter :: forall s sh v a . (KnownNat s, Shape sh) =>
                 Array (1 : sh) v a -> Array (s : sh) v a
 -- the result's size checked now; see natT
 stretchOuter (A vs) = sizeT @(s : sh) `seq`
-                      A $ stretchT (True : map (const False) (strides vs)) vs
+                      A $ stretchOuterT vs
 
 -- | Convert a value to a scalar (rank 0) array.
 -- O(1) time.
@@ -491,9 +491,9 @@ window (A (T ss o v)) = sizeT @sh' `seq`
 stride :: forall ts sh' sh v a .
           (Stride ts sh sh', Shape ts) =>
           Array sh v a -> Array sh' v a
-stride (A (T ss o v)) =
+stride (A t) =
   foldr seq () ats `seq`  -- check now
-  A (T (zipWith (*) (ats ++ repeat 1) ss) o v)
+  A (strideT ats t)
   where ats = listP (Proxy :: Proxy ts)
 
 -- | Rotate the array k times along the d'th dimension.
