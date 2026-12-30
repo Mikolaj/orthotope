@@ -2858,7 +2858,9 @@ strictlyAscending :: [Int] -> Bool
 strictlyAscending (x : xs@(y : _)) = x < y && strictlyAscending xs
 strictlyAscending _ = True
 
--- Zip two arrays with a function.
+-- Zip two arrays with a function.  Each branch returns an empty array directly
+-- instead of leaving it to the last one, because on a Shaped array each test on
+-- the way is a top-level constant entered at every call.
 {-# INLINE zipWithT #-}
 zipWithT :: (Vector v, VecElem v a, VecElem v b, VecElem v c) =>
             ShapeL -> (a -> b -> c) -> T v a -> T v b -> T v c
@@ -2867,19 +2869,21 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
     (1, 1) | 0 `notElem` sh ->
       -- If both vectors have length 1, then it's a degenerate case and it's
       -- better to operate on the single element directly, unless the view is
-      -- empty and the element lies outside it.  The two cases below leave such
-      -- a view to the last one too.  'vUnsafeWithElem' reads the elements, so
-      -- that the result keeps neither vector alive.
+      -- empty and the element lies outside it.  'vUnsafeWithElem' reads the
+      -- elements, so that the result keeps neither vector alive.
       vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
         T ss 0 $ vSingleton $ f x y
+           | otherwise -> emptyT sh
     (1, _) | 0 `notElem` sh ->
       -- First vector has length 1, so use a map instead.
       vUnsafeWithElem v 0 $ \ x ->
         let g = (x `f`) in convertT sh (vMap g) (vMapStridedLate g) t'
+           | otherwise -> emptyT sh
     (_, 1) | 0 `notElem` sh ->
       -- Second vector has length 1, so use a map instead.
       vUnsafeWithElem v' 0 $ \ y ->
         let g = (`f` y) in convertT sh (vMap g) (vMapStridedLate g) t
+           | otherwise -> emptyT sh
     (_, _) -> case product sh of  -- the branches above do not use the size
       !l | l > 0
          , Just cv <- routeSliceT sh l t, Just cv' <- routeSliceT sh l t' ->
