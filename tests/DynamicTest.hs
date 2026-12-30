@@ -338,15 +338,17 @@ test = testGroup "Dynamic" $
       -- conversion, and rows longer by one.
       mapA_4 = sequence_
         [ do assertEqual ("mapA " ++ show n) (map succ l) (toList (mapA succ x))
-             assertEqual ("convert " ++ show n) [l, l, l, l]
+             assertEqual ("convert " ++ show n) [l, l, l, l, l, l]
                [ DU.toList (convert x), DS.toList (convert x)
-               , toList (convert u :: Array Int), DS.toList (convert u) ]
+               , toList (convert u :: Array Int), DS.toList (convert u)
+               , toList (convert s :: Array Int), DU.toList (convert s) ]
         | n <- [6, 7, 16, 17]
         , let rows = [(0, 3), (1, n)]
               a = fromList [3, 19] [1 .. 57 :: Int]
               x = slice rows a
               l = toList x
-              u = DU.slice rows (convert a) ]
+              u = DU.slice rows (convert a)
+              s = DS.slice rows (convert a) ]
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       -- An unforced element of a zip holds the elements it is made from, but

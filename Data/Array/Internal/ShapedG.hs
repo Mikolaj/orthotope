@@ -423,8 +423,11 @@ concatOuter :: forall m n sh v a .
                [Array (n ': sh) v a] -> Array (m ': sh) v a
 concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
                | n > 0, (k, 0) <- s `quotRem` n =
-                 unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(m ': sh))
-                   $ counted k as
+                 -- The vector instances raise the error of a wrong count as
+                 -- they build the vector, and the list instance when the
+                 -- vector's length is forced.
+                 let v = vUnsafeConcatViewsN (sizeT @(m ': sh)) $ counted k as
+                 in  vLength v `seq` unsafeFromVector v
                -- fromVector, because GHC floats it out here as a constant,
                -- while unsafeFromVector's T was built at each call, 32 bytes at
                -- the empty size on GHC HEAD 10.1.20261019 (2026-10-23).

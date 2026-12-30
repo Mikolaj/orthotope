@@ -20,9 +20,9 @@
 -- instances of Vector.  The elements are Ints, and at Storable and Unboxed also
 -- Word8s.  The random views of the dynamic test modules become Shaped arrays of
 -- their shapes.  Shaped operations, with their arguments fixed in the types,
--- run on arrays of one shape in several layouts.  fromVector's own check is
--- tested too.  No property checks the Arbitrary instance, whose arrays have by
--- construction the size that their type gives.
+-- run on arrays of one shape in several layouts.  The checks of fromVector and
+-- concatOuter are tested too.  No property checks the Arbitrary instance, whose
+-- arrays have by construction the size that their type gives.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I
@@ -71,6 +71,7 @@ backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
 backend n = testGroup n $
   testPropertyN "prop_views" (prop_views @v @a)
   : testPropertyN "prop_fromVector" (prop_fromVector @v @a)
+  : testProperty "prop_concatOuterCount" (prop_concatOuterCount @v @a)
   : [ testProperty on (prop_op f g) | (on, f, g) <- ops @v @a ]
 
 -- A random view, as a Shaped array of its shape, gives what it gives as a
@@ -344,3 +345,15 @@ prop_fromVector =
                   (SG.fromVector (I.vFromList ys) :: SG.Array sh v a)
   in  obs s === (sh, xs) .&&. obs (SG.force s) === (sh, xs)
       .&&. conjoin (map wrongSize (wrongLengths xs))
+
+-- concatOuter fails on one array too few or too many.  The list instance finds
+-- a wrong count only at the end of its list.
+prop_concatOuterCount :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                         Property
+prop_concatOuterCount = once $ wrongCount 1 .&&. wrongCount 3
+  where
+    wrongCount c =
+      failsWith ("concatOuter: outer extent mismatch ("
+                 ++ show (replicate c (2 :: Int)) ++ ",4)")
+                (SG.concatOuter (replicate c a) :: SG.Array '[4,3] v a)
+    a = SG.constant 0 :: SG.Array '[2,3] v a
