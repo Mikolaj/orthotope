@@ -3017,9 +3017,10 @@ reverseT rs sh (T ats ao v) = T rts ro v
         -- The second bang, which -Wredundant-bang-patterns reports, keeps
         -- the two equations in one match group, as at 'absAxesAndStartT'.
         rev !_ [] [] = (ao, [])
-        rev !r (m:ms) (t:ts) | r `elem` rs = (o + (m-1)*t, -t : ts')
-                             | otherwise   = (o,            t : ts')
-          where (o, ts') = rev (r+1) ms ts
+        rev !r (m:ms) (t:ts) = case rev (r+1) ms ts of
+          (!o, ts') | r `elem` rs -> let !o' = o + (m-1)*t; !t' = -t
+                                     in  (o', t' : ts')
+                    | otherwise   -> (o, t : ts')
         rev _ _ _ =
           error "checkedT: violated contract: not one stride per dimension"
 
