@@ -247,7 +247,9 @@ instance Vector V.Vector where
 -- position as fast as into a separate buffer.
 -- INLINABLE: with INLINE, GHC HEAD 10.1.20261120 (2026-12-30) allocated 1.9%
 -- more when it compiled this module and RankedS, and pad and the concatenations
--- ran the same instructions.
+-- ran the same instructions.  Now that 'writeViewT' is inlined in the last
+-- phase, INLINE would also hide the call of the fill from GHC's specialiser, as
+-- told at the SPECIALISE pragma in Data.Array.Internal.Dynamic.
 {-# INLINABLE fillIntoS #-}
 fillIntoS :: Unbox a
           => Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int

@@ -235,6 +235,16 @@ fillIntoB :: Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
           -> ST s ()
 fillIntoB !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 5 ax ao v out p
 
+-- The rule that this pragma makes is for clients.  'writeViewT' is inlined
+-- after GHC's specialiser has run, so the specialiser does not see the call of
+-- the fill in 'fillIntoB'.  Without the rule that call stayed overloaded, and
+-- pad of large boxed arrays ran up to 6.5 times the instructions on GHC HEAD
+-- 10.1.20261120 (2026-12-30).  With 'fillIntoB' NOINLINE instead, each view of
+-- a small boxed array that is filled took 10 more instructions, for one more
+-- call.
+{-# SPECIALISE genericUnsafeFillStridedInto
+  :: Int -> Axes -> Int -> V.Vector a -> MV.MVector s a -> Int -> ST s () #-}
+
 -- Reduce the elements of an array at the indices [i .. hi - 1] to normal form.
 -- The function is recursive, so that its loop is compiled separately.
 {-# INLINABLE rnfArrayFrom #-}
