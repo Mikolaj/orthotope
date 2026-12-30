@@ -2069,16 +2069,18 @@ unorderedRouteT sh !l (T ats ao _) = case axes of
 -- The canonical axes of a view and its lowest offset, for the consumers
 -- that may skip an element they have already read: 'allSameT', 'maximumT',
 -- 'minimumT', 'anyT', 'allT' and 'rnfViewT'.  They differ from the axes of
--- 'unorderedRouteT' in that the axes of stride 0 are left out, because they
--- only repeat what the others reach.  An extent of 0 ends the walk with
--- 'noCells', so that the callers need not compute the product of the shape.
+-- 'unorderedRouteT' in two ways.  The axes of stride 0 are left out, because
+-- they only repeat what the others reach.  Two axes that overlap, as those
+-- of a window do, are made one if the inner stride divides the outer one
+-- ('secondAxisT', 'mergeCellsT').  An extent of 0 ends the walk with 'noCells',
+-- so that the callers need not compute the product of the shape.
 --
--- The first two axes are arguments of one function each, and the result for
--- a view of two axes that merge is returned before a list of them is built.
--- Other axes go to 'sortAxesT'.  Compared with the route that this replaced, on
--- GHC HEAD 10.1.20261120 (2026-12-28), maximumA of a view of one or two axes
--- that merge ran up to 193 fewer instructions a call and allocated 48 to 120
--- fewer bytes.
+-- The first two axes are arguments of one function each, and the result for a
+-- view of two axes is returned before a list of them is built.  Any further
+-- axes go to the loop of 'sortAxesT'.  Compared with the route that this
+-- replaced, on GHC HEAD 10.1.20261120 (2026-12-28), maximumA of a view of one
+-- or two axes that merge ran up to 193 fewer instructions a call and allocated
+-- 48 to 120 fewer bytes.
 {-# INLINE cellAxesT #-}
 cellAxesT :: ShapeL -> T v a -> (Axes, Int)
 cellAxesT sh (T ats ao _) = firstAxisT ao ats sh
@@ -2106,8 +2108,16 @@ secondAxisT t m off (st : sts) (n : ns)
     two !s !o = case ns of
       [] | t == n * s -> (Axes s (m * n) (InnerFirst []), o)
          | s == m * t -> (Axes t (m * n) (InnerFirst []), o)
-         | !sorted <- sortAxesT (Axis s n) [] [Axis t m] -> (sorted, o)
+         | s <= t -> pair s n t m
+         | otherwise -> pair t m s n
       _ -> furtherAxesT (Axis s n) [Axis t m] o sts ns
+      where
+        -- The two axes, the inner one first, or one axis if they overlap and
+        -- the inner stride divides the outer one.
+        pair !si !ni !so !no
+          | so < ni * si, (!q, 0) <- so `quotRem` si =
+              (Axes si (ni + q * (no - 1)) (InnerFirst []), o)
+          | otherwise = (Axes si ni (InnerFirst [Axis so no]), o)
 secondAxisT t m off _ _ = (Axes t m (InnerFirst []), off)
 
 furtherAxesT :: Axis -> [Axis] -> Int -> [Int] -> ShapeL -> (Axes, Int)
@@ -2119,7 +2129,7 @@ furtherAxesT a axes off (st : sts) (n : ns)
       furtherAxesT (Axis (negate st) n) (a : axes) (off + (n - 1) * st) sts ns
   | otherwise = furtherAxesT a axes off sts ns
 furtherAxesT a axes off _ _ = (sorted, off)
-  where !sorted = sortAxesT a [] axes
+  where !sorted = sortAxesWith mergeCellsT a [] axes
 
 -- What 'cellAxesT' returns for a view of no elements, and only for such a view:
 -- an innermost extent of 0.
@@ -2141,11 +2151,17 @@ noCells = (Axes 1 0 (InnerFirst []), 0)
 -- which meets the axes outermost first and puts each at the end, ran 111 to 697
 -- more instructions than 'sortBy' on views of rank 5 to 7.
 sortAxesT :: Axis -> [Axis] -> [Axis] -> Axes
-sortAxesT h !rest (x : xs)
-  | GT <- byStrideRank x h = sortAxesT h (insertAxis x rest) xs
-  | otherwise = sortAxesT x (h : rest) xs
-sortAxesT (Axis st n) rest [] =
-  canonicalizeSortedT rest (Axes st n (InnerFirst []))
+sortAxesT h rest xs = sortAxesWith canonicalizeSortedT h rest xs
+
+-- 'sortAxesT' with a given merge loop at the end.  INLINE, so that each merge
+-- loop gets a copy of this one.
+{-# INLINE sortAxesWith #-}
+sortAxesWith :: ([Axis] -> Axes -> Axes) -> Axis -> [Axis] -> [Axis] -> Axes
+sortAxesWith merge = go
+  where go h !rest (x : xs)
+          | GT <- byStrideRank x h = go h (insertAxis x rest) xs
+          | otherwise = go x (h : rest) xs
+        go (Axis st n) rest [] = merge rest (Axes st n (InnerFirst []))
 
 insertAxis :: Axis -> [Axis] -> [Axis]
 insertAxis x (y : ys)
@@ -2167,6 +2183,22 @@ canonicalizeSortedT (Axis st n : ps)
 canonicalizeSortedT [] (Axes 0 nHead (InnerFirst (Axis st1 n1 : outer))) =
   Axes st1 n1 (InnerFirst (Axis 0 nHead : outer))
 canonicalizeSortedT [] axes = axes
+
+-- The merge loop of 'cellAxesT', whose strides are above 0.  It also makes one
+-- axis of two that overlap, if the outer stride is a multiple of the inner one,
+-- so that each element the two reach is reached once.  Two axes overlap if the
+-- outer stride is less than the stride of the inner axis times its extent.  The
+-- new axis reaches further than the inner one did, so it is tried again against
+-- the axis outside it.
+mergeCellsT :: [Axis] -> Axes -> Axes
+mergeCellsT (Axis t n : ps) (Axes s m (InnerFirst outer))
+  | s == n * t = mergeCellsT ps (Axes t (n * m) (InnerFirst outer))
+  | s < n * t, (!q, 0) <- s `quotRem` t, !l <- n + q * (m - 1) = case outer of
+      Axis u k : rest ->
+        mergeCellsT (Axis t l : ps) (Axes u k (InnerFirst rest))
+      [] -> mergeCellsT ps (Axes t l (InnerFirst []))
+  | otherwise = mergeCellsT ps (Axes t n (InnerFirst (Axis s m : outer)))
+mergeCellsT [] axes = axes
 
 -- The dispatch of 'unorderedRouteT', piece by piece.
 --
