@@ -75,8 +75,9 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (Axes, None, ReadMode(..), ShapeL, Vector(..),
-                            genericConcatPadN, genericMapStrided,
-                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
+                            genericConcatPadN, genericFoldlFrom,
+                            genericMapStrided, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, genericZipLoop,
                             genericZipWith, genericZipWith3, genericZipWith4,
                             genericZipWith5, rnfViewT)
@@ -134,10 +135,16 @@ instance Vector V.Vector where
   vSlice = V.slice
   {-# INLINE vUnsafeSlice #-}
   vUnsafeSlice = V.unsafeSlice
+  -- vSum and vProduct fold over the indices and read each element as stored.
+  -- With vector's sum and product, which return a boxed result here, the loop
+  -- of 'foldNumT' over the copies of a repeated run checked the heap at each
+  -- copy (https://gitlab.haskell.org/ghc/ghc/-/work_items/25642), and productA
+  -- of a large broadcast array ran 1.3 times the instructions on GHC HEAD
+  -- 10.1.20261120 (2026-12-30).
   {-# INLINE vSum #-}
-  vSum = V.sum
+  vSum = genericFoldlFrom ReadAsStored 0 (+) 0
   {-# INLINE vProduct #-}
-  vProduct = V.product
+  vProduct = genericFoldlFrom ReadAsStored 0 (*) 1
   {-# INLINE vMaximum #-}
   vMaximum = V.maximum
   {-# INLINE vMinimum #-}
