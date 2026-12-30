@@ -239,6 +239,9 @@ instance Vector V.Vector where
 -- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
 -- used: a Storable mutable vector has no offset, so the walk writes at a given
 -- position as fast as into a separate buffer.
+-- INLINABLE: with INLINE, GHC HEAD 10.1.20261120 (2026-12-30) allocated 1.9%
+-- more when it compiled this module and RankedS, and pad and the concatenations
+-- ran the same instructions.
 {-# INLINABLE fillIntoS #-}
 fillIntoS :: Unbox a
           => Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int

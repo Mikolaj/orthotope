@@ -415,8 +415,8 @@ class Vector v where
   -- by 'vReplicate' and each view by 'toVectorT' and concatenates them.
   -- The vector instances write the blocks and the views into the result by
   -- 'genericConcatPadN'.  A view that is not one slice is filled in place,
-  -- except at boxed and Unboxed elements when it has no runs long enough to
-  -- copy whole.  Such a view is filled into a separate vector and copied in.
+  -- except at Unboxed elements when it has no runs long enough to copy whole.
+  -- Such a view is filled into a separate vector and copied in.
   vConcatPadN :: (VecElem v a)
               => Int -> a -> [Either Int (ShapeL, T v a)] -> v a
   {-# INLINE vConcatPadN #-}
@@ -2035,11 +2035,11 @@ genericUnsafeConcatN n vs = VG.create $ do
 type FillInto w a =
   forall s. Axes -> Int -> Int -> w a -> VG.Mutable w s a -> Int -> ST s ()
 
--- The fill into a buffer for boxed and Unboxed vectors, whose mutable vectors
--- have an offset.  A view of runs of copyRun elements or more is copied run
--- by run into the buffer, and any other is filled into a separate vector and
--- copied in.  When such a view was filled in directly, at an offset, pad of the
--- outer dimension of a large strided view of Unboxed Doubles ran 1.35 times the
+-- The fill into a buffer for Unboxed vectors, whose mutable vectors have an
+-- offset.  A view of runs of copyRun elements or more is copied run by run
+-- into the buffer, and any other is filled into a separate vector and copied
+-- in.  When such a view was filled in directly, at an offset, pad of the outer
+-- dimension of a large strided view of Unboxed Doubles ran 1.35 times the
 -- instructions, and of a broadcast one 1.29 times, on GHC HEAD 10.1.20261019
 -- (2026-10-23).
 {-# INLINE genericFillInto #-}
