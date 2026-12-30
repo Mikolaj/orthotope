@@ -18,7 +18,6 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE TypeOperators #-}
 module Data.Array.Convert(Convert(..)) where
-import Control.Monad.ST (runST)
 import Data.Proxy
 import qualified Data.Vector as V
 import qualified Data.Vector.Generic as VG
@@ -49,21 +48,40 @@ import qualified Data.Array.Internal.ShapedU as SU
 {-# INLINE fromStorable #-}
 fromStorable :: (VS.Storable a, VG.Vector w a) => VS.Vector a -> w a
 fromStorable v =
-  runST (VG.generateM (VS.length v) (\ i -> return $! VS.unsafeIndex v i))
+  I.genericZipLoop (VS.length v) (\ i -> return $! VS.unsafeIndex v i)
 
--- A view converted between the vector package's boxings.
+-- The walk of a view that has no range, inlined from GHC's phase 1 on, like
+-- 'I.vMapStridedLate', for the same reasons.  Inlined from the first phase on,
+-- it made GHC HEAD 10.1.20261120 (2026-12-28) allocate 1.2 times as much to
+-- compile this module.
+{-# INLINE [1] walkT #-}
+walkT :: (VG.Vector v a, VG.Vector w b)
+      => I.ReadMode -> (Int -> Int -> Bool) -> (a -> b) -> [Int] -> I.T v a
+      -> w b
+walkT = I.genericMapStrided
+
+-- Convert a view between the boxings of the vector package, reading its
+-- elements as stored.  A view that has a range goes through vector's convert,
+-- and any other is walked.  One loop writes the rows short enough for it to be
+-- faster: of up to 6 elements from a boxed vector and up to 16 from an Unboxed
+-- one into a boxed one.  From an Unboxed one into a Storable one it is faster
+-- at every length, but the limit stays 16 for simplicity.
 {-# INLINE boxingT #-}
 boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
             I.Vector w, I.VecElem w a)
         => [Int] -> I.T v a -> I.T w a
-boxingT sh = I.convertT sh V.convert (\ sh' t -> V.convert (I.toVectorT sh' t))
+boxingT sh t@(I.T _ _ v) =
+  I.convertT sh V.convert (walkT I.ReadAsStored short id) t
+  where short n _ = n <= (if I.vLazyElems v then 6 else 16)
 
--- A Storable view converted to one of another boxing, by 'fromStorable'.
+-- Convert a Storable view to a boxed or an Unboxed one, reading each element
+-- before it is stored, as 'fromStorable' does.  One loop writes the rows of up
+-- to 16 elements, as it does from an Unboxed vector.
 {-# INLINE fromStorableT #-}
 fromStorableT :: (VS.Storable a, VG.Vector w a, I.Vector w, I.VecElem w a)
               => [Int] -> I.T VS.Vector a -> I.T w a
 fromStorableT sh =
-  I.convertT sh fromStorable (\ sh' t -> fromStorable (I.toVectorT sh' t))
+  I.convertT sh fromStorable (walkT I.ReadForced (\ n _ -> n <= 16) id)
 
 class Convert a b where
   -- | Convert between two array types.

@@ -57,11 +57,12 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
                             genericAny, genericConcatPadN, genericFillInto,
-                            genericFoldlStored, genericMap, genericMaximum,
-                            genericMinimum, genericUnsafeConcatN,
-                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
-                            genericZipLoop, genericZipWith, genericZipWith3,
-                            genericZipWith4, genericZipWith5)
+                            genericFoldlStored, genericMap, genericMapStrided,
+                            genericMaximum, genericMinimum,
+                            genericUnsafeConcatN, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided, genericZipLoop,
+                            genericZipWith, genericZipWith3, genericZipWith4,
+                            genericZipWith5)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -104,6 +105,9 @@ instance Vector V.Vector where
   vZipWith4 = genericZipWith4
   {-# INLINE vZipWith5 #-}
   vZipWith5 = genericZipWith5
+  -- For the limit of 256 elements, see 'genericMapStrided'.
+  {-# INLINE vMapStrided #-}
+  vMapStrided = genericMapStrided ReadAsStored (\ n _ -> n < 256)
   {-# INLINE vAppend #-}
   vAppend = (V.++)
   {-# INLINE vConcat #-}

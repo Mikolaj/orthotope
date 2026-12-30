@@ -188,8 +188,8 @@ class Vector v where
   vUnsafeWithElem v i k = k (vUnsafeIndex v i)
 
   -- | Whether reading an element can evaluate it.  That is so at a boxed
-  -- vector, whose elements can be stored unevaluated.  'reduceT' and
-  -- 'foldCellsT' choose their loops by it.  The other instances have the
+  -- vector, whose elements can be stored unevaluated.  Several operations
+  -- choose the forms of their loops by it.  The other instances have the
   -- default, False, even the list instance, although the elements of a list can
   -- be unevaluated too.
   vLazyElems :: v a -> Bool
@@ -253,6 +253,14 @@ class Vector v where
     -> T v d -> T v e -> v f
   {-# INLINE vZipWith5Strided #-}
   vZipWith5Strided = genericZipWith5Strided ReadAsStored
+
+  -- | Map a view, given as its shape and T, into a vector in row-major order.
+  -- The default maps the vector that 'toVectorT' returns.  The vector instances
+  -- walk the view by 'genericMapStrided', without that intermediate vector.
+  vMapStrided :: (VecElem v a, VecElem v b)
+              => (a -> b) -> ShapeL -> T v a -> v b
+  {-# INLINE vMapStrided #-}
+  vMapStrided f sh t = vMap f (toVectorT sh t)
 
   -- | The empty vector.  The default is 'emptyVector', and the boxed, Storable
   -- and Unboxed vector instances all use it.
@@ -2636,6 +2644,106 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
     _ -> () <$ go [] [] [] [] [] [] o1 o2 o3 o4 o5 0 1 0 0 0 0 0
   return out
 
+-- Map a view, given as its shape and T, into a vector in row-major order, by
+-- one walk like that of 'genericZipWithStrided'.  Both vectors are of the
+-- vector package, possibly of two types: 'vMapStrided' and the conversions
+-- between the vector types use this.  The read mode is 'ReadForced' only for a
+-- view of a Storable vector, and only there does one counter over slices walk a
+-- run of stride 1, because the addresses of those slices include their offsets.
+-- On GHC HEAD 10.1.20261019 (2026-10-23), on views of [400, 500], that loop
+-- took 11% more instructions on runs at Unboxed elements, whose slices keep
+-- their offsets apart.  At boxed elements the loop was one more application of
+-- f, which kept f out of line everywhere, so that every view took 1 to 7% more,
+-- even those that 'vMap' maps; with -fspec-constr too (2026-10-24).  The zips
+-- have that loop at every kind of element, because Unboxed zips took up to 1.47
+-- times the instructions without it.
+--
+-- The function rows walks the last two dimensions, whose extents and strides it
+-- takes as Ints, so no list is taken apart to write a row.  A single row has an
+-- outer extent of 1.  The function blocks walks the dimensions outside them,
+-- and a view of one or two dimensions is written without it.  Only rows applies
+-- f: when two functions did, GHC no longer inlined f, and boxed maps ran 6 more
+-- instructions an element (GHC HEAD 10.1.20261120, 2026-12-30).
+--
+-- If oneLoop of the extent and the stride of the innermost dimension is
+-- True, one loop writes the rows of the last two dimensions, with the
+-- element loop inside.  Otherwise each row is a call of rows, which costs
+-- 40 to 45 instructions.  If no element is evaluated or allocated, the one
+-- loop is faster at rows of any length, except long rows of stride 1 under
+-- 'ReadForced', which the walk reads as slices.  If the read of an element
+-- or its result is a call or an allocation, the one loop takes 2 to 5 more
+-- instructions an element, because GHC then reloads all that the loop keeps,
+-- including the rows' variables.  It is then faster only up to some length of
+-- the rows, 8 to 22 elements in the maps and conversions of the specialisation
+-- benchmark (GHC HEAD 10.1.20261120, 2026-12-30).
+--
+-- The Storable and Unboxed instances cannot tell a function that GHC does not
+-- know, whose every application is such a call, from a known one.  They write
+-- rows of 256 or more elements by a call each.  At rows of 500 elements, that
+-- saves 5 to 10% of the instructions with an unknown function and costs 1% with
+-- a known one.
+{-# INLINE genericMapStrided #-}
+genericMapStrided :: (VG.Vector v a, VG.Vector w b)
+                  => ReadMode -> (Int -> Int -> Bool) -> (a -> b) -> ShapeL
+                  -> T v a -> w b
+genericMapStrided mode oneLoop f sh (T ss1 o1 v1) = VG.create $ do
+  out <- VGM.unsafeNew (product sh)
+  let rows !p1 !pos !n !t1 !m !u1
+        | ReadForced <- mode, n == 1, u1 == 1 =
+            let !s1 = VG.unsafeSlice p1 m v1
+                !so = VGM.unsafeSlice pos m out
+                unit !k | k >= m = return (pos + m)
+                        | otherwise = do
+                            x1 <- readAtT mode s1 k
+                            VGM.unsafeWrite so k (f x1)
+                            unit (k + 1)
+            in  unit 0
+        | n == 1 =
+            let !oEnd = pos + m
+                inner !o !q1
+                  | o >= oEnd = return o
+                  | otherwise = do
+                      x1 <- readAtT mode v1 q1
+                      VGM.unsafeWrite out o (f x1)
+                      inner (o + 1) (q1 + u1)
+            in  inner pos p1
+        | oneLoop m u1 =
+            let !end = pos + n * m
+                !back = t1 - m * u1
+                stepRows !q !o
+                  | o >= end = return o
+                  | otherwise = inner (o + m) o q
+                inner !oEnd !o !q1
+                  | o >= oEnd = stepRows (q1 + back) o
+                  | otherwise = do
+                      x1 <- readAtT mode v1 q1
+                      VGM.unsafeWrite out o (f x1)
+                      inner oEnd (o + 1) (q1 + u1)
+            in  stepRows p1 pos
+        | otherwise = outer n p1 pos
+        where outer !k !q1 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- rows q1 o 1 0 m u1
+                    outer (k - 1) (q1 + t1) o'
+      blocks [] _ !p1 !pos !n !t1 !m !u1 = rows p1 pos n t1 m u1
+      blocks (!m2 : ns) (!u2 : ts1) !p1 !pos !n !t1 !m !u1 = outer n p1 pos
+        where outer !k !q1 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- blocks ns ts1 q1 o m u1 m2 u2
+                    outer (k - 1) (q1 + t1) o'
+      blocks _ _ _ _ _ _ _ _ = badStrides
+      badStrides = error $ "genericMapStrided: violated contract: "
+                           ++ "not one stride per dimension"
+  _ <- case (sh, ss1) of
+    ([], _) -> rows o1 0 1 0 1 0
+    ([!m], !u1 : _) -> rows o1 0 1 0 m u1
+    ([!n, !m], !t1 : (!u1 : _)) -> rows o1 0 n t1 m u1
+    (!n : (!m : ns), !t1 : (!u1 : ts1)) -> blocks ns ts1 o1 0 n t1 m u1
+    _ -> badStrides
+  return out
+
 -- The empty vector, which is the class default of 'vEmpty'.
 emptyVector :: VG.Vector v a => v a
 emptyVector = VG.empty
@@ -2671,15 +2779,34 @@ stretchT bs (T ss o v) = T (zipWith (\ b s -> if b then 0 else s) bs ss) o v
 -- vector.  Otherwise build the view whole, as now.
 {-# INLINE mapT #-}
 mapT :: (Vector v, VecElem v a, VecElem v b) => ShapeL -> (a -> b) -> T v a -> T v b
-mapT sh f t = convertT sh (vMap f) (\ rsh r -> vMap f (toVectorT rsh r)) t
+mapT sh f t = convertT sh (vMap f) (vMapStrided f) t
+
+-- 'vMapStrided' inlined from GHC's phase 1 on, for the two maps of 'zipWithT',
+-- beside its zip.  With 'mapT' there, GHC HEAD 10.1.20261120 (2026-12-28)
+-- allocated 0.5 to 2.2% more to compile each module of arrays of one boxing.
+-- When this and 'walkT' of Data.Array.Convert were inlined in the last phase,
+-- 0, GHC allocated 7% more to compile the specialisation benchmark's rows of
+-- Dynamic and Ranked arrays, in its Called Arity analysis.
+--
+-- Not for a map whose function may be a literal, as that of mapA.  GHC floats
+-- the literal to the top level while the walk is still a call, and each
+-- element of a boxed result is then a thunk that calls it, which ran 6 more
+-- instructions an element in the specialisation benchmark's fmap.  'convertT'
+-- must not be inlined so late either: what a Shaped array's static shape
+-- determines is then computed at every call, up to 67 instructions a call in
+-- the benchmark's conversions.
+{-# INLINE [1] vMapStridedLate #-}
+vMapStridedLate :: (Vector v, VecElem v a, VecElem v b)
+                => (a -> b) -> ShapeL -> T v a -> v b
+vMapStridedLate = vMapStrided
 
 -- Convert the vector of an array.  If the view has a range ('readRangeT'),
--- the first given function converts only that part of the vector.  For any
--- other non-empty view, the second one takes the view without its broadcast
--- dimensions.  'mapT' is this with 'vMap', and with 'vMap' after 'toVectorT',
--- and the conversions between the boxings of the vector package use it too.
--- The future TODO at 'mapT' is about every use: a view that skips elements and
--- reads others more than once is built whole here.
+-- the first given function converts only that part of the vector.  For
+-- any other non-empty view, the second one walks the view without its
+-- broadcast dimensions.  'mapT' is this with 'vMap' and 'vMapStrided', and the
+-- conversions between the boxings of the vector package use it too.  The future
+-- TODO at 'mapT' is about every use: a view that skips elements and reads
+-- others more than once is built whole here.
 {-# INLINE convertT #-}
 convertT :: (Vector v, VecElem v a, Vector w, VecElem w b)
          => ShapeL -> (v a -> w b) -> (ShapeL -> T v a -> w b) -> T v a -> T w b
@@ -2740,10 +2867,12 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
         T ss 0 $ vSingleton $ f x y
     (1, _) | 0 `notElem` sh ->
       -- First vector has length 1, so use a map instead.
-      vUnsafeWithElem v 0 $ \ x -> mapT sh (x `f`) t'
+      vUnsafeWithElem v 0 $ \ x ->
+        let g = (x `f`) in convertT sh (vMap g) (vMapStridedLate g) t'
     (_, 1) | 0 `notElem` sh ->
       -- Second vector has length 1, so use a map instead.
-      vUnsafeWithElem v' 0 $ \ y -> mapT sh (`f` y) t
+      vUnsafeWithElem v' 0 $ \ y ->
+        let g = (`f` y) in convertT sh (vMap g) (vMapStridedLate g) t
     (_, _) -> case product sh of  -- the branches above do not use the size
       !l | l > 0
          , Just cv <- routeSliceT sh l t, Just cv' <- routeSliceT sh l t' ->
