@@ -301,13 +301,12 @@ class Vector v where
 
   -- | Concatenate vectors.  The contract is that the count given first, which
   -- every caller already has, is the sum of their lengths.  The default is
-  -- 'vConcat', which needs no count.  The Storable and Unboxed instances
-  -- override it with 'genericUnsafeConcatN', which allocates a buffer of that
-  -- length and copies each vector into it as the list yields it.  That function
-  -- checks the count only by assertions, which an optimised build drops unless
-  -- asserts are kept.  A call that breaks the contract then writes outside the
-  -- result or leaves part of it unwritten, which can corrupt memory.  The boxed
-  -- instance has the default out of line, and its comment says why.
+  -- 'vConcat', which needs no count.  The vector-backed instances override it
+  -- with 'genericUnsafeConcatN', which allocates a buffer of that length and
+  -- copies each vector into it as the list yields it.  That function checks the
+  -- count only by assertions, which an optimised build drops unless asserts are
+  -- kept.  A call that breaks the contract then writes outside the result or
+  -- leaves part of it unwritten, which can corrupt memory.
   vUnsafeConcatN :: (VecElem v a) => Int -> [v a] -> v a
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN _ = vConcat

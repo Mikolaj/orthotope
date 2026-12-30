@@ -78,8 +78,8 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 import Data.Array.Internal (Axes, None, ReadMode(..), ShapeL, Vector(..),
                             constantT, genericAll, genericAny,
                             genericConcatPadN, genericFoldlFrom,
-                            genericMapStrided, genericUnsafeConcatViewsN,
-                            genericUnsafeFillStrided,
+                            genericMapStrided, genericUnsafeConcatN,
+                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, rnfViewT)
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -187,17 +187,17 @@ instance Vector V.Vector where
   vUnsafeFillStrided axes !ao !l !v =
     case V.toArraySlice (genericUnsafeFillStrided 5 axes ao l v) of
       (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
-  -- vUnsafeConcatViewsN writes each view when the list yields it.
-  -- vUnsafeConcatN below first builds every vector and then copies them.
-  -- The two were compared on GHC HEAD 10.1.20261019 (2026-10-23), when
-  -- vUnsafeConcatViewsN still filled a view into a separate vector and copied
-  -- it in.  It ran 0.86 to 0.99 times the instructions on every concat row at
-  -- [3, 3].  But on rerank2 at [400, 500], which 'fillIntoB' does not change,
-  -- it ran 1.05 times the instructions.  According to callgrind, the collector
-  -- caused most of that excess.  A third form forced every view before the
-  -- first write.  Compared with vUnsafeConcatViewsN, that form ran 0.94 to 0.95
-  -- times the instructions at [400, 500] on rerank2's views other than the
-  -- dense one, but 1.07 to 1.16 times at [3, 3] on every row.
+  -- vUnsafeConcatViewsN writes each view when the list yields it.  The concat
+  -- of vector first builds every vector and then copies them.  The two were
+  -- compared on GHC HEAD 10.1.20261019 (2026-10-23), when vUnsafeConcatViewsN
+  -- still filled a view into a separate vector and copied it in.  It ran
+  -- 0.86 to 0.99 times the instructions on every concat row at [3, 3].  But
+  -- on rerank2 at [400, 500], which 'fillIntoB' does not change, it ran 1.05
+  -- times the instructions.  According to callgrind, the collector caused most
+  -- of that excess.  A third form forced every view before the first write.
+  -- Compared with vUnsafeConcatViewsN, that form ran 0.94 to 0.95 times the
+  -- instructions at [400, 500] on rerank2's views other than the dense one, but
+  -- 1.07 to 1.16 times at [3, 3] on every row.
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoB
   -- The arguments are named so that the out-of-line copy of this inlines the
@@ -209,17 +209,19 @@ instance Vector V.Vector where
     genericMapStrided ReadAsStored (\ n _ -> n <= 16) f sh t
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN fillIntoB
-  -- NOINLINE: inlined into rotate, as the default is, the loop of concat ran 3
-  -- more instructions a slice, up to 1.9% of rotate 1 2 of a view of 500 rows
-  -- of 2 elements, on GHC HEAD 10.1.20261120 (2026-12-29).
+  -- INLINE: with NOINLINE, on GHC HEAD 10.1.20261120 (2026-12-30), rotate of
+  -- small Dynamic and Ranked arrays ran up to 97 more instructions a call,
+  -- 5.5%.
   --
-  -- vUnsafeConcatN is vector's concat, as the default is.  Copying each vector
-  -- as the list yields it, as genericUnsafeConcatN does, on GHC HEAD took 0.95
-  -- to 1.28 times as long on boxed vectors of 500 elements or more at a 32 MB
-  -- allocation area, and ran 1.02 to 1.41 times the instructions.  On rows of 2
-  -- to 8 elements it took only 0.41 to 0.79 of the time.
-  {-# NOINLINE vUnsafeConcatN #-}
-  vUnsafeConcatN _ = vConcat
+  -- With vector's concat instead, out of line, rotate 1 2 of a view of 500 rows
+  -- of 2 elements ran 1.07 to 1.08 times the instructions there, and of small
+  -- arrays up to 1.05 times.  In pad and rerank, which once built each vector
+  -- when the list yielded it, vector's concat was faster on vectors of 500
+  -- elements or more: this function took up to 1.28 times as long at an
+  -- allocation area of 32 MB.  Only rotate calls this now, and its slices share
+  -- one vector.
+  {-# INLINE vUnsafeConcatN #-}
+  vUnsafeConcatN = genericUnsafeConcatN
 
 -- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
 -- used, because every view is filled in place.  A fill by 'genericFillInto'
