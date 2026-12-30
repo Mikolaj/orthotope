@@ -383,8 +383,8 @@ append a@(A ta) b@(A tb)
   | natT @m == 0 = A tb
   | natT @n == 0 = A ta
   | otherwise =
-    fromVector (vUnsafeConcatViewsN (sizeT @(m+n ': sh))
-                                    [viewOfA a, viewOfA b])
+    unsafeFromVector (vUnsafeConcatViewsN (sizeT @(m+n ': sh))
+                                          [viewOfA a, viewOfA b])
 
 -- | Concatenate a number of arrays into a single array.
 -- Fails if the outer extents of the arrays do not sum to that of the result.
@@ -397,11 +397,14 @@ concatOuter :: forall m n sh v a .
                 Shape sh) =>
                [Array (n ': sh) v a] -> Array (m ': sh) v a
 concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
+               -- fromVector, because GHC floats it out here as a constant,
+               -- while unsafeFromVector's T was built at each call, 32 bytes at
+               -- the empty size on GHC HEAD 10.1.20261019 (2026-10-23).
                | n == 0, s == 0 = fromVector vEmpty  -- empty for any count
                -- The arrays are counted first, no further than one past those
                -- that fit, because the list may be infinite.
                | n > 0, (k, 0) <- s `quotRem` n, length front == k, null rest =
-                 fromVector $ vUnsafeConcatViewsN (sizeT @(m ': sh)) $
+                 unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(m ': sh)) $
                    map viewOfA as
                | otherwise =
                  error $ "concatOuter: outer extent mismatch ("
@@ -412,6 +415,12 @@ concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
         s = natT @m
         (front, rest) = splitAt (if n > 0 then s `quot` n else 0) as
         ns = map (const n) (front ++ take 1 rest)
+
+-- 'fromVector' without the check, for a vector that the caller built with the
+-- type's size.
+{-# INLINE unsafeFromVector #-}
+unsafeFromVector :: forall sh v a . Shape sh => v a -> Array sh v a
+unsafeFromVector = A . fromVectorT (shapeT @sh)
 
 -- An array as its size, shape and T, for 'vUnsafeConcatViewsN'.
 {-# INLINE viewOfA #-}
@@ -432,7 +441,7 @@ ravel :: forall sh s v v' a .
 ravel (A ta)
   | natT @s == 1, A t <- unScalarT ta =
     A (insertUnitsT 0 1 t)  -- one array: a view of it
-  | otherwise = fromVector $ vUnsafeConcatViewsN (sizeT @(s:sh)) $
+  | otherwise = unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(s:sh)) $
                 map viewOfA $ toList1T (natT @s) ta
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
@@ -535,7 +544,7 @@ rerank f a@(A t)
     case f (A s) of  -- one subarray: a view of f's result
       A rt -> A (insertUnitsT 0 (length osh) rt)
   | otherwise =
-  fromVector $
+  unsafeFromVector $
   vUnsafeConcatViewsN (sizeT @(Take n sh ++ o)) $
   map (viewOfA . f . A) $
   subArraysT osh t
@@ -559,6 +568,9 @@ rerank2 f aa@(A ta) (A tb)
                     !sb <- oneSubArrayT (length osh) tb =
     case f (A sa) (A sb) of  -- one subarray each: a view of f's result
       A rt -> A (insertUnitsT 0 (length osh) rt)
+  -- fromVector, because with rerank's unsafeFromVector rerank2 ran 1 to 12
+  -- more instructions a call at [3, 3] and at the empty size on GHC HEAD
+  -- 10.1.20261019 (2026-10-23).
   | otherwise =
   fromVector $
   vUnsafeConcatViewsN (sizeT @(r ++ o)) $
