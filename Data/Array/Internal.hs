@@ -1830,27 +1830,6 @@ wholeOrSliceT ao l v
   | vLength v == l = v
   | otherwise = vUnsafeSlice ao l v
 
--- The view as a slice of its vector, if its elements lie there one after
--- another in the linearization order.  An empty view gives Nothing, because its
--- offset can lie past the end of its vector.
-{-# INLINE sliceOfT #-}
-sliceOfT :: (Vector v, VecElem v a) => ShapeL -> T v a -> Maybe (v a)
-sliceOfT sh (T ats ao v)
-  | l <= 0 = Nothing
-  | vLength v == l = Just v
-  | otherwise = Just $ vUnsafeSlice ao l v
-  where !l = denseSize sh ats
-        -- The size of a view of the given shape and strides, if its elements
-        -- lie one after another in the linearization order, and otherwise -1.
-        -- The strides of its dimensions of extent 1 have no effect.
-        denseSize :: ShapeL -> [Int] -> Int
-        denseSize (s:ss) (t:ts)
-          | s == 1 = n
-          | n < 0 || t /= n = -1
-          | otherwise = t * s
-          where !n = denseSize ss ts
-        denseSize _ _ = 1
-
 -- The slices of a route, as the cons and nil of a 'build': one slice of the
 -- vector, one slice per run, or the view filled as one vector if the uniform
 -- run length is one element.
@@ -1918,6 +1897,21 @@ toVectorT sh a
   | T _ _ v <- a = routeVectorT v (routeT sh l a)
   where !l = product sh
 
+-- 'toVectorT' given the size of the array, which 'normalizeT' computes together
+-- with the strides.  toVectorT is not defined by this: when it was, on GHC
+-- HEAD 10.1.20261120 (2026-12-16), the specialisation benchmark's Shaped iota
+-- of strided boxed arrays, empty and [3, 3], ran 1 to 2.2 more instructions a
+-- call.
+--
+-- The T is taken apart after the test for an empty array, here and in
+-- 'forcedVectorT', for the reason at 'toVectorT'.  In normalize and force of an
+-- empty Shaped array that saves 53 instructions a call.
+{-# INLINE sizedVectorT #-}
+sizedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
+sizedVectorT sh !l a
+  | l == 0 = vEmpty
+  | T _ _ v <- a = routeVectorT v (routeT sh l a)
+
 -- The slice of the vector that 'toVectorT' returns for the view, if it returns
 -- one.  The length given is the size of the view and is above 0.  The slice is
 -- taken even where it is the whole vector.  With 'wholeOrSliceT' here, the two
@@ -1931,28 +1925,25 @@ routeSliceT sh l t@(T _ _ v) = case routeT sh l t of
   RSlice ao n -> Just (vUnsafeSlice ao n v)
   _ -> Nothing
 
--- 'toVectorT' of an array that is not empty, given its size, for callers that
--- have already tested the size.
-{-# INLINE nonEmptyVectorT #-}
-nonEmptyVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
-nonEmptyVectorT sh !l a@(T _ _ v) = case routeT sh l a of
-  RSlice ao n -> vUnsafeSlice ao n v
-  RRuns axes ao n -> vUnsafeFillStrided axes ao n v
-  RFill axes ao n -> vUnsafeFillStrided axes ao n v
-
 -- Put the array into a vector of just its elements, in the linearization order.
--- If the elements already lie in that order one after another in its vector,
--- whatever the strides of its dimensions of extent 1, the result keeps the
--- vector, or a slice of it, which keeps the whole vector alive.  Otherwise the
--- elements are copied into a new one.  'forceT' copies them out of a longer
--- vector.
+-- If the elements of a non-empty array already lie in that order one after
+-- another in its vector, whatever the strides of its dimensions of extent 1,
+-- the result keeps the vector, or a slice of it, which keeps the whole vector
+-- alive.  Otherwise the elements are copied into a new one.  'forceT' copies
+-- them out of a longer vector too.  The vector is that of 'toVectorT', whose
+-- route distinguishes the two cases.  A separate test of the strides before it
+-- cost a [2,2] array 1.6 to 2.2 times the instructions.
+--
+-- 'sizeStridesT' computes the size and the strides in one walk of the shape.
+-- With 'product' and 'fromVectorT', a walk each, on GHC HEAD 10.1.20261120
+-- (2026-12-16) the specialisation benchmark's normalize of empty and [3, 3]
+-- arrays ran 57 to 74 more instructions a call in Dynamic and Ranked and 16 to
+-- 22 more in Shaped.
 {-# INLINE normalizeT #-}
 normalizeT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
-normalizeT sh t = T s 0 v
-  where !(l, s) = sizeStridesT sh
-        !v | l == 0 = vEmpty
-           | Just w <- sliceOfT sh t = w
-           | otherwise = nonEmptyVectorT sh l t
+normalizeT sh t = let !(l, s) = sizeStridesT sh
+                      !v = sizedVectorT sh l t
+                  in  T s 0 v
 
 -- The view with k dimensions of stride 0 inserted before its dimension d,
 -- sharing the vector.  If their extent is 1, they add no element, and if it is
@@ -1994,24 +1985,39 @@ rotateT !k sh (h : t) sh' at@(T _ _ v) =
 
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
--- vector in that order, 'vForce' copies the part, and otherwise the elements
--- are put into a new vector as in 'toVectorT'.
+-- vector in that order, 'vForce' copies the part, and otherwise the view is
+-- filled as in 'toVectorT'.  The result is built in one place.  Built in each
+-- branch, it reached the array of a boxed Ranked or Dynamic force through a
+-- join point, and that force's worker returned it boxed.
+--
+-- The size and the strides come from one walk of the shape, by
+-- 'sizeStridesT'.  With 'product' and 'fromVectorT', a walk each, on GHC HEAD
+-- 10.1.20261120 (2026-12-16) the specialisation benchmark's forces of empty and
+-- small arrays ran 12 to 238 more instructions a call.
+--
+-- The vector is filled before the strides are forced.  In the other order
+-- GHC allocated 1.5% more to compile Data.Array.Internal.Ranked, because its
+-- simplifier iterated once more, so force of RankedG has this order.  Those of
+-- DynamicG and ShapedG have the other one, built of the same parts: on GHC HEAD
+-- 10.1.20261120 (2026-12-17) the specialisation benchmark's Dynamic and Shaped
+-- forces ran 2 to 10 fewer instructions a call with it, but Shaped's forced
+-- empty ones 1 more.  With the order left to GHC, the forces ran between 8
+-- fewer and 6 more.
 {-# INLINE forceT #-}
 forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
-forceT sh t = T s 0 v
-  where !(l, s) = sizeStridesT sh
-        !v = forcedVectorT sh l t
+forceT sh t = let !(l, s) = sizeStridesT sh
+                  !v = forcedVectorT sh l t
+              in  T s 0 v
 
--- The vector of 'forceT', given the size.  'nonEmptyVectorT' never returns a
--- slice here, because 'sliceOfT' found none.  With a test for the whole vector
--- there as well, force of small arrays ran up to 16 more instructions on GHC
--- HEAD 10.1.20261120 (2026-12-27).
+-- The vector of 'forceT', given the shape and the size of the array, which
+-- 'updateT' updates in place.
 {-# INLINE forcedVectorT #-}
 forcedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
 forcedVectorT sh !l t
   | l == 0 = vEmpty
-  | Just w <- sliceOfT sh t = vForce w
-  | otherwise = nonEmptyVectorT sh l t
+  | T _ _ v <- t = case routeT sh l t of
+      RSlice ao n -> vForce (wholeOrSliceT ao n v)
+      route -> routeVectorT v route
 
 -- The vector of a route: one slice of the vector, or the view filled as one
 -- vector, also if it consists of runs.
@@ -3657,27 +3663,21 @@ allT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
 allT sh p t@(T _ _ v) =
   foldCellsT (&&) vAll True (\ _ c k -> k c) (const p) () v (cellAxesT sh t)
 
--- The vector from 'forcedVectorT' is updated in place, which saves a second
--- copy.  At the vector instances it is never the vector of the array or a slice
--- of that, because 'nonEmptyVectorT' returns a slice only of a view that
--- 'sliceOfT' finds to be one.  A list can be the one of the array, and is not
--- updated in place.
+-- At the vector instances, vForce copies a view that is one slice, because the
+-- vector is the caller's, and any other view is filled, both by 'forcedVectorT'
+-- as in 'forceT'.  vUnsafeUpdateOwned then updates either in place, without a
+-- second copy.  With vUpdate for the slice and vUnsafeUpdateOwned for the fill,
+-- which names the list twice, dense views ran up to 1.43 times the instructions
+-- and allocated about 220 more bytes an update on GHC HEAD 10.1.20261019
+-- (2026-10-23).
 {-# INLINE updateT #-}
 updateT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [([Int], a)] -> T v a
 updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
-  where -- The strides are computed here and not read from the result of
-        -- 'forceT'.  On GHC HEAD 10.1.20261120 (2026-12-30), reading them from
-        -- there cost large Dynamic and Ranked arrays 2 instructions an update
-        -- at Storable elements and 1 at Unboxed ones, and saved Shaped arrays
-        -- 4.  Without the bang, each update of a Shaped array ran 8 to 37 more
-        -- instructions.
+  where -- With the size and strides left lazy, on GHC HEAD 10.1.20261120
+        -- (2026-12-30) the specialisation benchmark's update of one element of
+        -- a small Shaped array ran 11 to 22% more instructions a call.
         !(l, ss) = sizeStridesT sh
-        -- noinline, so that a client takes t apart here and not before
-        -- update's test for no updates.  Without it, on GHC HEAD 10.1.20261120
-        -- (2026-12-29), update with none ran 8 more instructions a call at
-        -- Storable and Unboxed elements.  In Shaped it ran 33 to 37 more at
-        -- every kind of element and allocated 32 more bytes.
-        !v = forcedVectorT sh l (noinline t)
+        !v = forcedVectorT sh l t
         ix (is, a) = (sum $ zipWith (*) is ss, a)
 
 -- Each index list is under a 'build', and each component is computed when the

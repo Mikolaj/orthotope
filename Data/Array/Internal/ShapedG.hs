@@ -203,13 +203,18 @@ normalize a@(A t) = A $ normalizeT (shapeL a) t
 -- useful for a view of a large array, such as @'index' a 0@, which keeps all
 -- of the vector of @a@ alive.  Forcing it copies only the elements of the view
 -- and allows the large vector to be garbage collected, if nothing else refers
--- to it.  But at the list instance a whole list need not be copied, and a lazy
--- result keeps alive what its unevaluated parts refer to.
+-- to it.  But the 'vForce' of the list instance is the identity: a whole list
+-- is not copied, and a lazy result keeps alive what its unevaluated parts refer
+-- to.
 -- O(n) time.
 {-# INLINE force #-}
 force :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
          Array sh v a -> Array sh v a
-force a@(A t) = A $ forceT (shapeL a) t
+force a@(A t) = A $
+  -- 'forceT' with the strides forced before the fill, for the reason given
+  -- there.
+  case sizeStridesT sh of (l, !s) -> T s 0 (forcedVectorT sh l t)
+  where sh = shapeL a
 
 -- | Change the shape of an array.  Type error if the arrays have different number of elements.
 -- O(n) or O(1) time.

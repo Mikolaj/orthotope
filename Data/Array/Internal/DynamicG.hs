@@ -194,12 +194,16 @@ normalize (A sh t) = A sh $ normalizeT sh t
 -- useful for a view of a large array, such as @'index' a 0@, which keeps all
 -- of the vector of @a@ alive.  Forcing it copies only the elements of the view
 -- and allows the large vector to be garbage collected, if nothing else refers
--- to it.  But at the list instance a whole list need not be copied, and a lazy
--- result keeps alive what its unevaluated parts refer to.
+-- to it.  But the 'vForce' of the list instance is the identity: a whole list
+-- is not copied, and a lazy result keeps alive what its unevaluated parts refer
+-- to.
 -- O(n) time.
 {-# INLINE force #-}
 force :: (Vector v, VecElem v a) => Array v a -> Array v a
-force (A sh t) = A sh $ forceT sh t
+force (A sh t) = A sh $
+  -- 'forceT' with the strides forced before the fill, for the reason given
+  -- there.
+  case sizeStridesT sh of (l, !s) -> T s 0 (forcedVectorT sh l t)
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
@@ -374,9 +378,9 @@ append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
   , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
     -- noinline, so that the T of each array is taken apart here and not before
-    -- the empty cases, as in updateT.  Without it, on GHC HEAD 10.1.20261120
-    -- (2026-12-30), append with an empty array ran 18 or 19 instructions a call
-    -- more, and of small arrays 9 to 25.
+    -- the empty cases.  Without it, on GHC HEAD 10.1.20261120 (2026-12-30),
+    -- append with an empty array ran 18 or 19 instructions a call more, and of
+    -- small arrays 9 to 25.
     A rsh $ T st 0 $
       vUnsafeConcatViewsN l [ (sa * m, sa:sh, noinline ta)
                             , (sb * m, sb:sh', noinline tb) ]

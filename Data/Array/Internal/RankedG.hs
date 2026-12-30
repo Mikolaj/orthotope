@@ -199,8 +199,9 @@ normalize (A sh t) = A sh $ normalizeT sh t
 -- useful for a view of a large array, such as @'index' a 0@, which keeps all
 -- of the vector of @a@ alive.  Forcing it copies only the elements of the view
 -- and allows the large vector to be garbage collected, if nothing else refers
--- to it.  But at the list instance a whole list need not be copied, and a lazy
--- result keeps alive what its unevaluated parts refer to.
+-- to it.  But the 'vForce' of the list instance is the identity: a whole list
+-- is not copied, and a lazy result keeps alive what its unevaluated parts refer
+-- to.
 -- O(n) time.
 {-# INLINE force #-}
 force :: forall n v a . (Vector v, VecElem v a) => Array n v a -> Array n v a
