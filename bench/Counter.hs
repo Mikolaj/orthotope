@@ -12,11 +12,10 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The count of the instructions the calling thread executes in user space,
--- by Linux's perf_event_open, as perf stat -e instructions:u counts them,
--- and the pinning of the process to one CPU, by sched_setaffinity, both
--- through the C library's syscall: off Linux neither is there, and each says
--- so.
+-- Counts the instructions that the calling thread executes in user space, by
+-- Linux's perf_event_open, as perf stat -e instructions:u does, and pins the
+-- process to one CPU, by sched_setaffinity.  Both go through the C library's
+-- syscall.  Off Linux neither exists, and 'open' and 'pin' say so.
 {-# LANGUAGE CApiFFI #-}
 {-# LANGUAGE CPP #-}
 module Counter (Counter, open, counted, pin) where
@@ -44,15 +43,15 @@ import Data.Word (Word64)
 -- | An open counter of the calling thread's instructions in user space.
 newtype Counter = Counter CInt
 
--- | The instructions the counter's thread executes in user space running the
--- action, or Nothing where the kernel gave the hardware's counters to other
--- events for a part of that time, which the count then misses.
+-- | Run the action and count the instructions that the counter's thread
+-- executes in user space.  The result is Nothing if the kernel gave the
+-- hardware's counters to other events for a part of that time.
 counted :: Counter -> IO () -> IO (Maybe Word64)
 
 -- | A counter of the calling thread's instructions, or why there is none.
 open :: IO (Either String Counter)
 
--- | Every thread of the process pinned to the CPU, or why it is not.
+-- | Pin every thread of the process to the CPU, or say why it cannot be done.
 pin :: Int -> IO (Either String ())
 
 #if defined(linux_HOST_OS)
@@ -76,8 +75,8 @@ foreign import capi "linux/perf_event.h value PERF_EVENT_IOC_ENABLE"
   iocEnable :: CULong
 foreign import capi "linux/perf_event.h value PERF_EVENT_IOC_DISABLE"
   iocDisable :: CULong
--- syscall and ioctl read their variadic arguments at a long's width, so each is
--- passed at that width.
+-- syscall and ioctl read each variadic argument as a long, so each is passed at
+-- that width.
 -- syscall (SYS_perf_event_open, attr, pid, cpu, group_fd, flags)
 foreign import capi unsafe "unistd.h syscall"
   perfEventOpen :: CLong -> Ptr () -> CLong -> CLong -> CLong -> CULong
@@ -96,12 +95,12 @@ failure what = do
   e <- getErrno
   return $! show (errnoToIOError what e Nothing Nothing)
 
--- The attributes, the first PERF_ATTR_SIZE_VER0 bytes of a struct
--- perf_event_attr, are its type, its size, its config, at byte 32 what a read
--- gives after the count, the time the counter was enabled and the time it was
+-- The attributes are the first PERF_ATTR_SIZE_VER0 bytes of a struct
+-- perf_event_attr: its type, its size, its config, at byte 32 what a read
+-- returns after the count, which is the times the counter was enabled and
 -- running, and at byte 40 its flags: disabled (bit 0), exclude_kernel (bit 5)
--- and exclude_hv (bit 6), those of perf's :u.  The counter is the thread's (pid
--- 0) on any CPU (-1).
+-- and exclude_hv (bit 6), as for perf's :u.  The counter is of the calling
+-- thread (pid 0) on any CPU (-1).
 open = allocaBytes (fromIntegral attrSizeVer0) $ \ p -> do
   fillBytes p 0 (fromIntegral attrSizeVer0)
   pokeByteOff p 0 typeHardware
@@ -114,9 +113,9 @@ open = allocaBytes (fromIntegral attrSizeVer0) $ \ p -> do
     then Left <$> failure "perf_event_open"
     else return $ Right $ Counter $ fromIntegral fd
 
--- A reset leaves the two times as they are, so they are read before the action
--- too.  Each excludes the time the thread is not running, and they rise alike
--- where the counter counted all the time it was enabled.
+-- A reset leaves the two times unchanged, so they are read before the action
+-- too.  Neither includes the time when the thread is not running, and both rise
+-- equally if the counter counted all the time it was enabled.
 counted (Counter fd) act = allocaArray 3 $ \ b -> do
   let reading = do
         r <- readFd fd b 24

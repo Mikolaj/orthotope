@@ -48,9 +48,9 @@ Each of the type variants has several storage variants, indicated by a suffix of
 the module names.
 
 *   `G` The generic array type where you can provide your own storage.
-    An import of a module of one of the storages below, such
-    as `import Data.Array.DynamicS ()`, brings the `Vector` instance of its
-    vectors.
+    Importing a module of one of the storages below, as in `import
+    Data.Array.DynamicS ()`, brings the `Vector` instance of its vectors into
+    scope.
 
 *   `S` Uses `Data.Vector.Storable` for storage.
 
@@ -70,47 +70,51 @@ like `hmatrix`.
 
 ### Errors
 
-An operation of the array modules either returns its result or fails
-with an error naming an operation whose documented check failed: the operation
-itself, as in `reshape: size mismatch ([2,3],[5])`, even where a helper makes
-the check for it, or an operation it called, and never
-a helper the modules do not export. Such a failure breaks no contract: the error
-is the operation's result, and its documentation says when it occurs,
-with "Fails if" or with "must". The error's call stack reaches the line
-that called the operation where the error names it, or names the operation
-of the same name in another module that it wraps; where the error names
-an operation it called, the stack may stop at a line inside the operation,
-and that of `convert`, a method of a class, stops in its module. Some
-failures hold throughout and go unsaid: a shape with a negative extent
-or with more elements than an `Int` counts, extents or paddings summing past
-`maxBound`, and, in the `Ranked` modules, a rank other than the one the types
-give. In the `Shaped` modules a shape also fails if any inner part of it,
-the dimensions from some one inward, has more elements than an `Int` counts,
-though an outer extent of 0 leaves the shape none: the type
-`'[0, 4611686018427387904, 4]` fails for its rows
-of `'[4611686018427387904, 4]`, where `Dynamic` accepts the shape
-`[0, 4611686018427387904, 4]`. The `Shaped` modules check most arguments
-in their types instead. A number past `maxBound` in a `Shaped` or `Ranked` type
-fails where it is read. Unless the operation checks it itself, such a shape
-or number fails in the `Shape` class or a function beside it, with an error
-that names `Shape` rather than the operation and, for a shape, a call stack
-that stops in `Shape`. An operation makes these checks before it returns,
-so no array an operation returns has a shape that fails. A result too large
-for the memory fails instead in the vector package or in the runtime.
+An operation of the array modules either returns its result or fails with an
+error. The error names an operation whose documented check failed: the operation
+itself, as in `reshape: size mismatch ([2,3],[5])`, even if a helper makes the
+check, or an operation it called, but never a helper that is not exported. Such
+a failure breaks no contract: the error is the operation's result, and its
+documentation says when it occurs, with "Fails if" or with "must".
+
+The call stack of the error reaches the line that called the operation if the
+error names that operation, or the one of the same name in another module that
+it wraps. If the error names an operation that this one called, the stack may
+stop at a line inside this one. The call stack of `convert`, a method of a
+class, stops in its module.
+
+Some failures can occur throughout and are not documented at each operation: a
+shape with a negative extent or with more elements than an `Int` counts, extents
+or paddings that sum past `maxBound`, and, in the `Ranked` modules, a rank other
+than the one the types give.
+
+The `Shaped` modules check most arguments in their types instead. There
+a shape also fails if any inner part of it, the dimensions from some one
+inward, has more elements than an `Int` counts, even if an outer extent of
+0 leaves it no elements: the type `'[0, 4611686018427387904, 4]` fails for
+its rows of `'[4611686018427387904, 4]`, but `Dynamic` accepts the shape
+`[0, 4611686018427387904, 4]`. A number past `maxBound` in a `Shaped` or
+`Ranked` type fails where it is read. Unless the operation checks it, such a
+shape or number fails in the `Shape` class or a function beside it. The error
+then names `Shape` instead of the operation, and its call stack stops there.
+
+An operation makes these checks before it returns, so it never returns an array
+whose shape fails. A result too large for the memory fails in the vector package
+or in the runtime.
 
 The functions of `Data.Array.Internal` have contracts, which the operations
 establish before calling them. A call that breaks one is a bug, in orthotope
-or in code calling that module directly; where it is caught, the error names
+or in code that calls that module directly. If it is caught, the error names
 the function whose contract it is and says `violated contract`, or an assertion
 fails in a build that keeps asserts.
 
-The array types have a contract as well: only an array whose view of its vector
-has one stride per dimension and every element within the vector is permitted.
-The haddock of the type `T` in `Data.Array.Internal` states it in full.
+The array types have a contract as well: an array is permitted only if its
+view of its vector has one stride per dimension and every element within the
+vector. The haddock of the type `T` in `Data.Array.Internal` states it in full.
 The operations rely on it, need not check it, and return only such arrays. Code
 that builds an array by hand, from the constructors that the `*Internal*`
 modules export, has to meet the contract, or an operation can return a wrong
-result, read outside the vector or crash: `checkedT` returns a view that meets
+result, read outside the vector or crash. `checkedT` returns a view that meets
 it and fails on any other. It does not check that the shape of a `Ranked` array
 has the rank that its type gives, which the contract of that type adds. An error
 that names `checkedT` says that a view breaks this contract, whichever function
@@ -119,25 +123,28 @@ finds it.
 ### Evaluation
 
 The operations evaluate only the elements they compute themselves, as `iota`
-does, and the element of `reduce`, storing each evaluated to weak head normal
-form. Any other element supplied by a list or by a function of the user's
-is stored as the vector type stores it, unevaluated in `Data.Vector`
-and in `Data.Vector.Unboxed`'s `DoNotUnboxLazy`, and an element an operation
-only reads or moves, as a fold or a copy does, is handed on as stored, evaluated
-only by a function it is handed to, with two exceptions. The `Storable` modules
-evaluate an element they read, or copy one at a time, its `peek` being
-the type's own decoding, so a type whose `peek` can fail fails there;
-and the `Unboxed` modules, copying a view broadcast along its innermost
-dimension, evaluate a `DoNotUnboxLazy` element, as vector-0.13.2.0's `elemseq`
-does against its documentation ([vector issue
-575](https://github.com/haskell/vector/issues/575)). A view, such as `index`,
-`slice` or `transpose` makes, shares its argument's vector, and so do `toVector`
-and `normalize` where the elements fill one part of the vector in order,
-and an operation that returns its argument or a part of it, such as `pad`
-with no padding or `concatOuter` of one array. Such an array keeps the vector
-it shares alive, the elements outside it included, unevaluated as they
-are and with whatever they reference: `force` copies the array's own elements
-into a vector of their own, and in the boxed modules `rnf` evaluates only those.
+does, and the element of `reduce`. They store each evaluated to weak head normal
+form. Any other element that the user supplies in a list or by a function
+is stored as the vector type stores it, unevaluated in `Data.Vector` and in
+`DoNotUnboxLazy` of `Data.Vector.Unboxed`. An element that an operation only
+reads or moves, as a fold or a copy does, is passed on as stored, and only a
+function it is passed to may evaluate it.
+
+There are two exceptions. The `Storable` modules evaluate the elements that they
+read, or copy one at a time, because `peek` is code of the element type, so a
+`peek` that fails does so there. The `Unboxed` modules, when they copy a view
+broadcast along its innermost dimension, evaluate a `DoNotUnboxLazy` element,
+as `elemseq` of vector-0.13.2.0 does against its documentation ([vector issue
+575](https://github.com/haskell/vector/issues/575)).
+
+A view, such as `index`, `slice` or `transpose` makes, shares the vector of
+its argument. So does the result of `toVector` and `normalize` if the elements
+fill one part of the vector in order, and that of an operation that returns its
+argument or a part of it, such as `pad` with no padding or `concatOuter` of
+one array. Such an array keeps the shared vector alive, including the elements
+outside the array, unevaluated as they are, and whatever these reference.
+`force` copies only the elements of the array, into a new vector, and in the
+boxed modules `rnf` evaluates only those.
 
 ### Examples using `Dynamic`
 
@@ -416,29 +423,29 @@ The tests need GHC 9.6 or later; the benchmark also builds with GHC 9.0 and 9.2.
 
 `cabal test` runs the test suite, whose top-level groups are `Dynamic`,
 `DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
-`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` takes a pattern
-of `test-framework`, where `/`, `*` and a leading `!` have meanings of their
-own, so that `-t /small/` selects nothing. Any other text selects the tests
-whose name, or that of a group they are in, contains it: `-t Ranked` selects
-`RankedS`, `RankedU` and `RankedG` too, the rows of `BenchRows` named for them
-and the cases of `BenchViews` named for `Ranked`, in its groups `specialisation`
-and `walks`. `-l` lists the tests.
+`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` takes a pattern of
+`test-framework`, where `/`, `*` and a leading `!` have special meanings, so `-t
+/small/` selects nothing. Any other text selects the tests that have it in their
+name or in that of a group they are in: `-t Ranked` also selects `RankedS`,
+`RankedU` and `RankedG`, the rows of `BenchRows` named for them and the cases
+of `BenchViews` named for `Ranked`, in its groups `specialisation` and `walks`.
+`-l` lists the tests.
 
 ```
 cabal test --test-options='-t BenchViews'
 ```
 
-`cabal bench` runs the benchmark `specialisation`, which prints the time and
-the bytes allocated of each operation of the array modules, at each vector
-kind, size and view, the calls written as a client writes them. It is for
-checking what a change of the library costs a client: its bytes compare exactly
-between two builds, but at the large size only to 0.01 an element; its times do
-not compare. Arguments select rows by name, and a run without them takes long.
+`cabal bench` runs the benchmark `specialisation`, which prints the time and the
+allocated bytes of each operation of the array modules, at each vector kind,
+size and view, with calls as a client writes them. It shows what a change of the
+library costs a client. Its bytes can be compared between two builds, exactly
+or, at the large size, to 0.01 an element, but its times cannot. Arguments
+select rows by name, and a run without them takes long.
 
 ```
 cabal bench specialisation --benchmark-options='/small/'
 ```
 
-Its options, among them instruction counts of its cells and comparisons
-of two builds, are described with recipes in the header comment of
-`bench/Specialisation.hs`, and `--help` lists them.
+The header comment of `bench/Specialisation.hs` describes the options of the
+benchmark, with recipes. Among the options are instruction counts of the cells
+and comparisons of two builds. `--help` lists them.

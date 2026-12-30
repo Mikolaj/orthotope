@@ -17,17 +17,12 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector, prop_share at the first three
--- alone and prop_fromListMax at the list alone: over random views, but for
--- prop_fromVector, prop_vZipWith and prop_vUpdate, over vectors, prop_rotate,
--- over arrays fromList makes, prop_arbitrary, over the Arbitrary instance's
--- arrays, prop_longRows, over fixed views of long rows, prop_shortRows, over
--- views of short rows, prop_reduceRows, over views of rows of drawn lengths,
--- prop_longRuns, over views of runs of drawn lengths, prop_ravelOuter, over
--- arrays of fixed inner shapes, and prop_fromListMax, over a short list; with
--- Int elements, and Word8 ones at Storable and Unboxed, but for prop_allSameA,
--- whose elements are Doubles.  The list instance runs the generic code with the
--- lists' own methods.
+-- Unboxed and list instances of Vector.  prop_share runs only at the first
+-- three, and prop_fromListMax only at the list.  Most properties are over
+-- random views, and the others are over the arrays and vectors that their
+-- comments describe.  The elements are Ints, and at Storable and Unboxed also
+-- Word8s, except in prop_allSameA, whose elements are Doubles.  The list
+-- instance runs the generic code with the methods of the lists.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -56,22 +51,22 @@ test :: Test
 test = testGroup "DynamicG" $
   backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
--- The properties at each instance of Vector, with elements of an Elem type,
--- allSameA's, whose elements are Doubles, where asked, prop_share at the
--- instances of a vector type, and prop_fromListMax at the list.
+-- The properties at each instance of Vector, with elements of an Elem type.
+-- prop_allSameA, whose elements are Doubles, runs if asked for, prop_share at
+-- the instances of a vector type, and prop_fromListMax at the list.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
   [backend @V.Vector @a nan True "boxed"] ++ unboxedBackends @a nan
-  -- No prop_share at the list: a list's slice is cells of its own, so
-  -- prop_share would compare False with False.  The clauses on storage of
-  -- prop_pad and prop_copy, as constant there, stay, being parts of properties
-  -- that check more.
+  -- No prop_share at the list: a slice of a list has new cells, so prop_share
+  -- would compare False with False.  The clauses on storage of prop_pad and
+  -- prop_copy are as constant there, but those properties check more.
   ++ [backend @[] @a nan False "list"]
 
--- The properties at the Storable and Unboxed instances, whose code depends
--- on the element type: the boxed and list instances access the elements only
--- through their classes' methods, which the Int elements exercise as well.
+-- The properties at the Storable and Unboxed instances, whose code depends on
+-- the element type.  The boxed and list instances access the elements only
+-- through the methods of their classes, which the Int elements exercise as
+-- well.
 unboxedBackends :: forall a . ( Elem a, Storable a, VU.Unbox a
                               , Owns (VU.Vector a) ) =>
                    Bool -> [Test]
@@ -117,8 +112,9 @@ backend nan vectorInstance n = testGroup n $
   ]
 
 -- allSameA agrees with allSame on the list, NaN included, over random elements
--- and with each element of the source in turn different from the rest.  Over
--- random ones alone, about half of the runs miss a walk that skips one element.
+-- and with each element of the source in turn different from the rest.  With
+-- only the random ones, about half of the runs miss a walk that skips one
+-- element.
 prop_allSameA :: forall v . (I.Vector v, I.VecElem v Double) => View -> Property
 prop_allSameA v@(View sh _) =
   forAll (elements [[1], [0 / 0], [1, 2], [0 / 0, 1],
@@ -149,8 +145,8 @@ reversedLayout x =
 layoutOf :: (I.Vector v, I.VecElem v a) => Array v a -> (Int, [Int], Int)
 layoutOf (DG.A _ t) = (I.offset t, I.strides t, I.vLength (I.values t))
 
--- The functions of three, four and five elements that the zips apply, each
--- argument weighted apart, so that arguments out of place show.
+-- The functions of three, four and five elements that the zips apply.  Each
+-- argument has a different weight, so that arguments out of place show.
 f3 :: Num a => a -> a -> a -> a
 f3 a b c = a + 10 * b + 100 * c
 
@@ -173,8 +169,9 @@ prop_toList v =
 
 -- == and compare agree with comparing the lists, between a view and an array of
 -- its elements with at most one of them changed, laid out in order or in the
--- reverse order of its dimensions, and between two views of one layout over
--- vectors that differ in at most one element, inside the views or outside them.
+-- reverse order of its dimensions.  They also agree between two views of one
+-- layout over vectors that differ in at most one element, inside the views or
+-- outside them.
 prop_compare :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                 View -> Property
 prop_compare v@(View sh _) =
@@ -187,8 +184,8 @@ prop_compare v@(View sh _) =
       forAll (choose (1, 3)) $ \ m ->
       let l' = adjustAt i (+ fromIntegral d) l
           y = fromList (shapeL x) l'
-          -- y laid out in the reverse order of its dimensions, which no slice
-          -- reads where two of them exceed one
+          -- y laid out in the reverse order of its dimensions, which is not one
+          -- slice where two of them exceed one
           yt = reversedLayout y
           z = mkViewG v [ fromIntegral (if k == j then k + d else k)
                         | k <- [0 .. n - 1] ]
@@ -206,10 +203,10 @@ prop_compare v@(View sh _) =
           .&&. (x == z) === (l == lz) .&&. compare x z === compare l lz
           .&&. (x == w) === (l == lw) .&&. compare x w === compare l lw
 
--- The reductions agree with the list's: reduce, sumA, productA, maximumA,
--- minimumA, anyA, allA and foldrA; and the vector toUnorderedVectorT gives,
--- and the vectors toUnorderedVectorListT lists, hold the list's elements in
--- some order.  reduce is given flip (-) too, since reduce (+) 0 has the same
+-- reduce, sumA, productA, maximumA, minimumA, anyA, allA and foldrA agree with
+-- those of the list.  The vector that toUnorderedVectorT returns, and the
+-- vectors that toUnorderedVectorListT lists, have the elements of the list in
+-- some order.  reduce is given flip (-) too, because reduce (+) 0 has the same
 -- result whatever the order of the elements or of the function's arguments, and
 -- however often the initial value is used.
 prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
@@ -232,9 +229,9 @@ prop_reduce v@(View sh _) =
            === sort l
 
 -- pad agrees with indexing the view where an index falls inside it, and gives
--- the padding value elsewhere, for a pad list of any length up to the rank that
--- leaves at most 10000 elements; and padT, given a pad list of zeros of that
--- length, returns the view's own layout and shares its vector where a slice of
+-- the padding value elsewhere.  The pad list has any length up to the rank
+-- and leaves at most 10000 elements.  padT, given a pad list of zeros of that
+-- length, returns the layout of the view, and shares its vector if a slice of
 -- the vector does.
 prop_pad :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
             View -> Property
@@ -259,10 +256,10 @@ prop_pad v =
           .&&. sameStorage (I.values t') w
                === sameStorage (I.vSlice 0 (I.vLength w) w) w
 
--- Each operation of a view has the shape opShape gives, and reads at every
--- index of its result the element of the array it applies to at the index
+-- Each operation of a view has the shape that opShape gives.  At every index
+-- of its result it reads the element that its argument has at the index that
 -- opSource gives.  For an Index op the two reads are one expression, so that
--- step checks the shape alone; prop_toList checks index against toList.
+-- step checks only the shape, and prop_toList checks index against toList.
 prop_viewOps :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                 View -> Property
 prop_viewOps (View sh ops) =
@@ -276,10 +273,10 @@ prop_viewOps (View sh ops) =
                .&&. map (at y) iss === map (at x . opSource xsh op) iss)
   in  conjoin (map step (zip3 steps ops (drop 1 steps)))
 
--- mapA id of a view that reads every element of one part of its vector keeps
--- its strides over a copy of that part, a layout few random views start from;
--- and mapA id of any view, under further operations, gives what the view gives:
--- its elements, its vector, its sum and normalize.
+-- If a view reads every element of one part of its vector, mapA id of it keeps
+-- its strides over a copy of that part, a layout from which few random views
+-- start.  mapA id of any view, under further operations, has the elements, the
+-- vector, the sum and the normalize that the view has under them.
 prop_mapAViews :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                   View -> Property
 prop_mapAViews v =
@@ -296,10 +293,10 @@ prop_mapAViews v =
       in  toList z === l .&&. I.vToList (toVector z) === l
           .&&. sumA z === sum l .&&. toList (normalize z) === l)
 
--- vMapStrided, the walk behind mapA, applies its function to the elements
--- its layout reads, in row-major order, also at layouts mapA never hands it:
--- extents of 0 and 1, strides of 0 and rank 0, beside rows of ranks 1 to 3
--- at strides of 1, other and negative.
+-- vMapStrided, the walk behind mapA, applies its function to the elements that
+-- its layout reads, in row-major order.  The layouts include those that mapA
+-- never passes to it: extents of 0 and 1, strides of 0 and rank 0, beside rows
+-- of ranks 1 to 3 at strides of 1, other and negative.
 prop_vMapStrided :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                     Property
 prop_vMapStrided =
@@ -320,15 +317,15 @@ prop_badOps v =
   in  forAll (genBadOp xsh) $ \ op ->
       failsIn (opName op) (applyOpG op x)
 
--- normalize gives the view as a normal array, its elements in a vector of just
--- their number, at offset 0 and with natural strides, and force the same in
--- storage of its own; reshape to one dimension, append and concatOuter of the
--- view and a normal array of its shape, of the view and itself and of the view
--- and, on either side, a normal array of any outer extent up to 4, zipWithA of
--- the view and the array of its shape either way round, and traverseA in the
--- applicative of pairs agree with the lists; concatOuter of the view alone, a
--- concatenation of one part, is the view; and append and concatOuter fail on
--- scalars.
+-- normalize returns the view as a normal array: its elements in a vector of
+-- just their number, at offset 0 and with natural strides.  force returns the
+-- same in new storage.  reshape to one dimension, append, concatOuter, zipWithA
+-- and traverseA agree with the lists.  append and concatOuter are of the view
+-- and a normal array of its shape, of the view and itself, and of the view and,
+-- on either side, a normal array of any outer extent up to 4.  zipWithA is of
+-- the view and the array of its shape, either way round, and traverseA in the
+-- applicative of pairs.  concatOuter of only the view is the view.  append and
+-- concatOuter fail on scalars.
 prop_copy :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
              View -> Property
 prop_copy v =
@@ -368,16 +365,18 @@ prop_copy v =
                === (l, fromList xsh (map (subtract 1) l))
 
 -- prop_pad and prop_copy at views of rows of 5, 6, 16 or 17 elements, each
--- lying in order in the vector: two rows apart, three overlapping windows of
--- each of two rows, which the canonical dimensions do not merge, in a vector
--- short enough for upTo at Word8, one row broadcast three times and two rows
--- broadcast three times, so that the fill walks a level under the rows' own,
--- at stride 0 at the rows' level and above it: pad, normalize, force and the
--- concatenations fill them at and past the run length from which the fill
--- copies a run whole, 5 at boxed and 16 at Unboxed and Storable, which the
--- random views, of extents up to 4, reach at 16 only by merging axes; and
--- Ranked's and Shaped's operations reach the fill through the same instances,
--- so Dynamic's backends alone run this.
+-- lying in order in the vector.  The views are two rows that lie apart, three
+-- overlapping windows of each of two rows, which the canonical dimensions
+-- do not merge, one row broadcast three times, and two rows broadcast three
+-- times.  In the fill, the windows add a level under that of the rows, the one
+-- row broadcast has a stride of 0 at the level of the rows, and the two rows
+-- broadcast have one above it.  The vector is short enough for upTo at Word8.
+--
+-- pad, normalize, force and the concatenations fill these rows at and past
+-- the run length from which the fill copies a run whole, 5 at boxed and 16 at
+-- Unboxed and Storable.  The random views, of extents up to 4, reach 16 only by
+-- merging axes.  Ranked's and Shaped's operations reach the fill through the
+-- same instances, so only Dynamic's backends run this.
 prop_longRows :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
                  Property
 prop_longRows =
@@ -394,8 +393,8 @@ prop_longRows =
 
 -- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
 -- views of 2 to 4 rows of 2 to 17 elements under one outer axis, which the
--- walks of runs and of elements take a row at a time: the rows at strides 1, 2,
--- -1, -2 and 0, and rows at stride 2 at stride 0, broadcast, where the random
+-- walks of runs and of elements take a row at a time.  The rows are at strides
+-- 1, 2, -1, -2 and 0, and rows at stride 2 are also broadcast.  The random
 -- views, of extents up to 4, have longer rows only by merging axes.
 prop_shortRows :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
                                , Elem a ) =>
@@ -414,11 +413,11 @@ prop_shortRows nan =
   prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
   .&&. (if nan then prop_allSameA @v v else property True)
 
--- reduce at views that no slice serves, but for those of one element, of one
--- row or of rows under one to four outer axes, the rows of 1 to 3 elements
--- and of the lengths about the one from which reduce folds each by itself
--- ('I.longRowT'); by a function GHC knows and by one it does not, for which
--- reduce calls code of its own.
+-- reduce at views that are not one slice of their vector, except those of one
+-- element.  They have one row, or rows under one to four outer axes.  The rows
+-- have 1 to 3 elements, or lengths about the one from which reduce folds each
+-- row separately ('I.longRowT').  The function is one that GHC knows or one
+-- that it does not, for which reduce calls separate code.
 prop_reduceRows :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_reduceRows =
   forAll (elements [1, 2, 3, 31, 32, 33]) $ \ r ->
@@ -435,10 +434,10 @@ prop_reduceRows =
   in  check x .&&. check (rev [k] x) .&&. check (rev [0] x)
       .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
 
--- reduce and compare at views of runs of the lengths about those from which
--- they fold each run by itself (16 at one boxed slice, elsewhere 'I.longRowT'),
--- one run a slice: compare of two views of the same strides and other offsets,
--- equal or different in the first or the last element of a run.
+-- reduce and compare at views of runs, with lengths about those from which they
+-- fold each run separately (16 at one boxed slice, elsewhere 'I.longRowT').  A
+-- view of one run is a slice.  compare is of two views of the same strides and
+-- other offsets, equal or different in the first or the last element of a run.
 prop_longRuns :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_longRuns =
   forAll (elements [15, 16, 31, 32, 33]) $ \ n ->
@@ -461,10 +460,10 @@ prop_longRuns =
       .&&. compare x z === compare (toList x) (toList z)
       .&&. compare z x === compare (toList z) (toList x)
 
--- toVector and normalize of a non-empty view share its vector exactly where its
--- elements lie one after another in order in it, whatever the strides of its
+-- toVector and normalize of a non-empty view share its vector exactly if the
+-- elements lie in it one after another in order, whatever the strides of the
 -- dimensions of extent 1, and a slice of the vector shares it, as one of a list
--- does not; force never shares it.
+-- does not.  force never shares it.
 prop_share :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
               View -> Property
 prop_share v =
@@ -482,8 +481,9 @@ prop_share v =
              (not (sameStorage (valuesG (force x)) w))
 
 -- fromList of a list of three elements at a shape of maxBound elements fails
--- naming the list's length: at the list, whose vFromListExactN splits it, and
--- not at the vector instances, whose default would allocate the size first.
+-- and names the length of the list.  This is checked only at the list instance,
+-- whose vFromListExactN splits the list: the default at the vector instances
+-- would allocate the size first.
 prop_fromListMax :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                     Property
 prop_fromListMax =
@@ -512,9 +512,9 @@ prop_zipWith v =
           .&&. toList (zipWith5A f5 y1 y2 y3 y4 x)
                === zipWith5 f5 ys1 ys2 ys3 ys4 l
 
--- mapA, zipWithA and zipWith3A apply their function to the elements the view
--- reads and to no other element of its vector, the whole vector of each
--- result forced.
+-- mapA, zipWithA and zipWith3A apply their function to the elements that the
+-- view reads and to no other element of its vector.  Each result's vector is
+-- forced in full.
 prop_inView :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_inView v =
@@ -529,10 +529,10 @@ prop_inView v =
       .&&. forced (zipWithA (\ _ e -> g e) y x) === l
       .&&. forced (zipWith3A (\ e _ _ -> g e) x y y) === l
 
--- update agrees with replacing elements of the list, the last update at an
--- index being the one that stays, leaves the array it updates as it was, and
--- fails naming each index outside the view: every component out of bounds, the
--- first below 0, the last at its extent, or a component too many.
+-- update agrees with replacing elements of the list, where the last update at
+-- an index stays, and leaves the array it updates as it was.  It fails and
+-- names each index outside the view: every component out of bounds, the first
+-- below 0, the last at its extent, or a component too many.
 prop_update :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_update v =
@@ -561,9 +561,9 @@ prop_update v =
                          (update x [ (is, 0) | b <- bads
                                    , is <- take 1 (indices xsh) ++ [b] ])
 
--- fromVector makes an array of the elements of a vector, here a slice of
--- a longer one, and fails on a vector of another length; iterateN makes
--- one of the first iterates of a function.
+-- fromVector makes an array of the elements of a vector, here a slice of a
+-- longer one, and fails on a vector of another length.  iterateN makes one of
+-- the first iterates of a function.
 prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =
@@ -583,11 +583,12 @@ prop_show :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
 prop_show v = forAllView v $ \ (x :: Array v a) -> read (show x) === x
 
 -- rerank applies its function to each subarray below the first n dimensions,
--- rerank2 to each pair of them, of the array with itself and with three times
--- it laid out in the reverse order of its dimensions, unravel lists the
--- subarrays below the first dimension and ravel puts them back.  Where one
+-- and rerank2 to each pair of them, of the array with itself and with three
+-- times it laid out in the reverse order of its dimensions.  unravel lists
+-- the subarrays below the first dimension, and ravel puts them back.  If one
 -- of those dimensions is empty, unravel gives an empty array, and rerank and
--- rerank2 fail, having no result of the function to take a shape from.
+-- rerank2 fail, because they have no result of the function to take a shape
+-- from.
 prop_rerank :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_rerank v =
@@ -617,8 +618,8 @@ prop_rerank v =
                     === map (* (-2)) l
                .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) y x) === l2)
 
--- ravel fails on an outer array of none, and on arrays of differing shapes,
--- naming the first one's shape and the first that differs.
+-- ravel fails on an outer array of none, and on arrays of different shapes,
+-- where it names the shape of the first and the first shape that differs.
 prop_ravel :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
               View -> Property
 prop_ravel v =
@@ -632,11 +633,11 @@ prop_ravel v =
             else failsWith msg (ravel (fromList [3] [x, x, y]
                                          :: Array V.Vector (Array v a))))
 
--- ravel of an outer array at stride 1 from offset 1 to short of its end, at
--- stride -1 and at stride 2, which it walks by 'I.toList1T', and of the one
--- array at offset 1, of which it returns a view, gives the view of the array
--- that slice, rev and stride give, with inner arrays of rank 1 and 2, empty
--- ones among them.
+-- ravel of a view of the outer array gives the view of the array that slice,
+-- rev and stride give.  The outer array is at stride 1 from offset 1 to short
+-- of its end, at stride -1 or at stride 2, which ravel walks by 'I.toList1T',
+-- or it has only the array at offset 1, of which ravel returns a view.  The
+-- inner arrays have rank 1 and 2, and some are empty.
 prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_ravelOuter =
@@ -666,10 +667,10 @@ instance Arbitrary RotateCase where
 shrinkExtent :: Int -> [Int]
 shrinkExtent = filter (>= 0) . shrink
 
--- rotate against a list model: the i'th of the k rotations of a subarray
--- is the subarray rotated left by k-1-i rows.  An array whose elements,
--- 1 to n, the type cannot hold, past 255 in Word8, is discarded, as
--- repeated elements could hide a misplaced one.
+-- rotate agrees with a model on lists: the i'th of the k rotations of a
+-- subarray is the subarray rotated left by k-1-i rows.  An array whose
+-- elements, 1 to n, the type cannot hold, past 255 in Word8, is discarded,
+-- because repeated elements could hide a misplaced one.
 prop_rotate :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                RotateCase -> Property
 prop_rotate (RotateCase osh h t k) =
@@ -686,8 +687,8 @@ prop_rotate (RotateCase osh h t k) =
       rotate (length osh) k (fromList (osh ++ h : t) xs :: Array v a)
       === fromList (osh ++ k : h : t) (concatMap rot subs)
 
--- The zips of the instance's vectors take as many elements as the shortest
--- vector has, as the list's zips do.
+-- The zips of the instance's vectors have as many elements as the shortest
+-- vector, like the zips of lists.
 prop_vZipWith :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_vZipWith =
   forAll gen $ \ l1 -> forAll gen $ \ l2 -> forAll gen $ \ l3 ->
@@ -703,9 +704,9 @@ prop_vZipWith =
            === zipWith5 f5 l1 l2 l3 l4 l5
   where gen = choose (0, 4) >>= genElems (-9, 9) :: Gen [a]
 
--- vUpdate, which no operation calls at a vector instance, makes the changes
--- given in their order, in a copy: the vector it was given, read again once
--- the result is evaluated, is as it was.
+-- vUpdate, which no operation calls at a vector instance, makes the given
+-- changes in their order, in a copy: the vector it is given, read again after
+-- the result is evaluated, is unchanged.
 prop_vUpdate :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_vUpdate =
   forAll (choose (1, 4) >>= genElems (-9, 9) :: Gen [a]) $ \ l ->
@@ -715,8 +716,8 @@ prop_vUpdate =
       set ys (i, x) = adjustAt i (const x) ys
   in  I.vToList (I.vUpdate v us) === foldl set l us .&&. I.vToList v === l
 
--- The Arbitrary instance's arrays hold as many elements as their shapes say,
--- and some of them, but not many, are empty.
+-- The arrays of the Arbitrary instance have as many elements as their shapes
+-- say, and some of them, but not many, are empty.
 prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_arbitrary = checkCoverage $
   forAll (arbitrary :: Gen (Array v a)) $ \ x ->

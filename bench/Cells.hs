@@ -12,10 +12,10 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The specialisation benchmark's cells one at a time, a line a cell, each
--- timed as its table entry is or counted in instructions and bytes a call, in
--- one of two selections: every cell or the cells a file names; and the cells
--- whose bytes differ between two builds' tables, named as that file names them.
+-- The specialisation benchmark's cells one at a time, with a line for each,
+-- timed as in the tables or counted in instructions and bytes a call.  The
+-- selection is every cell or the cells that a file names.  Also the cells
+-- whose bytes differ between two builds' tables, named as in such a file.
 -- Specialisation's header gives the options.
 {-# LANGUAGE BangPatterns #-}
 {-# OPTIONS_GHC -fno-full-laziness #-}
@@ -45,8 +45,8 @@ import qualified Counter
 import Harness (Mode(..), measure, measureAround)
 import qualified Rows
 
--- | The options that only a run of cells takes, any of which makes a run one
--- of cells.
+-- | The options that only a run of cells takes.  Any of them makes a run one of
+-- cells.
 cellFlags :: [String]
 cellFlags = [ "--cells", "--forced", "--list", "--count", "--reps", "--tables"
             , "--out", "--shard", "--cpu" ]
@@ -106,23 +106,24 @@ options o args = case args of
     Just k | k >= 1 -> Right k
     _ -> Left $ flag ++ " " ++ s ++ ": not a positive number"
 
--- A cell: its name, its mode, the count its table's figures are per, and its
--- row's calls and its kind's index among them, the call made anew where it is
--- measured, so that the list of the cells holds no call's input.
+-- A cell: its name, its mode, the count that its table's figures are per, the
+-- calls of its row and the index of its kind among them.  The call is made anew
+-- where it is measured, so that the list of the cells holds no call's input.
 data Cell = Cell String Mode Int (Form -> [Maybe Call]) Int
 
 cellName :: Cell -> String
 cellName (Cell nm _ _ _ _) = nm
 
--- The cells of the selection that the options keep but those the output file
--- has, each with its N where tables are given, whether the selection lists
--- cells but the options keep none of them, the names it lists that no cell
--- has, and the names of the cells kept to which the tables give no time, filed
--- holding the names of the file of --cells file:PATH.  Every list of cells is
--- local and built anew at each call, full laziness being off in this module, so
--- that none of them, nor the tables, stays live while the cells are measured:
--- as a list of strings the names of every cell took some 30 MB, which each
--- major collection inside a batch copied.
+-- The cells of the selection that the options keep and the output file does not
+-- have, each with its N if tables are given.  Then whether the selection lists
+-- cells but the options keep none, the names it lists that no cell has, and
+-- the names of the cells kept to which the tables give no time.  filed has the
+-- names in the file of --cells file:PATH.
+--
+-- Every list of cells is local and built anew at each call, because full
+-- laziness is off in this module.  So none of them, nor the tables, stays live
+-- while the cells are measured.  As a list of strings, the names of all cells
+-- took some 30 MB, which each major collection inside a batch copied.
 {-# NOINLINE select #-}
 select :: Options -> Selection -> [String] -> S.Set String
        -> Maybe (Table, Table) -> IO (Packed, Bool, [String], [String])
@@ -137,8 +138,8 @@ select o sel filed have tables = do
     Nothing -> [ (c, Just 0) | c <- remaining ]
     Just ts -> [ (c, tableCalls ts c) | c <- remaining ]
   untimed = [ cellName c | (c, n) <- withN, isNothing n ]
-  -- Every cell to which the tables give a time, the forced table's, then the
-  -- summed one's, in the tables' order.
+  -- Every cell that has a time in the benchmark's tables: those of the forced
+  -- table, then those of the summed one, in their order.
   catalogue =
     [ Cell (prefix ++ row ++ "/" ++ kind) mode per cells k
     | (prefix, mode) <- [("", Forced), ("summed:", Summing)]
@@ -159,10 +160,10 @@ select o sel filed have tables = do
     Nothing -> kept
     Just (i, k) -> [ c | (j, c) <- zip [0 :: Int ..] kept, j `mod` k == i ]
 
--- | A run of cells, given every argument, and its exit: 2 where an option, a
--- table, the file of names, that of --out or a listed name is wrong, cells are
--- listed but the options keep none of them, the CPU could not be taken, a cell
--- kept has no time in the tables or a cell was not counted.
+-- | Run the cells, given every argument.  The exit is 2 if an option, a table,
+-- the file of names, the file of --out or a listed name is wrong, if cells are
+-- listed but the options keep none of them, if the CPU could not be taken, if a
+-- cell kept has no time in the tables or if a cell was not counted.
 cellsMain :: [String] -> IO ExitCode
 cellsMain args = case options defaults args of
   Left e -> failed e
@@ -211,8 +212,8 @@ cellsMain args = case options defaults args of
  where
   failed e = hPutStrLn stderr e >> return (ExitFailure 2)
 
--- The names of the file, one a line, or why they are not to be taken: the file
--- cannot be read or gives a name twice, which would be counted twice.
+-- The names in the file, one a line, or why they cannot be used: the file
+-- cannot be read, or it gives a name twice, which would be counted twice.
 readNames :: FilePath -> IO (Either String [String])
 readNames path = do
   got <- try (readFile' path)
@@ -225,18 +226,17 @@ readNames path = do
       in if null twice then Right names
          else Left $ path ++ " gives twice " ++ unwords twice
 
--- The cells measured or counted, each line written as its cell ends; whether
--- every cell was counted.
+-- Measure or count the cells, writing each line as its cell ends.  The result
+-- is whether every cell was counted.
 run :: Options -> Packed -> IO Bool
 run o cells =
   withOutput (optOut o) $ \ out ->
     if optCount o then countCells o out cells
     else timeCells out cells >> return True
 
--- The cells to measure, their names packed into one unboxed string with each
--- one's end, and each one's N from the tables, 0 where none are given, so that
--- what is live while they are measured is little more than their calls'
--- closures.
+-- The cells to measure, their names packed into one unboxed string, with the
+-- end of each, and the N of each from the tables, or 0 if none are given.  So
+-- little more than the closures of their calls is live while they are measured.
 data Packed = Packed (VU.Vector Char) (VU.Vector Int) (V.Vector Cell)
                      (VU.Vector Int)
 
@@ -251,7 +251,7 @@ packed cells = do
                  + VU.length ns)
   return $! Packed names ends nameless ns
 
--- The cells, each with its name, and each one's N from the tables.
+-- The cells with their names, and the N of each from the tables.
 unpacked :: Packed -> [(Cell, Int)]
 unpacked (Packed names ends nameless ns) =
   [ (Cell (VU.toList (VU.slice start (end - start) names)) mode per cs k, n)
@@ -260,8 +260,8 @@ unpacked (Packed names ends nameless ns) =
         start = if i == 0 then 0 else ends VU.! (i - 1)
         n = ns VU.! i ]
 
--- Whether the run's lines may be added to the file, or why not: it has some of
--- the other mode, whose cells 'written' would take for measured.
+-- Whether the run's lines may be added to the file, or why not: it has lines of
+-- the other mode, whose cells 'written' would take to be measured.
 ofMode :: Bool -> FilePath -> IO (Either String ())
 ofMode counting f = do
   got <- try (readFile' f) :: IO (Either IOException String)
@@ -271,11 +271,11 @@ ofMode counting f = do
     _ -> Right ()
   where other = if counting then 3 else 4
 
--- The names of the cells of the file's complete lines, a line of a time three
--- fields and one of a count four, but those of a count of status 2, cells not
--- counted, whose lines the file loses, so that they are counted again; none
--- where there is no file.  The file loses too a last line a stopped run left
--- unfinished, which a later run would otherwise take for a complete one.
+-- The names of the cells in the file's complete lines, or none if there is
+-- no file.  A line of status 2, whose cell was not counted, is left out and
+-- removed from the file, so that the cell is counted again.  A last line that a
+-- stopped run left unfinished is removed too, as a later run would take it for
+-- a complete one.
 written :: FilePath -> IO (S.Set String)
 written f = do
   got <- try (readFile f)
@@ -322,8 +322,8 @@ timeCells out cells = forM_ (map fst (unpacked cells)) $
   out $ printf "%s\t%.2f\t%.2f" nm (t / fromIntegral per)
                 (fromIntegral a / fromIntegral per :: Double)
 
--- The N of a cell whose call takes the nanoseconds given: about 20 ms of calls,
--- a call taken at 100 ns at least, so from 10 to 200000 calls.
+-- The N of a cell whose call takes the given nanoseconds: about 20 ms of calls,
+-- with a call taken as at least 100 ns, so from 10 to 200000 calls.
 callsFor :: Double -> Int
 callsFor ns = max 10 (truncate (2e7 / max ns 100))
 
@@ -336,13 +336,13 @@ sized per t =
 -- A table the benchmark printed, each row's six figures by the row's name.
 type Table = M.Map String [String]
 
--- The two tables of --tables, the forced one's and the summed one's.
+-- The two tables of --tables, the forced and the summed one.
 readTables :: (FilePath, FilePath) -> IO (Either String (Table, Table))
 readTables fg = fmap (bimap M.fromList M.fromList) <$> tableRows fg
 
--- The rows of a forced table and a summed one the benchmark printed, each row's
--- name and six figures in its table's order: a line of seven fields whose first
--- holds a slash.
+-- The rows of a forced and a summed table that the benchmark printed, each as
+-- its name and six figures, in the order of its table.  A row is a line of
+-- seven fields, with a slash in the first.
 tableRows :: (FilePath, FilePath)
           -> IO (Either String ([(String, [String])], [(String, [String])]))
 tableRows (f, g) = do
@@ -357,7 +357,7 @@ tableRows (f, g) = do
       [] -> Left (path ++ " has no table row")
       rows -> Right rows
 
--- The N of a cell by its time in the table of its mode, none where the table
+-- The N of a cell by its time in the table of its mode, or Nothing if the table
 -- has no number there.
 tableCalls :: (Table, Table) -> Cell -> Maybe Int
 tableCalls (forced, summed) (Cell nm mode per _ k) = do
@@ -372,11 +372,9 @@ tableCalls (forced, summed) (Cell nm mode per _ k) = do
     Summing -> drop (length "summed:") nm
   row = reverse (drop 1 (dropWhile (/= '/') (reverse bare)))
 
--- Each cell counted at N and 2N calls, R times, a line of its name, the
--- instructions a call, the status, 0 where counted, 1 where the repetitions'
--- differences spread over 1% of the figure and 2 where a batch was not counted
--- or was counted in part, or the figure is below 0, and the bytes a call;
--- whether every cell was counted.
+-- Count each cell at N and 2N calls, R times, and write a line of its name, the
+-- instructions a call, the status, which Specialisation's header describes, and
+-- the bytes a call.  The result is whether every cell was counted.
 countCells :: Options -> (String -> IO ()) -> Packed -> IO Bool
 countCells o out cells = do
   counter <- Counter.open
@@ -385,12 +383,12 @@ countCells o out cells = do
     Right _ -> return ()
   foldM (\ !ok (c@(Cell nm mode per _ _), given) -> do
     let x = callOf c
-        -- A batch counted at k calls, k forced before the counter starts,
-        -- as N's sizing would otherwise be counted with the first batch, and
-        -- the counter around the calls alone, after the major collection
-        -- that measure makes for the bytes' count: that collection copies
-        -- whatever earlier cells left live, and counted, its cost moved
-        -- by hundreds of thousands of instructions from batch to batch.
+        -- A batch counted at k calls.  k is forced before the counter starts,
+        -- because the sizing of N would otherwise be counted with the first
+        -- batch.  The counter covers only the calls, after the major collection
+        -- that measure makes to count the bytes.  That collection copies
+        -- whatever earlier cells left live.  When it was counted, its cost
+        -- moved by hundreds of thousands of instructions from batch to batch.
         once !k = do
           i <- case counter of
             Right ctr -> do
@@ -431,9 +429,9 @@ countCells o out cells = do
     unless (status == "0") $ hPutStrLn stderr $ nm ++ ": status " ++ status
     return $! ok && status /= "2") True (unpacked cells)
 
--- | The names of the cells whose bytes differ between two builds' tables, each
--- build's forced and summed ones, and the exit, 2 where a table cannot be read
--- or the two builds' tables list different rows.
+-- | Print the names of the cells whose bytes differ between two builds' tables,
+-- given the forced and the summed one of each.  The exit is 2 if a table cannot
+-- be read or if the tables of the two builds list different rows.
 compareBytes :: (FilePath, FilePath) -> (FilePath, FilePath) -> IO ExitCode
 compareBytes a b = do
   got <- (,) <$> tableRows a <*> tableRows b

@@ -12,13 +12,13 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- pad and fillStrided on the specialisation benchmark's large strided view at
--- Unboxed, from a module the specialiser does not run in.  pad's call passes
--- its element dictionary at run time.  fillStrided's goes through a copy
--- compiled for any vector and element type, as a client's call reached the
--- library's own before fillStrided had a pragma, and passes both dictionaries.
--- They are the controls of BenchViewsTest's bounds on what Storable and Unboxed
--- calls allocate over boxed ones and on what fillStrided allocates.
+-- pad and fillStrided on the large strided view of the specialisation benchmark
+-- at Unboxed, from a module in which the specialiser does not run.  pad's call
+-- passes its element dictionary at run time.  fillStrided's goes through a copy
+-- compiled for any vector and element type and passes both dictionaries, as a
+-- client's call did before fillStrided had a pragma.  They are the controls
+-- for BenchViewsTest's bounds on what Storable and Unboxed calls allocate over
+-- boxed ones and on what fillStrided allocates.
 {-# OPTIONS_GHC -fno-specialise #-}
 module Unspecialised (unspecialisedPadU, unspecialisedFillU) where
 

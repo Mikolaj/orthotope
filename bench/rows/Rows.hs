@@ -12,9 +12,9 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The rows of the specialisation benchmark, which it times and BenchRowsTest
--- checks at the small and the empty size, each a call of an operation at the
--- vector kinds having it.
+-- The rows of the specialisation benchmark, each a call of an operation at
+-- the vector kinds that have it.  The benchmark times them, and BenchRowsTest
+-- checks them at the small and the empty size.
 module Rows (rows, kinds) where
 
 import Data.List (find)
@@ -25,14 +25,16 @@ import qualified OpsDynamic as D
 import qualified OpsRanked as R
 import qualified OpsShaped as S
 
--- | Each row's name, the family, the operation, the size and the view; the
--- count its figures are per, the view's elements at the large size and one call
--- at the others; and its call at each vector kind, boxed, Storable and Unboxed,
--- if the kind has the operation, on the view in the form given, made anew at
--- each application where it depends on the form or the view, so that what holds
--- the rows holds no such call's input.  An input that depends on neither GHC
--- floats out as a constant, which the run keeps: fromList's large list, on GHC
--- HEAD 10.1.20261019 (2026-10-23).
+-- | The name of each row: the family, the operation, the size and the view.
+-- The count that its figures are per: the elements of the view at the large
+-- size, and one call at the others.  Its call at each vector kind, boxed,
+-- Storable and Unboxed, if the kind has the operation, on the view in the given
+-- form.
+--
+-- A call that depends on the form or the view is made anew at each application,
+-- so that what holds the rows does not hold its input.  If an input depends on
+-- neither, GHC floats it out as a constant, which the run keeps.  On GHC HEAD
+-- 10.1.20261019 (2026-10-23) that is so for fromList's large list.
 rows :: [(String, Int, Form -> [Maybe Call])]
 rows =
   [ (row, per, cells)
@@ -64,9 +66,9 @@ rows =
 kinds :: [String]
 kinds = ["boxed", "Storable", "Unboxed"]
 
--- The names of the lists, each list's in its order, a name that no earlier list
--- holds placed before the name after it in its own, so that the call of an arm
--- that one size alone has stays beside its operation's.
+-- The names of the lists, in the order of each.  A name that no earlier list
+-- has is placed before the name that follows it in its list, so that the call
+-- of an arm that only one size has stays beside that of its operation.
 merged :: [[String]] -> [String]
 merged = foldl (\ acc names -> place acc Nothing (reverse names)) []
  where
@@ -77,6 +79,6 @@ merged = foldl (\ acc names -> place acc Nothing (reverse names)) []
   before Nothing nm acc = acc ++ [nm]
   before (Just s) nm acc = let (xs, ys) = break (== s) acc in xs ++ nm : ys
 
--- The call of the operation of the name, if the kind has it.
+-- The call of the named operation, if the kind has it.
 callNamed :: String -> [Call] -> Maybe Call
 callNamed name = find (\ (Call m _ _ _ _) -> m == name)

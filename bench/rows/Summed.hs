@@ -12,10 +12,10 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- A client that sums every component of a call's result, an array's shape,
--- strides and offset, its vector's length and its view's elements included,
--- rather than forcing it to normal form: one that a call inlined into it may
--- pass its fields unbuilt.
+-- A client that sums every component of a call's result instead of forcing it
+-- to normal form.  Those of an array are its shape, strides and offset, its
+-- vector's length and its view's elements.  A call inlined into such a client
+-- may pass it the fields without building the array.
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
@@ -49,9 +49,9 @@ import qualified Data.Array.Internal.ShapedU as SU
 class Summed b where
   summed :: b -> Double
 
--- | The sum of a vector's elements, each summed: a loop of its own and not
--- V.sum, to keep noise from the vector package's machinery, which churns
--- between its releases, out of the readings.
+-- | The sum of the elements of a vector, each summed.  It is a loop instead
+-- of V.sum, to keep out of the readings the noise from the vector package's
+-- machinery, which changes between its releases.
 {-# INLINE sumVec #-}
 sumVec :: (VG.Vector v e, Summed e) => v e -> Double
 sumVec v = go 0 0
@@ -60,23 +60,24 @@ sumVec v = go 0 0
     go !i !acc | i >= len = acc
                | otherwise = go (i + 1) (acc + summed (VG.unsafeIndex v i))
 
--- The sum of an array's shape, strides and offset, its vector's length, and
--- the elements of its view, each index of the shape walked at the strides from
--- the offset as by a client traversing the view: an element the view repeats
--- is added once for each index reaching it, and no element outside the view is
+-- The sum of an array's shape, strides and offset, the length of its vector
+-- and the elements of its view.  The view is walked at its strides from its
+-- offset, as by a client that traverses it: an element that the view repeats is
+-- added once for each index that reaches it, and no element outside the view is
 -- accessed.
 {-# INLINE summedT #-}
 summedT :: (VG.Vector v e, Summed e) => [Int] -> I.T v e -> Double
 summedT sh (I.T st o v) =
   fromIntegral (sum sh + sum st + o + VG.length v) + sumView v sh st o 0
 
--- The walk of 'summedT', from the offset given, adding to the sum given.
--- Out of line, the vector an argument: local to summedT, the walk allocated
--- 56 bytes a call more than summing the whole vector took, on GHC HEAD
--- 10.1.20261019 (2026-10-21).  Every equation bangs the offset, the last,
--- unreachable, included: without that bang the walk took the offset boxed, 16
--- bytes a run.  The loops take the extent and the stride as arguments, which
--- unboxes them once: captured, they were unboxed again at every element.
+-- The walk of 'summedT', from the given offset, adding to the given sum.
+-- It is out of line, with the vector as an argument.  Local to summedT, it
+-- allocated 56 more bytes a call than summing all of the vector did, on GHC
+-- HEAD 10.1.20261019 (2026-10-21).  Every equation has a bang on the offset,
+-- also the last, unreachable one.  Without the bang there, the walk took the
+-- offset boxed, 16 bytes a run.  The loops take the extent and the stride as
+-- arguments, which unboxes them once.  When captured, they were unboxed again
+-- at every element.
 {-# INLINABLE sumView #-}
 sumView :: (VG.Vector v e, Summed e)
         => v e -> [Int] -> [Int] -> Int -> Double -> Double

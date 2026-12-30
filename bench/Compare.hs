@@ -12,12 +12,12 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- Two output files of the specialisation benchmark's cells compared, figure for
--- figure: how many cells have a figure other than 0 in both, how many are worse
--- by 0.2% and by 1% and the worst, how many are up from 0 and the highest of
--- them, how many are better by 0.2% with their median ratio and the best, and
--- for each file how many other cells have no figure or 0 in it, then the same
--- of the bytes a call where either file has any.
+-- Compares two output files of the specialisation benchmark's cells.  It prints
+-- how many cells have a figure other than 0 in both files, and of these, how
+-- many are worse by 0.2% and by 1%, with the worst, and how many are better by
+-- 0.2%, with their median ratio and the best.  It also prints how many cells
+-- are up from 0, with the highest, and how many others have no figure or 0 in
+-- each file.  The same follows for the bytes a call, if either file has any.
 module Compare (compareFiles, complete, fixed, splitTabs) where
 
 import Control.Exception (IOException, try)
@@ -31,10 +31,10 @@ import System.Exit (ExitCode(..))
 import System.IO (hPrint, hPutStrLn, readFile', stderr)
 import Text.Read (readMaybe)
 
--- | The comparison of file B with file A, each named by its path, with the
--- worst of the cells worse by 0.2% and the highest of those up from 0, as many
--- of either as the count given; exit 2 where a file cannot be read or has whole
--- lines but none of a cell, a figure is no number or the files mix times and
+-- | Compare file B with file A, each given by its path.  The count limits two
+-- lists: the worst cells among those worse by 0.2%, and the highest of those
+-- up from 0.  The exit is 2 if a file cannot be read or has complete lines
+-- but none of a cell, if a figure is no number or if the files mix times and
 -- counts.
 compareFiles :: FilePath -> FilePath -> Int -> IO ExitCode
 compareFiles a b k = do
@@ -65,10 +65,11 @@ compareFiles a b k = do
             compareCounts a b aa ab k "cells allocating, bytes a call,"
           return ExitSuccess
 
--- The figure of each cell first among the fields after its name as the function
--- given orders them, id giving the time or the count and reverse the bytes,
--- each line's last, of a line of three fields or four, the last line of a cell
--- counting, Nothing where it is - or absent, or the field that is no number.
+-- The figure of each cell, or Nothing for a cell whose figure is - or absent.
+-- If a figure is no number, the result is Left with that field.  Lines of three
+-- or four fields are read, and the last line of a cell counts.  The given
+-- function orders the fields after the name so that the figure is first: id for
+-- the time or the count, and reverse for the bytes, which are last.
 load :: ([String] -> [String]) -> String
      -> Either String (M.Map String (Maybe Double))
 load order text = M.fromList <$> mapM figure
@@ -87,7 +88,7 @@ complete :: String -> [String]
 complete s | null s || last s == '\n' = lines s
            | otherwise = init (lines s)
 
--- The numbers of fields of the text's lines of cells, three for a time and four
+-- The numbers of fields in the text's lines of cells: three for a time and four
 -- for a count.
 modes :: String -> [Int]
 modes text = nub [ n | l <- complete text, let n = length (splitTabs l)
@@ -98,10 +99,10 @@ splitTabs s = case break (== '\t') s of
   (f, _ : rest) -> f : splitTabs rest
   (f, []) -> [f]
 
--- The comparison's lines: a cell with a figure other than 0 in both files is
--- compared by the ratio of the two; one that goes from 0 to something is listed
--- with its figure in B; and any other, one that falls to 0 among them though
--- its ratio is 0, is counted under each file where its figure is absent or 0.
+-- The lines of the comparison.  A cell with a figure other than 0 in both files
+-- is compared by the ratio of the two.  One that goes from 0 to something is
+-- listed with its figure in B.  Any other, also one that falls to 0, is counted
+-- under each file where its figure is absent or 0.
 compareCounts :: String -> String -> M.Map String (Maybe Double)
               -> M.Map String (Maybe Double) -> Int -> String -> [String]
 compareCounts a b ca cb k what =
@@ -146,8 +147,8 @@ median xs =
   in if odd l then ys !! (l `div` 2)
      else (ys !! (l `div` 2 - 1) + ys !! (l `div` 2)) / 2
 
--- | The number at the decimals given, rounded from its exact binary value, a
--- tie to even, a negative number's sign kept where the rounding makes it 0.
+-- | The number with the given count of decimals, rounded from its exact binary
+-- value, a tie to even.  A negative number that rounds to 0 keeps its sign.
 fixed :: Int -> Double -> String
 fixed d x =
   (if x < 0 || isNegativeZero x then "-" else "")

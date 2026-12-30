@@ -76,9 +76,8 @@ failsWith msg a = ioProperty $ do
     Left (ErrorCall e) -> e === msg
     Right _ -> counterexample ("no error, where " ++ msg ++ " was due") False
 
--- Evaluating the value to WHNF fails with a message whose part before its
--- first colon is the name; the whole message is evaluated, as by
--- assertThrowsIn.
+-- Evaluating the value to WHNF fails with a message whose part before its first
+-- colon is the name.  All of the message is evaluated, as by assertThrowsIn.
 failsIn :: String -> a -> Property
 failsIn name a = ioProperty $ do
   r <- try (evaluate a)
@@ -88,15 +87,15 @@ failsIn name a = ioProperty $ do
       counterexample ("no error, where an error of " ++ name ++ " was due")
                      False
 
--- Forcing the value to normal form fails with the message, the assertion
--- labelled s.
+-- Forcing the value to normal form fails with the message.  s is the label of
+-- the assertion.
 assertThrowsWith :: (NFData a) => String -> String -> a -> Assertion
 assertThrowsWith s msg a = catch (deepseq a $ assertFailure s)
                                  (\ (ErrorCall e) -> assertEqual s msg e)
 
--- Evaluating the value to WHNF fails with an error whose part before its first
--- colon is the name, the assertion labelled s; the whole message is evaluated,
--- so that one failing in its text fails the assertion.
+-- Evaluating the value to WHNF fails with an error whose message has the name
+-- before its first colon.  s is the label of the assertion.  All of the message
+-- is evaluated, so that an error in its text fails the assertion.
 assertWhnfThrowsIn :: String -> String -> a -> Assertion
 assertWhnfThrowsIn s f a = catch (evaluate a >> assertFailure s)
                                  (\ (ErrorCall e) ->
@@ -106,8 +105,8 @@ assertWhnfThrowsIn s f a = catch (evaluate a >> assertFailure s)
 assertThrowsIn :: (NFData a) => String -> String -> a -> Assertion
 assertThrowsIn s f a = assertWhnfThrowsIn s f (a `deepseq` a)
 
--- Forcing the value to normal form fails with an error whose call stack has
--- as its outermost frame a call of the function f from the module m.
+-- Forcing the value to normal form fails with an error whose outermost
+-- call-stack frame is a call of the function f from the module m.
 assertCalledFrom :: (NFData a) => String -> String -> a -> Assertion
 assertCalledFrom m f a = do
   s <- stackOf (evaluate (a `deepseq` ()))
@@ -129,10 +128,10 @@ stackOf act = either stack (const "no error") <$> try act
   where stack (ErrorCallWithLocation _ loc) = loc
 #endif
 
--- The comparisons, max and min of the arrays mk makes agree with those of the
--- generic arrays gen takes them to.  Where an element is NaN, they agree only
--- if the two instances of Ord define them alike: compare gives GT both ways
--- round, so that not (y <= x) is True where x < y by compare is False.
+-- The comparisons, max and min of the arrays that mk makes agree with those of
+-- the generic arrays that gen turns them into.  On a NaN element they agree
+-- only if the two instances of Ord define them alike: compare returns GT both
+-- ways round, so that not (y <= x) is True where x < y by compare is False.
 assertOrdAsG :: (Ord b, Ord c, Show c) =>
                 (b -> c) -> ([Double] -> b) -> Assertion
 assertOrdAsG gen mk = sequence_
@@ -157,7 +156,7 @@ instance Elem Word8
 genElems :: Elem a => (Int, Int) -> Int -> Gen [a]
 genElems r n = vectorOf n (fromIntegral <$> choose r)
 
--- The numbers from 0 to n - 1, as elements, which must tell them apart.
+-- The numbers from 0 to n - 1, as elements, which must be distinct in the type.
 upTo :: Elem a => Int -> [a]
 upTo n | map toInteger xs == map toInteger [0 .. n - 1] = xs
        | otherwise = error ("upTo: " ++ show n ++ " elements are not distinct")
@@ -173,10 +172,9 @@ genShape r = do
   r' <- choose (0, r)
   vectorOf r' (choose (0, 4))
 
--- The operations that make views, for building random views, and Raw sh ss
--- o k m, which reads the vector of a fresh array of rank 1, less k elements
--- at its start and m at its end, as an array of shape sh with strides ss
--- from offset o.
+-- The operations that make views, for building random views.  Raw sh ss o k m
+-- reads the vector of a fresh array of rank 1, without k elements at its start
+-- and m at its end, as an array of shape sh with strides ss from offset o.
 data Op = Transpose [Int] | Rev [Int] | Slice [(Int, Int)] | Stride [Int]
         | Window [Int] | Index Int | Broadcast [Int] [Int]
         | Raw [Int] [Int] Int Int Int
@@ -195,8 +193,8 @@ opShape sh (Index _) = drop 1 sh
 opShape _ (Broadcast _ sh') = sh'
 opShape _ (Raw sh' _ _ _ _) = sh'
 
--- The index in an array of the given shape that an index of the result of
--- the operation reads.
+-- The index in an array of the given shape that is read at an index of the
+-- operation's result.
 opSource :: [Int] -> Op -> [Int] -> [Int]
 opSource _ (Transpose is) js =
   [ js !! i | d <- [0 .. length is - 1], (i, d') <- zip [0 ..] is, d' == d ]
@@ -224,9 +222,10 @@ okStrides = mapM (const (choose (1, 3)))
 okWindows :: [Int] -> Gen [Int]
 okWindows = mapM (\ s -> choose (0, s))
 
--- An operation valid on an array of the given shape.  A window spans at most
--- two leading dimensions of positive extent, as a broadcast adds at most two:
--- one over every dimension would double the rank at each window.
+-- An operation valid on an array of the given shape.  A window spans at
+-- most two leading dimensions of positive extent, because one over every
+-- dimension would double the rank each time.  A broadcast also adds at most two
+-- dimensions.
 genOp :: [Int] -> Gen Op
 genOp sh = oneof $
   [ do k <- choose (min r 2, r); Transpose <$> shuffle [0 .. k - 1]
@@ -414,7 +413,7 @@ forAllSliced k =
 wrongLengths :: Num a => [a] -> [[a]]
 wrongLengths xs = (0 : xs) : [ drop 1 xs | not (null xs) ]
 
--- The vector of an array, its elements outside the view included.
+-- The vector of an array, with its elements outside the view.
 valuesG :: DG.Array v a -> v a
 valuesG (DG.A _ t) = I.values t
 
@@ -430,10 +429,10 @@ nested ps = (concatMap fst ps, concatMap snd ps)
 mkView :: View -> [a] -> Array a
 mkView v = DI.A . mkViewG v
 
--- Whether a vector's storage holds its elements and nothing more, keeping no
--- larger vector alive, as force's copy must, and whether a vector lies in the
--- storage of another, as a slice of it does.  A list's slice is cells of its
--- own, so the list instance's sameStorage is False.
+-- Whether the storage of a vector has only its elements, so that it keeps no
+-- larger vector alive, as is required of force's copy.  And whether a vector
+-- lies in the storage of another, as a slice of it does.  A slice of a list has
+-- new cells, so the list instance's sameStorage is False.
 class Owns w where
   ownsStorage :: w -> Bool
   sameStorage :: w -> w -> Bool
@@ -482,8 +481,8 @@ sameBytes :: ByteArray -> ByteArray -> Bool
 sameBytes (ByteArray b) (ByteArray b') =
   isTrue# (sameMutableByteArray# (unsafeCoerce# b) (unsafeCoerce# b'))
 
--- Whether the weak pointer the action returns still finds its key after a
--- major collection, the array the action returns kept past the collection.
+-- Whether the weak pointer that the action returns still finds its key after a
+-- major collection, past which the array that the action returns is kept.
 heldAfterGC :: IO (a, Weak k) -> IO Bool
 heldAfterGC make = do
   (b, w) <- make

@@ -12,17 +12,19 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- Whether a client's call builds a value of a type the library marks as never
--- to be built, Route, Range and Axes: bindings that return or take one, each
--- called as a client calls it on each view of the small size, at Storable and
--- at Unboxed, whose instances of the vector class differ, the value taken apart
--- at once, with the bytes the call allocates as compiled and with the value
--- handed to 'built', a function out of line, which builds it.  Where the two
--- agree, the call as compiled built it too; where it did not, they part by the
--- value's size: 24 bytes a Range or an RSlice, 32 an Axes, 64 an RRuns or an
--- RFill with its Axes, and none a NoRange or an EmptyRange, static both.  The
--- views of the large size give the same differences, so the small size's alone
--- are probed.
+-- Shows whether a client's call builds a value of a type that the library marks
+-- as never to be built, Route, Range or Axes.  A3 is explained at the top of
+-- Data.Array.Internal.
+--
+-- A probe calls a binding that returns or takes such a value, as a client does,
+-- and takes the value apart at once.  It runs on each view of the small size,
+-- at Storable and at Unboxed, whose instances of the vector class differ.
+-- Its bytes are counted as compiled and with the value passed to 'built', a
+-- function out of line, which builds it.  If the call as compiled did not build
+-- the value, the two differ by its size: 24 bytes for a Range or an RSlice, 32
+-- for an Axes, and 64 for an RRuns or an RFill with its Axes.  If they agree,
+-- it built the value too, or the value is a NoRange or an EmptyRange, which are
+-- static.  The large size gives the same differences, so it is not probed.
 {-# LANGUAGE FlexibleContexts #-}
 module Materialize (Probe (..), probes, probesU) where
 
@@ -36,7 +38,7 @@ import qualified Data.Vector.Generic as VG
 
 import Call (View(..), elemsFrom, viewName, views)
 
--- | A probe: its row, the call as compiled, the call building the value, and
+-- | A probe: its row, the call as compiled, the call that builds the value, and
 -- the view it is called on.
 data Probe a = Probe String (a -> Int) (a -> Int) a
 
@@ -52,14 +54,15 @@ probesU =
   [ Probe (ty ++ "/" ++ name ++ "/" ++ viewName view) f g (DU.A (viewOf view))
   | (ty, name, f, g) <- calls DU.unA, view <- views ]
 
--- INLINE: A3: each kind's calls compiled at its vector type, as a client's
--- are.  Each binding is applied in full, in the composition with the array's
--- unwrapping, and so inlined: given unapplied as the probe's function, one
--- overloaded in the vector type is called through a copy specialised out of
--- line, which takes 'built' or the identity as an argument and so builds the
--- value either way.
+-- INLINE: A3: the calls of each kind are compiled at its vector type, as in a
+-- client.  Each binding is applied in full, in the composition with the array's
+-- unwrapping, so that it is inlined.  One overloaded in the vector type, if
+-- given unapplied as the probe's function, is called through a specialised copy
+-- out of line, which takes 'built' or the identity as an argument and so builds
+-- the value either way.
 --
--- Bindings that take or return one, each as compiled and with the value built.
+-- Bindings that take or return such a value, each as compiled and with the
+-- value built.
 {-# INLINE calls #-}
 calls :: (I.Vector v, I.VecElem v Double, VG.Vector v Double)
       => (a -> DG.Array v Double) -> [(String, String, a -> Int, a -> Int)]
@@ -97,9 +100,9 @@ calls unwrap =
               , fill (I.genericUnsafeFillStrided 64) id
               , fill (I.genericUnsafeFillStrided 64) built) ]
 
--- INLINE: Route, A3: each call, its value handed to the function given, the
+-- INLINE: Route, A3: the value of each call goes to the given function, the
 -- identity or 'built', so that each call site knows which, and then to the
--- consumer given.
+-- given consumer.
 {-# INLINE route #-}
 route :: (I.ShapeL -> Int -> I.T v Double -> I.Route)
       -> (v Double -> I.Route -> Int)
@@ -114,8 +117,8 @@ routeOf b (DG.A sh t@(I.T _ o _)) =
 
 -- INLINE: Route, A3: see route.
 --
--- The consumers of a route that 'route' takes: its fields, and bindings that
--- take one.
+-- The consumers of a route that are passed to 'route': its fields, and bindings
+-- that take one.
 {-# INLINE fields #-}
 fields :: v Double -> I.Route -> Int
 fields _ = routeSum
@@ -159,15 +162,15 @@ range3 _ _ = 0
 
 -- INLINE: Axes, A3: see route.
 --
--- The canonical axes of the view, as 'I.routeT' takes them, its first axis
--- an 'I.Axes' and the rest left to the merge loop.
+-- The canonical axes of the view, as 'I.routeT' makes them: the first axis is
+-- an 'I.Axes', and the merge loop gets the rest.
 {-# INLINE canonicalize #-}
 canonicalize :: (I.Axes -> I.Axes) -> DG.Array v Double -> Int
 canonicalize b (DG.A sh t) = axesSum (b $! axesOf sh t)
 
 -- INLINE: Axes, A3: see route.
 --
--- The axes sorted, as 'I.unorderedRouteT' takes them.
+-- The axes sorted, as 'I.unorderedRouteT' sorts them.
 {-# INLINE sortAxes #-}
 sortAxes :: (I.Axes -> I.Axes) -> DG.Array v Double -> Int
 sortAxes b (DG.A sh (I.T ats ao _)) = case I.absAxesAndStartT [] ao ats sh of
@@ -176,8 +179,8 @@ sortAxes b (DG.A sh (I.T ats ao _)) = case I.absAxesAndStartT [] ao ats sh of
 
 -- INLINE: Axes, A3: see route.
 --
--- The axes of the elements the view reads, as the reductions that a repeated
--- element cannot change walk them.
+-- The axes of the elements that the view reads, as in the reductions that a
+-- repeated element cannot change.
 {-# INLINE cellAxes #-}
 cellAxes :: (I.Axes -> I.Axes) -> DG.Array v Double -> Int
 cellAxes b (DG.A sh t) = case I.cellAxesT sh t of
@@ -194,9 +197,9 @@ canonicalizeSorted b (DG.A sh (I.T ats ao _)) =
       axesSum (b $! I.canonicalizeSortedT rest (I.Axes st n (I.InnerFirst [])))
     ([], _) -> 0
 
--- INLINE: Axes, A3: it builds the Axes its callers hand on.
+-- INLINE: Axes, A3: it builds the Axes that its callers pass on.
 --
--- The canonical axes handed to the bindings that take them.
+-- The canonical axes passed to the bindings that take them.
 {-# INLINE axesOf #-}
 axesOf :: I.ShapeL -> I.T v Double -> I.Axes
 axesOf (n : ns) (I.T (st : sts) _ _) =
@@ -231,14 +234,14 @@ fill :: (I.Vector v, I.VecElem v Double)
 fill f b (DG.A sh t@(I.T _ o v)) =
   I.vLength (f (b $! axesOf sh t) o (product sh) v)
 
--- NOINLINE: A3: the value handed to a function out of line, which builds it.
+-- NOINLINE: A3: a value passed to a function out of line is built.
 {-# NOINLINE built #-}
 built :: a -> a
 built x = x
 
 -- INLINE: Route, A3: it takes apart the Route its callers build.
 --
--- Every field of a route, taken apart.
+-- The sum of all fields of a route.
 {-# INLINE routeSum #-}
 routeSum :: I.Route -> Int
 routeSum r = case r of
@@ -248,7 +251,7 @@ routeSum r = case r of
 
 -- INLINE: Range, A3: it takes apart the Range its callers build.
 --
--- Every field of a range, taken apart.
+-- The sum of all fields of a range.
 {-# INLINE rangeSum #-}
 rangeSum :: I.Range -> Int
 rangeSum r = case r of
@@ -258,12 +261,12 @@ rangeSum r = case r of
 
 -- INLINE: Axes, A3: it takes apart the Axes its callers build.
 --
--- The fields of axes, the outer ones counted.
+-- The sum of the fields of axes, with the outer ones counted.
 {-# INLINE axesSum #-}
 axesSum :: I.Axes -> Int
 axesSum (I.Axes s n (I.InnerFirst outer)) = s + n + length outer
 
--- The small size's views, as the Dynamic lists build them.
+-- The views of the small size, built as in the Dynamic lists.
 viewOf :: (I.Vector v, I.VecElem v Double) => View -> DG.Array v Double
 viewOf view = case view of
   Dense -> DG.fromList [3, 3] (take 9 elemsFrom)

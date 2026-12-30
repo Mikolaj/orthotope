@@ -23,26 +23,26 @@ import GHC.Clock (getMonotonicTimeNSec)
 
 import Call (Call(..), allocatedSecond)
 
--- The argument handed on through a call the compiler cannot see through,
--- varying with the call, so that full laziness cannot float the call out of
--- the timing loop, computing the result once and sharing it between calls.
+-- Returns the argument.  The compiler cannot see that, and the call varies with
+-- i, so full laziness cannot float a call on the result out of the timing loop,
+-- to compute it once.
 {-# NOINLINE perturb #-}
 perturb :: Int -> a -> a
 perturb i x = if i == minBound then error "perturb" else x
 
--- | Whether a call's result is forced to normal form, as a client keeping
--- it would, or summed, every component taken apart, as one consuming it
--- would.
+-- | Whether a call's result is forced to normal form, as by a client that keeps
+-- it, or summed, with every component taken apart, as by one that consumes it.
 data Mode = Forced | Summing
 
--- | Nanoseconds a call of the result forced or summed, the fastest of three
--- batches, each of as many calls as take 5 ms, or given a count, of one batch
--- of that many calls, and the bytes the second of two calls allocates.
+-- | The nanoseconds that a call takes, with its result forced or summed, and
+-- the bytes that the second of two calls allocates.  The time is the fastest of
+-- three batches, each of as many calls as take 5 ms, or, given a count, that of
+-- one batch of that many calls.
 measure :: Mode -> Maybe Int -> Call -> IO (Double, Int64)
 measure = measureAround id
 
--- | 'measure', given a count, its batch run through the function given, as
--- a counter counts it, after the collection that the bytes' count makes.
+-- | 'measure', but given a count, it runs its batch inside the given function,
+-- which can count it, after the collection that counting the bytes makes.
 {-# NOINLINE measureAround #-}
 measureAround :: (IO Double -> IO Double) -> Mode -> Maybe Int -> Call
               -> IO (Double, Int64)

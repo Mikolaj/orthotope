@@ -12,10 +12,10 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The operations of the three Ranked modules, one list a vector kind and a
--- size, on a view: the large size, the shape [400, 500]; the small, [3, 3], the
--- least at which window keeps every dimension of more than one element; and the
--- empty, [0, 3].
+-- The operations of the three Ranked modules on a view, as one list for each
+-- vector kind and size.  The sizes are the large, the shape [400, 500]; the
+-- small, [3, 3], the least at which window keeps every dimension of more than
+-- one element; and the empty, [0, 3].
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE KindSignatures #-}
@@ -54,9 +54,9 @@ import qualified Data.Array.ShapedU as SU
 import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
              elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)
 
--- The Shaped arrays' shapes the lists convert to, which the C preprocessor
--- must not see after an apostrophe: the view's, of the size's rows and
--- columns, and one of a row more.
+-- The shapes of the Shaped arrays that the lists convert to: that of the view,
+-- with the size's rows and columns, and one with a row more.  They are named
+-- here because the C preprocessor must not see them after an apostrophe.
 type ShD (r :: Nat) (c :: Nat) = '[r, c]
 type ShMD (r :: Nat) (c :: Nat) = '[r + 1, c]
 

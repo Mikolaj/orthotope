@@ -70,12 +70,12 @@ test = testGroup "Dynamic" $
       show_1 = assertEqual "1" "fromList [2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
-      -- == looks at the shapes: the elements are alike however they are read.
+      -- == compares the shapes: the elements are alike however they are read.
       eq_3 = assertEqual "3" False
                              (fromList [2,3] (replicate 6 1)
                                == (fromList [3,2] (replicate 6 1) :: Array Int))
-      -- == of the generic arrays, by which == here compares, and compare tell
-      -- any two shapes apart, elements being alike, stored one by one or once.
+      -- == of the generic arrays, which == here uses, and compare tell any two
+      -- shapes apart even if all elements are alike, stored one by one or once.
       eq_4 = assertEqual "4" []
                [ (sh, sh') | f <- [ones, once], sh <- shapes, sh' <- shapes
                            , let x = f sh
@@ -138,7 +138,7 @@ test = testGroup "Dynamic" $
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
-      -- vFromListN keeps at most n elements, and a shorter list whole.
+      -- vFromListN keeps at most n elements, and all of a shorter list.
       vFromListN_1 = sequence_
         [ do let ys = take n xs
              assertEqual "list" ys (I.vFromListN n xs)
@@ -146,8 +146,8 @@ test = testGroup "Dynamic" $
              assertEqual "Storable" (VS.fromList ys) (I.vFromListN n xs)
              assertEqual "Unboxed" (VU.fromList ys) (I.vFromListN n xs)
         | n <- [-1 .. 4], xs <- [[], [1], [1, 2, 3 :: Int]] ]
-      -- vFromListExactN takes a list of n elements alone, and tells how long
-      -- a shorter one is.
+      -- vFromListExactN takes only a list of n elements, and returns the length
+      -- of a shorter one.
       vFromListExactN_1 = sequence_
         [ do let r = case compare (length xs) n of
                        LT -> Left $ I.TooShort (length xs)
@@ -166,9 +166,9 @@ test = testGroup "Dynamic" $
                        [(2,5), (4,0), (-1,1), (0,-1)]
       normalize_1 = assertEqual "1" a1 (normalize a1)
       -- toVector of a row, of a dense array of shape [n,1] and of a slice of
-      -- that one is a slice of the whole vector, which normalize keeps, as it
-      -- keeps a normal array and one whose dimension of extent 1 has stride 0,
-      -- and which force copies the row out of, as it copies a normal array.
+      -- that one is a slice of the original vector.  normalize keeps it, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0.
+      -- force copies the row out of the vector, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
@@ -187,10 +187,10 @@ test = testGroup "Dynamic" $
               row1 = reshape [1,1000] row
               col = reshape [4000,1] (reshape [4000] big)
               shares a = sameStorage (toVector a) (toVector big)
-      -- force of a view that skips elements copies those it reads, not reads of
-      -- the vector: with the elements unforced, nothing holds the first element
-      -- of the source, which lies outside the view; the view itself, by its
-      -- vector, does hold it.
+      -- force of a view that skips elements copies the elements it reads, and
+      -- not thunks of the reads.  With the elements unforced, nothing holds the
+      -- first element of the source, which is outside the view, while the view
+      -- does hold it, by its vector.
       force_1 = do
         held <- mapM (heldAfterGC . make) [force, id]
         assertEqual "the first source element held, after force and by the view"
@@ -244,8 +244,8 @@ test = testGroup "Dynamic" $
       -- iota stores its elements evaluated, so evaluating the array
       -- evaluates its 1.
       iota_2 = assertWhnfThrowsIn "2" "1 evaluated" (iota 3 :: Array OneFails)
-      -- So does vGenerate', which iota calls, at vector's DoNotUnboxLazy,
-      -- whose write stores an element as it is given.
+      -- So does vGenerate', which iota calls, at vector's DoNotUnboxLazy, whose
+      -- write stores an element as it is.
       iota_3 = assertWhnfThrowsIn "3" "1 evaluated"
                                   (I.vGenerate' 3 g
                                      :: VU.Vector (VU.DoNotUnboxLazy Int))
@@ -304,8 +304,8 @@ test = testGroup "Dynamic" $
         assertEqual "read" Nothing
           (readMaybe ("fromList " ++ show [4, h] ++ " []") :: Maybe (Array Int))
         where h = maxBound `quot` 2 + 1
-      -- Nor a result of more, of arrays broadcast to fewer: the error names
-      -- the operation.
+      -- Nor does a result of several arrays, each of which has fewer: the error
+      -- names the operation.
       badShape_4 = mapM_ (\ (f, a) -> assertThrowsIn f f a)
         [ ("append", append c c)
         , ("concatOuter", concatOuter [c, c])
@@ -314,8 +314,8 @@ test = testGroup "Dynamic" $
         , ("rerank2", rerank2 1 (\ _ _ -> c) one2 one2) ]
         where c = constant [2 ^ (61 :: Int), 3] (0 :: Int)
               one2 = fromList [2] [1, 2 :: Int]
-      -- A size past maxBound fails where no later extent is 0, and passes where
-      -- one is.
+      -- A size past maxBound fails if no later extent is 0, and passes if one
+      -- is.
       badShape_5 = do
         assertEqual "1" [4611686018427387904, 4, 0]
           (shapeL (fromList [4611686018427387904, 4, 0] [] :: Array Int))
@@ -323,8 +323,9 @@ test = testGroup "Dynamic" $
                        (fromList [4611686018427387904, 4, 3] [] :: Array Int)
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
-      -- mapA maps only the part of the vector a view reads, and a broadcast
-      -- of a view that skips elements without its broadcast dimensions.
+      -- mapA maps only the part of the vector that a view reads.  It maps
+      -- a broadcast of a view that skips elements without its broadcast
+      -- dimensions.
       mapA_3 = assertEqual "3" [100, 100, 2]
                  [ vlen (mapA (+ 1)
                           (stretch [1000,100] (reshape [1,100] (index m 3))))
@@ -335,9 +336,9 @@ test = testGroup "Dynamic" $
         where m = fromList [10,100] [1..1000] :: Array Int
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
-      -- An unforced element of a zip holds the elements it is made from, not the
-      -- vector of one element that an array brings, here a part of a longer
-      -- vector whose first element nothing holds but that vector.
+      -- An unforced element of a zip holds the elements it is made from, but
+      -- not the one-element vector of an argument.  Here that vector is a part
+      -- of a longer one, whose first element nothing else holds.
       zipWithA_5 = do
         held <- mapM (heldAfterGC . make)
                   [ \ a _ -> zipWithA const a a
@@ -378,7 +379,7 @@ test = testGroup "Dynamic" $
       pad_4 = assertThrowsIn "4" "pad"
                              (pad [(0,0),(1,1)] 0
                                   (fromList [0] [] :: Array Int))
-      -- A padding of zeros longer than the rank fails as another does.
+      -- A padding of zeros longer than the rank fails like any other.
       pad_9 = assertThrowsIn "9" "pad" (pad [(0,0),(0,0),(0,0)] 0 a1)
       a5 :: Array Int
       a5 = fromList [2,3,4] [1..24]
@@ -493,7 +494,7 @@ test = testGroup "Dynamic" $
                   (ravel $ fromList [2,1] [a1, a1])
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (toList $ unravel $ ravel $ fromList [3] [a1,a1,a1])
-      -- Of an empty outer dimension, an empty array of arrays.
+      -- With an empty outer dimension, unravel gives an empty array.
       unravel_2 = assertEqual "2" [0]
                     (shapeL (unravel (fromList [0,3] [] :: Array Int)))
       unravel_3 = assertThrowsIn "3" "unravel"
@@ -538,10 +539,11 @@ test = testGroup "Dynamic" $
       -- A window of 0 over an extent of 0 is valid: one window of no elements.
       window_5 = assertEqual "5" ([1, 0], []) (shapeL w, toList w)
         where w = window [0] (fromList [0] [] :: Array Int)
-      -- An operation that returns its argument or a view of a part of it
-      -- shares the array under the argument's vector, which force copies
-      -- out.  The vector itself is a record, and on GHC 9.0.2 and 9.2.8
-      -- update and rotate return a different one.
+      -- An operation that returns its argument or a view of a part of it shares
+      -- the array under the argument's vector, which force copies out.  A
+      -- vector is a record around that array, and the records are not compared,
+      -- because on GHC 9.0.2 and 9.2.8 update and rotate return a different
+      -- one.
       sharing_1 = do
         assertEqual "shares" (replicate 11 True)
           [ shares (pad [(0,0),(0,0)] 0 a1)
@@ -585,8 +587,9 @@ test = testGroup "Dynamic" $
       -- stride with fewer strides than dimensions keeps the rest.
       stride_6 = assertEqual "6" (fromList [2, 2] [1, 2, 5, 6])
                                  (stride [2] (fromList [4, 2] [1 .. 8 :: Int]))
-      -- compare decides by the first element that differs, here in the first of
-      -- the parts two transposed views fold, the last differing the other way.
+      -- compare decides by the first element that differs.  Here it is in the
+      -- first of the parts that compare folds of two transposed views, and the
+      -- last element differs the other way.
       compare_1 = assertEqual "1" (GT, GT)
                                   (compare (toList x) (toList y), compare x y)
         where x = transpose [1, 0] (fromList [2, 2] [1, 2, 3, 4 :: Int])
@@ -606,7 +609,7 @@ test = testGroup "Dynamic" $
                                             9, 10, 11, 12, 7, 8,
                                             7, 8, 9, 10, 11, 12])
                                  (rotate 1 4 $ fromList [2, 3, 2] [1 .. 12::Int])
-      -- A result shape within maxBound, where the copies of the row pass it.
+      -- A result shape within maxBound, while the copies of the row pass it.
       rotate_2 = assertThrowsIn "2" "rotate"
                                  (rotate 0 (maxBound `quot` 2 + 2)
                                          (fromList [1] [7::Int]))
@@ -638,7 +641,7 @@ test = testGroup "Dynamic" $
       rotate_9 = assertThrowsIn "9" "rotate"
                                 (rotate (-1) 2 $ fromList [3] [1,2,3::Int])
       -- A negative size or count and too few broadcast dimensions fail at the
-      -- checks of the shape they would make, and an empty outer dimension at
+      -- checks of the shape they would make.  An empty outer dimension fails at
       -- ravelOuter's check of its list.
       laterChecks_1 = mapM_ (\ (m, a) -> assertThrowsWith m m a)
         [ ("stretchOuter: bad shape [-1,2]",
@@ -648,8 +651,9 @@ test = testGroup "Dynamic" $
            broadcast [0] [2,3] (fromList [2,3] [1..6]))
         , ("rerank: empty outer dimension [0]",
            rerank 1 id (fromList [0,2] [])) ]
-      -- An error's call stack ends at the call of the operation here, whether the
-      -- generic module's check fails or a function it calls does.
+      -- The call stack of an error ends at the call of the operation here,
+      -- whether a check of the generic module fails or a function that it
+      -- calls.
       callStack_1 = mapM_ (uncurry (assertCalledFrom "DynamicTest"))
         [ ("fromList", rnf (fromList [2] [1 :: Int]))
         , ("reshape", rnf (reshape [4] a1))
@@ -708,9 +712,9 @@ test = testGroup "Dynamic" $
       rev_2 = assertEqual "2" (fromList [2,3] [6,5,4,3,2,1])
                               (rev [0,1] a1)
       rev_3 = assertThrowsIn "3" "rev" (rev [2] a1)
-      -- rnf forces every stride, that of a dimension of extent 1 included,
-      -- which no read of the view takes, at rank 4, at rank 3, where
-      -- readRangeT takes another path, and of an empty view.
+      -- rnf forces every stride, also that of a dimension of extent 1, which
+      -- no read of the view uses.  This is checked at rank 4, at rank 3, where
+      -- readRangeT takes another path, and at an empty view.
       rnf_1 = assertThrowsWith "1" "stride"
                 (DI.A (DG.A [2,1,2,2] (I.T [4, error "stride", 2, 1] 0
                                            (V.fromList [1 .. 8 :: Int]))))
@@ -733,10 +737,10 @@ test = testGroup "Dynamic" $
                                  (rerank 1 (\ r -> reduce (*) 1 r) a1)
       reduce_3 = assertEqual "3" (fromList [3] [4,10,18])
                                  (rerank 1 (\ r -> reduce (*) 1 r) a2)
-      -- The result holds the folds evaluated: with its elements unforced,
-      -- nothing holds the first element of the source, neither where the rows
-      -- are slices of its vector nor where they skip elements; the source
-      -- itself does hold it.
+      -- The result has the folds evaluated.  With its elements unforced,
+      -- nothing holds the first element of the source, neither if the rows are
+      -- slices of its vector nor if they skip elements, while the source does
+      -- hold it.
       reduce_4 = do
         held <- mapM (heldAfterGC . make)
                      [lasts, \ z a -> lasts z (transpose [1, 0] a), const id]
@@ -754,7 +758,7 @@ test = testGroup "Dynamic" $
             w <- mkWeakIORef r0 (return ())
             b <- evaluate (op r1 (fromList [2, 2] [r0, r1, r1, r1]))
             return (b, w)
-      -- So where the function fails, evaluating the result to WHNF does.
+      -- So if the function fails, evaluating the result to WHNF fails.
       reduce_5 = assertWhnfThrowsIn "5" "f"
                                     (reduce (\ _ _ -> error "f") 0 a1)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
@@ -776,9 +780,9 @@ test = testGroup "Dynamic" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
-      -- No element is evaluated but by ==, here on views of runs of 32, long
-      -- enough to be folded out of line, which the views of prop_allSameALazy
-      -- seldom have.
+      -- Only == evaluates elements, here on views of runs of 32, which are long
+      -- enough to be folded out of line.  The views of prop_allSameALazy seldom
+      -- have such runs.
       allSameA_3 = assertEqual "3" [True, True]
                                    (map (\ a -> allSameA a)
                                       [ slice [(0,2),(1,32)] u
@@ -801,10 +805,10 @@ test = testGroup "Dynamic" $
         assertEqual "8" (V.fromList [4,3,2,1,8,7,6,5,12,11,10,9,16,15,14,13,20,19,18,17,24,23,22,21])
                     (toVector $ rev [2] a5)                             -- non-normal dim 2
 
-      -- A window over a vector ties its two axes at stride 1, and 'runRank'
-      -- picks the run of the unordered route: on the shelf and on the climb
-      -- the shorter of the two, on the plateau the longer, the outer axis
-      -- or the inner.
+      -- A window over a vector has two axes of stride 1, and 'runRank' picks
+      -- one as the run of the unordered route.  On the shelf and on the climb
+      -- it is the shorter of the two, and on the plateau the longer, whichever
+      -- is the outer axis.
       runRank_1 = assertEqual "1" [Just 40, Just 41, Just 100, Just 101,
                                    Just 21, Just 20]
                     [ runOf (window [40] (fromList [80] [1 .. 80 :: Int]))
@@ -1096,12 +1100,13 @@ valuesOf (DI.A x) = valuesG x
 vlen :: Array a -> Int
 vlen x = V.length (valuesOf x)
 
--- The positions in the vector of the elements a view reads, in its order.
+-- The positions in the vector of the elements a view reads, in the view's
+-- order.
 viewIndices :: View -> [Int]
 viewIndices v@(View sh _) = toList (mkView v [0 .. product sh - 1])
 
--- The view over the vector of its indices, with the elements outside
--- the view failing when forced.
+-- The view over the vector of its indices, where the elements outside the view
+-- fail when forced.
 mkViewOnly :: View -> Array Int
 mkViewOnly v@(View sh _) =
   let n = product sh
@@ -1109,9 +1114,9 @@ mkViewOnly v@(View sh _) =
   in  mkView v [ if i `elem` is then i else error "outside the view"
                | i <- [0 .. n - 1] ]
 
--- readRangeT finds the part of the vector a view reads where it reads every
--- element of one part, that it reads none where it reads none, and nothing
--- where it skips one, on a random view and on one that starts with Raw.
+-- readRangeT returns the part of the vector that a view reads if the view reads
+-- every element of one part, EmptyRange if it reads none, and NoRange if it
+-- skips one.  This is checked on a random view and on one that starts with Raw.
 prop_readRangeT :: View -> Property
 prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
   where readRange u@(View sh _) =
@@ -1126,8 +1131,8 @@ prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
           in  case x of DI.A (DG.A sh' t) -> I.readRangeT sh' t
                           === range (I.toListT sh' (positions t))
 
--- == agrees with comparing the lists, on the view against itself, the view
--- mapped and the view normalized, and compares no element outside the views.
+-- == agrees with comparing the lists, on the view against itself, the mapped
+-- view and the normalized view, and compares no element outside the views.
 prop_eq :: View -> Property
 prop_eq v =
   let x = mkViewOnly v
@@ -1136,12 +1141,13 @@ prop_eq v =
       .&&. (x == normalize x) === True
 
 -- compare evaluates no element after the first that differs, in the order of
--- the view, between a view and the view with that element changed, and between
--- the view and an array of the changed view's elements, laid out in order or in
--- the reverse order of its dimensions; nor does == where the view reads no part
--- of its vector whole ('readRangeT'), or where the array is laid out in order.
--- Elsewhere == can follow the order of the vectors.  That a later element which
--- repeats an earlier one is evaluated goes unseen.
+-- the view.  This is checked between a view and the view with that element
+-- changed, and between the view and an array of the changed view's elements,
+-- laid out in order or in the reverse order of its dimensions.  == evaluates
+-- none after it either, if the view skips elements of its vector ('readRangeT')
+-- or the array is laid out in order.  Otherwise == can follow the order of the
+-- vectors.  The test misses the evaluation of a later element that repeats an
+-- earlier one.
 prop_compareStops :: View -> Property
 prop_compareStops v@(View sh _) =
   let is = viewIndices v
@@ -1165,9 +1171,8 @@ prop_compareStops v@(View sh _) =
           .&&. (x == y) === False .&&. (y == x) === False
           .&&. (skips && (x == z || z == x || x == yt || yt == x)) === False
 
--- mapA agrees with map on the list, and mapA, zipWithA and zipWith3A apply
--- their function to no element outside the view, which a strict vector would
--- force.
+-- mapA agrees with map on the list.  mapA, zipWithA and zipWith3A apply their
+-- function to no element outside the view, which a strict vector would force.
 prop_mapA :: View -> Property
 prop_mapA v =
   let x = mkViewOnly v
@@ -1190,11 +1195,11 @@ prop_toListLazy v@(View sh _) =
       in  take k (toList x) === pre .&&. length (toList x) === length is
 
 -- The operations that build a vector from a view, and the reductions by
--- functions that ignore the elements, force no element of the view, which
--- is built first on its own; and the zips of the view, a dense copy of it and a
--- broadcast of one element, the view in some position at each arity, force no
--- result either and, with their results forced, no element that their function
--- ignores.
+-- functions that ignore the elements, force no element of the view, which is
+-- built first, separately.  The zips are of the view, a dense copy of it and
+-- a broadcast of one element, with the view in some position at each arity.
+-- They force no result and, with their results forced, no element that their
+-- function ignores.
 prop_lazy :: View -> Property
 prop_lazy v@(View sh _) =
   let x = mkView v [ error ("element " ++ show i) | i <- [0 .. product sh - 1] ]
@@ -1234,10 +1239,10 @@ prop_lazy v@(View sh _) =
         , ("allA", allA (const False) x == (n == 0)) ]
 
 -- The reductions of views of runs of 32 elements or more, which the boxed
--- instance folds out of line a run at a time, agree with the list's: rows
--- of a slice of columns, runs apart, and the overlapping runs of a window,
--- over random elements and over zeros and over ones with at most one changed,
--- the ones giving products other than 0 and an allA that holds.
+-- instance folds out of line a run at a time, agree with the list's.  The
+-- views are a slice of columns, whose runs lie apart, and a window, whose runs
+-- overlap.  The elements are random, or zeros or ones with at most one changed.
+-- The ones give products other than 0 and an allA that holds.
 prop_longRuns :: Property
 prop_longRuns =
   forAll (choose (1, 4)) $ \ r ->
@@ -1256,15 +1261,15 @@ prop_longRuns =
                     .&&. allSameA x === and (zipWith (==) l (drop 1 l))
   in  conjoin (map check (concatMap views [xs, raised 0, raised 1]))
 
--- allSameA evaluates no element of the view itself, handing each to == as
--- stored, and reads none of an empty view.
+-- allSameA evaluates no element of the view except by ==, to which it passes
+-- each as stored, and reads none of an empty view.
 prop_allSameALazy :: View -> Property
 prop_allSameALazy v@(View sh _) =
   allSameA (mkView v (replicate (product sh) (undefined :: L))) === True
 
--- Over a view in which no element repeats, maximumA and minimumA compare none
--- with itself: of elements that differ in their first part and have no second,
--- they find the list's extrema.  Few random views are runs without a repeated
+-- If no element of a view repeats, maximumA and minimumA compare none with
+-- itself.  Of elements that differ in their first part and have no second, they
+-- return the list's extrema.  Few random views are runs without a repeated
 -- element, so one such view is checked each time.
 prop_extremaPartial :: View -> Property
 prop_extremaPartial v@(View sh _) =
@@ -1283,9 +1288,8 @@ prop_extremaPartial v@(View sh _) =
 samePtr :: a -> a -> Bool
 samePtr a b = isTrue# (reallyUnsafePtrEquality# a b)
 
--- The vectors built from a boxed view hold the elements of its source
--- themselves and not suspended reads of them, which would keep the source
--- vector alive.
+-- The vectors built from a boxed view hold the elements of its source, and not
+-- thunks of their reads, which would keep the source vector alive.
 prop_sameElems :: View -> Property
 prop_sameElems v@(View sh _) =
   let n = product sh
@@ -1298,8 +1302,8 @@ prop_sameElems v@(View sh _) =
                                             <*> V.indexM ys k)
                     | (k, i) <- zip [0 ..] is ]
       -- The control: an element read from the vector and from vector's copy of
-      -- the vector, one heap object unless the build, as a coverage one can,
-      -- tells them apart.
+      -- the vector is one heap object, unless the build tells them apart, as a
+      -- coverage one can.
       ptrEq = n == 0 || Just True == (samePtr <$> V.indexM src 0
                                               <*> V.indexM (V.force src) 0)
   in  classify (not ptrEq) "pointer equality unavailable" $
@@ -1322,9 +1326,9 @@ prop_rnf v@(View sh _) =
                                     else j
                                   | j <- [0 .. n - 1] ])))
 
--- rnf forces the first and the last element of each run of a view, of the
--- lengths about the one from which it forces a run at a time, and no element
--- between the runs.
+-- rnf forces the first and the last element of each run of a view, and no
+-- element between the runs.  The runs have lengths about the one from which rnf
+-- forces a run at a time.
 prop_rnfRuns :: Property
 prop_rnfRuns =
   forAll (choose (2, 3)) $ \ r ->
@@ -1340,9 +1344,9 @@ prop_rnfRuns =
   in  rnf (runs (-1)) === ()
       .&&. failsWith "inside the view" (rnf (runs (i * (n + 2) + j)))
 
--- Converting to the other boxings and back gives the view's elements,
--- forcing no element outside the view, and the vector converted is no
--- longer than the view.
+-- Converting to the other boxings and back gives the view's elements and forces
+-- no element outside the view.  The converted vector is no longer than the
+-- view.
 prop_convert :: View -> Property
 prop_convert v =
   let x = mkViewOnly v

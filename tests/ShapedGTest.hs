@@ -16,13 +16,13 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
--- Shaped arrays against Dynamic ones, at the boxed, Storable, Unboxed and
--- list instances of Vector, with Int elements, and Word8 ones at Storable and
--- Unboxed: the random views of the dynamic test modules as Shaped arrays of
--- their shapes, and Shaped operations, with their arguments fixed in the types,
--- on arrays of one shape in several layouts; and fromVector's own check.  No
--- property checks the Arbitrary instance, whose arrays hold the size their type
--- gives by construction.
+-- Shaped arrays against Dynamic ones, at the boxed, Storable, Unboxed and list
+-- instances of Vector.  The elements are Ints, and at Storable and Unboxed also
+-- Word8s.  The random views of the dynamic test modules become Shaped arrays of
+-- their shapes.  Shaped operations, with their arguments fixed in the types,
+-- run on arrays of one shape in several layouts.  fromVector's own check is
+-- tested too.  No property checks the Arbitrary instance, whose arrays have by
+-- construction the size that their type gives.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I
@@ -55,9 +55,10 @@ backends =
   [backend @V.Vector @a "boxed"] ++ unboxedBackends @a
   ++ [backend @[] @a "list"]
 
--- The properties at the Storable and Unboxed instances, whose code depends
--- on the element type: the boxed and list instances access the elements only
--- through their classes' methods, which the Int elements exercise as well.
+-- The properties at the Storable and Unboxed instances, whose code depends on
+-- the element type.  The boxed and list instances access the elements only
+-- through the methods of their classes, which the Int elements exercise as
+-- well.
 unboxedBackends :: forall a . (Elem a, Storable a, VU.Unbox a) => [Test]
 unboxedBackends =
   [ backend @VS.Vector @a "Storable"
@@ -72,12 +73,12 @@ backend n = testGroup n $
   : testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   : [ testProperty on (prop_op f g) | (on, f, g) <- ops @v @a ]
 
--- A random view, as a Shaped array of its shape, gives what it does as a
--- Dynamic array or a list: its elements, their reductions but maximumA and
--- minimumA, which want a shape known not to be empty, their right fold, its
+-- A random view, as a Shaped array of its shape, gives what it gives as a
+-- Dynamic array or a list: its elements, their right fold and their reductions
+-- except maximumA and minimumA, which need a shape known not to be empty, its
 -- order against an array of its elements with at most one of them changed, and
--- the results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
--- update and reduce; and it reads back from its show.
+-- the results of normalize, mapA, the zips of two to five arrays, update and
+-- reduce.  It also reads back from its show.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
@@ -107,9 +108,9 @@ prop_views v = forAllView v $ \ (x@(DG.A xsh t) :: DG.Array v a) ->
             .&&. SG.unScalar (SG.reduce (+) 0 s) === sum l
             .&&. read (show s) === s
 
--- The Shaped operation gives what the Dynamic one does on each source, once,
--- over distinct elements, where any element out of place shows: the operations
--- branch on no element, and random repeated ones could hide one.
+-- The Shaped operation gives what the Dynamic one does on each source.  It is
+-- checked once, over distinct elements, where any element out of place shows:
+-- the operations branch on no element, and random repeated ones could hide one.
 prop_op :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
            (SG.Array '[2,3,4] v a -> ([Int], [a]))
         -> (DG.Array v a -> ([Int], [a]))
@@ -117,7 +118,7 @@ prop_op :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
 prop_op f g = once $
   conjoin [ counterexample n (f s === g (toD s)) | (n, s) <- sources (upTo 60) ]
 
--- The Dynamic array a Shaped one is.
+-- The Shaped array as a Dynamic one.
 toD :: forall sh v a . SG.Shape sh => SG.Array sh v a -> DG.Array v a
 toD a@(SG.A t) = DG.A (SG.shapeL a) t
 
@@ -126,8 +127,8 @@ obs :: (I.Vector v, I.VecElem v a, SG.Shape sh) =>
        SG.Array sh v a -> ([Int], [a])
 obs a = (SG.shapeL a, SG.toList a)
 
--- The functions of three, four and five elements that the zips apply, each
--- argument weighted apart, so that arguments out of place show.
+-- The functions of three, four and five elements that the zips apply.  Each
+-- argument has a different weight, so that arguments out of place show.
 f3 :: Num a => a -> a -> a -> a
 f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
 
@@ -153,8 +154,8 @@ sources xs =
   ]
 
 -- The Shaped operations on an array of shape [2,3,4] and their Dynamic
--- counterparts, alone and composed, and the Shaped arrays built from
--- nothing, which ignore the source.
+-- counterparts, single and composed, and the Shaped arrays built from nothing,
+-- which ignore the source.
 ops :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
        [(String, SG.Array '[2,3,4] v a -> ([Int], [a]),
          DG.Array v a -> ([Int], [a]))]
@@ -239,8 +240,8 @@ ops =
   , ( "ravel of unravel"
     , \ a -> obs (SG.ravel (uS a))
     , \ x -> obsD (DG.ravel (uD x)) )
-  -- Outer arrays of other layouts than unravel's, at stride -1, at stride 1
-  -- from offset 1 to short of its end and at stride 2, and of none, and inner
+  -- Outer arrays of other layouts than unravel's: at stride -1, at stride 1
+  -- from offset 1 to short of its end, and at stride 2.  Also outer and inner
   -- arrays of none.
   , ( "ravel of rev [0] of unravel"
     , \ a -> obs (SG.ravel (SG.rev @'[0] (uS a)))
@@ -261,7 +262,7 @@ ops =
     , const (obs (SG.ravel (SG.rev @'[0] u30)))
     , const (obsD (DG.fromList [3,0] [] :: DG.Array v a)) )
   -- Over one outer index, where ravel returns a view of the one array, and
-  -- rerank and rerank2 a view of what their function returns.
+  -- rerank and rerank2 return a view of the result of their function.
   , ( "ravel of slice [(1,1)] of unravel"
     , \ a -> obs (SG.ravel (SG.slice @'[ '(1,1) ] (uS a)))
     , \ x -> obsD (DG.slice [(1,1)] x) )
@@ -329,9 +330,9 @@ ops =
                 :: SG.Array '[3] V.Vector (SG.Array '[0] v a)
 
 -- fromVector makes an array of the elements of a vector, here a slice of a
--- longer one, which force copies out, and fails on a vector of another length,
--- its own check.  No other property here runs force, which DynamicGTest runs in
--- prop_copy at every backend and so leaves out of its prop_fromVector.
+-- longer one, which force copies out.  By its own check it fails on a vector of
+-- another length.  No other property here runs force, which DynamicGTest runs
+-- in prop_copy at every backend and so leaves out of its prop_fromVector.
 prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =

@@ -1,14 +1,16 @@
--- Every operation of a Dynamic module, included by OpsDynamic once a vector
--- kind and a size with ARR the module of the kind, OPS its list on a view in a
--- form, ROWS the shape's rows, SIZE the size's other values, IARR the kind's
--- internal module, CONV the module of the kind convert converts to, BOXED or
--- STORABLE defined at those kinds, CR and CS the kind's Ranked and Shaped
--- modules, and SHD and FLATD the Shaped shapes of the view and of its elements
--- in a row.  The call of convertE into CR is at a rank one past the view's, so
--- that it fails.  After an operation's call come those of the arms it leaves
--- untaken and of the code GHC compiles for an element or a function of another
--- kind, each named for its operation and its arm or input; at ROWS 0 only the
--- calls an empty array takes.
+-- Every operation of a Dynamic module.  OpsDynamic includes this file once for
+-- each vector kind and size.  ARR is the module of the kind, OPS its list on
+-- a view in a form, ROWS the rows of the shape, SIZE the other values of the
+-- size, IARR the internal module of the kind, CONV the module that convert
+-- converts to, CR and CS the Ranked and Shaped modules of the kind, and SHD
+-- and FLATD the Shaped shapes of the view and of its elements in a row.  BOXED
+-- or STORABLE is defined at those kinds.  The call of convertE into CR is at a
+-- rank one past that of the view, so that it fails.
+--
+-- After the call of an operation come those of the arms that it leaves untaken,
+-- and of the code that GHC compiles for an element or a function of another
+-- kind, each named for its operation and its arm or input.  At ROWS 0 there are
+-- only the calls that an empty array allows.
 OPS :: Form -> View -> [Call]
 OPS form view =
   [ callOnce "size" (\ a -> ARR.size a) t
@@ -63,9 +65,9 @@ OPS form view =
 #if ROWS > 0
   , call "index" (\ a -> ARR.index a irow) t
 #endif
-  -- Every element read through two indexes, the row index i varying
-  -- fastest so that each element takes its own row: with j fastest, one
-  -- row served a whole row of elements.
+  -- Every element is read through two indexes.  The row index i varies fastest,
+  -- so that each element takes its row anew.  With j fastest, one row served
+  -- all of its elements.
   , call "indexIndex"
          (\ a -> sum [ ARR.unScalar (ARR.index (ARR.index a i) j)
                      | j <- [0 .. cols - 1], i <- [0 .. ROWS - 1] ]) t
@@ -167,7 +169,7 @@ OPS form view =
   , callOnce "rotate.inner.short" (\ a -> ARR.rotate 1 2 a) t2t
   , call "slice" (\ a -> ARR.slice [(1, sliceRows), (1, cols - 1)] a) t
   -- ravel, rerank and rerank2 fail on an empty outer dimension, so the empty
-  -- size has none of their rows.
+  -- size has no rows of them.
   , call "rerank" (\ a -> ARR.rerank 1 (\ r -> ARR.scalar (ARR.sumA r)) a) t
   , call "rerank.one"
          (\ a -> ARR.rerank 1 (\ r -> ARR.scalar (ARR.sumA r)) a) t1
@@ -196,7 +198,7 @@ OPS form view =
   , call "traverseA"
          (\ a -> runIdentity (ARR.traverseA (\ x -> Identity (x + 1)) a)) t
   -- No traverseA.opaque: on GHC HEAD 10.1.20261120 (2026-12-20) its code is
-  -- that of traverseA but for the call of the function.
+  -- that of traverseA except for the call of the function.
   , call "allSameA" (\ a -> ARR.allSameA a) same
 #if ROWS > 0
   , callOnce "allSameA.tiers" (\ a -> ARR.allSameA a) tw
@@ -242,8 +244,8 @@ OPS form view =
   , call "update" (\ a -> ARR.update a [(ielem, 9)]) t
 #endif
   , callOnce "update.none" (\ a -> ARR.update a []) t
-  -- A pair per perPair elements built in each call, the list depending on its
-  -- array so that it is not floated out of the loop.
+  -- Each call builds one pair per perPair elements.  The list depends on the
+  -- array, so that it is not floated out of the loop.
   , call "update2000"
          (\ a -> ARR.update a [ ([i `quot` cols, i `rem` cols], fromIntegral i)
                               | i <- [0 .. ARR.size a `quot` perPair - 1] ]) t
@@ -286,10 +288,11 @@ OPS form view =
 #ifdef BOXED
   , call "convertE.unboxed"
          (\ a -> convertE a :: Either String (U.Array Double)) t
-  -- An error's length for the error in the next two, so that no other row has
-  -- their result's type: sharing that of a boxed row of convertE made GHC leave
-  -- its summing method out of line, and the boxed row allocated some tens of
-  -- bytes a call more where summed (GHC HEAD 10.1.20261120, 2026-12-24).
+  -- The next two return the length of an error in place of the error, so that
+  -- no other row has a result of their type.  When a boxed row of convertE
+  -- had the same type, GHC left the method that sums it out of line, and
+  -- that row allocated some tens of bytes more a call where summed (GHC HEAD
+  -- 10.1.20261120, 2026-12-24).
 #elif defined(STORABLE)
   , call "convertE.unboxed"
          (\ a -> either (Left . length) Right (convertE a)
@@ -324,8 +327,8 @@ OPS form view =
                      (IARR.unA t, IARR.unA tn)
 #if ROWS > 0
   , callOnce "compare.shapes" (\ (a, b) -> compare a b) (t, t1)
-  -- Two views of the same strides, where ==.rank5's differ but on the dense
-  -- view.
+  -- The two views have the same strides; those of ==.rank5 differ except on the
+  -- dense view.
   , call "compare.rank5" (\ (a, b) -> compare a b) (tx, tx)
   , call "compare.narrow" (\ (a, b) -> compare a b) (tnr, tnr)
   , callOnce "compare.short" (\ (a, b) -> compare a b) (t2t, t2t)
@@ -362,13 +365,13 @@ OPS form view =
   x0 = 1.5 :: Double
   d = ARR.fromList [cols, ROWS] (take (ROWS * cols) elemsFrom)
   t = formed (viewOf elemsFrom)
-  -- The view in the vector's order; an array of one element at stride 0
-  -- throughout; the view under a dimension of two elements at stride 0, and
-  -- among five dimensions, the outermost of one element and two between its
-  -- own two, of two elements at stride 0 and of one, each beside its order's
-  -- so; the view under a dimension of one element; the view less its last
-  -- column, its rows of the other parity; and the view's first column, its
-  -- inner dimension of one element.
+  -- c has one element at stride 0 throughout.  t3 is the view under a dimension
+  -- of two elements at stride 0.  tx is the view among five dimensions: the
+  -- outermost has one element, and between the two of the view are one of two
+  -- elements at stride 0 and one of one element.  t3n and txn are the same of
+  -- the normalized view.  t31 is the view under a dimension of one element.
+  -- tnr is the view without its last column, so that its rows have the other
+  -- parity, and tc is its first column, whose inner dimension has one element.
   tn = ARR.normalize t
   c = ARR.constant [ROWS, cols] x0
   t3 = ARR.broadcast [1, 2] [2, ROWS, cols] t
@@ -379,13 +382,13 @@ OPS form view =
   tnr = ARR.slice [(0, ROWS), (0, cols - 1)] t
   tc = ARR.slice [(0, ROWS), (0, 1)] t
 #if ROWS > 0
-  -- The view's first two rows, which lie in its vector as runs of two elements,
-  -- a row's length of them, on the one view their calls run on, and those rows
-  -- as columns, so that each run is a row; the first two rows of the view of
-  -- elements all alike; the first and the third of the view's rows as columns,
-  -- so that a row's two elements lie two apart; and, of the view transposed,
-  -- rows cut out of wider ones at elements of one byte, at elements of two, at
-  -- Bools and at Bools all alike.
+  -- t2 is the first two rows of the view.  Its calls run on one view, where
+  -- these rows lie in the vector as runs of two elements, as many as a row has
+  -- elements.  t2t has the two rows as columns, so that each run is a row.  s2
+  -- is the first two rows of the view of equal elements.  ta has the first and
+  -- the third row of the view as columns, so that the two elements of a row lie
+  -- two apart.  The others are rows cut out of wider ones, of the elements of
+  -- the transposed view: Word8s, Int16s, Bools and equal Bools.
   t2 = ARR.slice [(0, 2)] t
   t2t = ARR.transpose [1, 0] t2
   s2 = ARR.slice [(0, 2)] same
@@ -400,12 +403,11 @@ OPS form view =
          (ARR.fromList [cols, ROWS] (map (> 0.5) es)) :: ARR.Array Bool
   fls = ARR.slice [(0, cols), (0, runW)]
          (ARR.fromList [cols, ROWS] (map (> 2) es)) :: ARR.Array Bool
-  -- Columns in windows of two, three axes: of the view's first two rows, whose
-  -- rows are the runs of two elements, and of its first and its third, a row's
-  -- two elements two apart; in such windows, rows of elements two apart cut out
-  -- of wider ones; and, of the view transposed, rows cut out of wider ones at
-  -- Int16s all alike, at Doubles, at the length of the Bools that differ, and,
-  -- shorter, at Complex Doubles.
+  -- t2w and taw are the rows of t2t and ta in windows of two, so they have
+  -- three axes.  tlw has such windows over rows of elements two apart that are
+  -- cut out of wider ones.  The others are rows cut out of wider ones, of the
+  -- elements of the transposed view: equal Int16s, Doubles, at the length of
+  -- the Bools that differ, and Complex Doubles, at a shorter one.
   t2w = ARR.window [2] t2t
   taw = ARR.window [2] ta
   tlw = ARR.window [2]
@@ -420,10 +422,10 @@ OPS form view =
   cx = ARR.slice [(0, cols), (0, runZ)]
          (ARR.fromList [cols, ROWS] (map (:+ 1) es))
            :: ARR.Array (Complex Double)
-  -- The view's first row alone, its first element alone, the view with an
-  -- element changed, an array of no rows to append the view to, the first rows
-  -- of the view and of its order's, and the view's first row reshaped to the
-  -- view's rank.
+  -- t1 is the first row of the view and t11 its first element, at the view's
+  -- rank.  tu is the view with one element changed, and e an array of no rows
+  -- to append it to.  row and rown are the first rows of the view and of the
+  -- normalized view, and r1 is row at the view's rank.
   t1 = ARR.slice [(0, 1)] t
   t11 = ARR.slice [(0, 1), (0, 1)] t
   tu = ARR.update t [(ielem, 9)]
@@ -431,15 +433,15 @@ OPS form view =
   row = ARR.index t 0
   rown = ARR.index tn 0
   r1 = ARR.reshape [1, cols] row
-  -- Seven dimensions at stride 1, whose lengths fall in every tier the sort
-  -- of an unordered route ranks runs by, two pairs of them in one tier each.
+  -- Seven dimensions at stride 1.  Their lengths fall in every tier by which
+  -- the sort of an unordered route ranks runs, with two in each of two tiers.
   tw = ARR.window [2] (ARR.window [3] (ARR.window [4]
          (ARR.window [tw4] (ARR.window [tw5] (ARR.window [tw6]
            (ARR.fromList [twn] (take twn elemsFrom)))))))
 #endif
   same = formed (viewOf (repeat x0))
-  -- The normalized copy built from the view as a list, not by normalize, so
-  -- that the test of the rows checks the fill against another route.
+  -- The normalized copy is built from the view's list instead of by normalize,
+  -- so that the test of the rows checks the fill against another route.
   formed a = case form of
     Viewed -> a
     Normalized -> ARR.fromList (ARR.shapeL a) (ARR.toList a)

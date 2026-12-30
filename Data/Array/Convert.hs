@@ -40,43 +40,44 @@ import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Internal.ShapedS as SS
 import qualified Data.Array.Internal.ShapedU as SU
 
--- INLINE: on GHC HEAD (2026-10-10), under INLINABLE a client's specialised
--- convert still called its worker with the Storable dictionary, running 3.5
--- times the instructions, since the instance's a ~ b casts that dictionary
+-- INLINE: with INLINABLE, on GHC HEAD (2026-10-10), a client's specialised
+-- convert still called its worker with the Storable dictionary and ran 3.5
+-- times the instructions, because the instance's a ~ b casts that dictionary
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27920).
--- A Storable vector copied into a boxed or an Unboxed one, each element read
--- before it is stored, where vector's convert stores the read as a thunk
--- holding the Storable vector (https://github.com/haskell/vector/issues/570),
--- in an Unboxed one where the element type's instance stores it so, as
+--
+-- Copy a Storable vector into a boxed or an Unboxed one, reading each element
+-- before it is stored.  vector's convert stores the read as a thunk that
+-- holds the Storable vector (https://github.com/haskell/vector/issues/570),
+-- in an Unboxed vector only if the element type's instance stores it so, as
 -- DoNotUnboxLazy's does.  On GHC HEAD, converting a view of 200000 Doubles to
 -- a boxed array took 0.28 of the time at -O1 and allocated 72 bytes an element
--- where 120; with vector patched as the issue proposes and -fspec-constr, it
--- took 0.93 to 0.95 of it.
+-- instead of 120.  With vector patched as the issue proposes and -fspec-constr,
+-- it took 0.93 to 0.95 of the time.
 {-# INLINE fromStorable #-}
 fromStorable :: (VS.Storable a, VG.Vector w a) => VS.Vector a -> w a
 fromStorable v =
   I.genericZipLoop (VS.length v) (\ i -> return $! VS.unsafeIndex v i)
 
--- The walk of a view that no range serves, inlined from GHC's phase 1 on, as
--- 'I.vMapStridedLate' is and for its reasons: inlined from the first phase
--- on, it had GHC HEAD 10.1.20261120 (2026-12-28) allocate 1.2 times as much
--- compiling this module.
+-- The walk of a view that has no range, inlined from GHC's phase 1 on, like
+-- 'I.vMapStridedLate', for the same reasons.  Inlined from the first phase on,
+-- it made GHC HEAD 10.1.20261120 (2026-12-28) allocate 1.2 times as much to
+-- compile this module.
 {-# INLINE [1] walkT #-}
 walkT :: (VG.Vector v a, VG.Vector w b)
       => I.ReadMode -> (Int -> Int -> Bool) -> (a -> b) -> [Int] -> I.T v a
       -> w b
 walkT = I.genericMapStrided
 
--- INLINE: under INLINABLE, on GHC HEAD 10.1.20261019 (2026-10-24), the
--- specialisation benchmark's Core was the same, so P keeps it, as a pragma dead
--- only at today's thresholds.
+-- INLINE: with INLINABLE, on GHC HEAD 10.1.20261019 (2026-10-24), the
+-- specialisation benchmark's Core was the same.  The pragma stays, because that
+-- depends on GHC's thresholds.
 --
--- A view converted between the vector package's boxings, the source's
--- elements read as stored: a range by vector's convert, any other view walked,
--- its rows by one loop up to the length to which that is ahead: 6 elements from
--- a boxed vector, 16 from an Unboxed one into a boxed one.  From an Unboxed one
--- into a Storable one it is ahead at every length, by 37 instructions a row,
--- left at the longer rows for one rule.
+-- Convert a view between the boxings of the vector package, reading its
+-- elements as stored.  A view that has a range goes through vector's convert,
+-- and any other is walked.  One loop writes the rows up to the length to which
+-- that is faster: 6 elements from a boxed vector, 16 from an Unboxed one into
+-- a boxed one.  From an Unboxed one into a Storable one it is faster at every
+-- length, by 37 instructions a row, but the limit stays 16 for simplicity.
 {-# INLINE boxingT #-}
 boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
             I.Vector w, I.VecElem w a)
@@ -85,12 +86,12 @@ boxingT sh t@(I.T _ _ v) =
   I.convertT sh V.convert (walkT I.ReadAsStored short id) t
   where short n _ = n <= (if I.vLazyElems v then 6 else 16)
 
--- INLINE: on GHC HEAD 10.1.20261019 (2026-10-24), under INLINABLE the
+-- INLINE: with INLINABLE, on GHC HEAD 10.1.20261019 (2026-10-24), the
 -- specialisation benchmark's Storable convert, convertE and convert.rank5
--- allocated 32 to 200 bytes a call more at [3, 3] and of an empty array.
+-- allocated 32 to 200 more bytes a call at [3, 3] and of an empty array.
 --
--- A Storable view converted to a boxed or an Unboxed one, each element read
--- before it is stored, as 'fromStorable' reads it.
+-- Convert a Storable view to a boxed or an Unboxed one, reading each element
+-- before it is stored, as 'fromStorable' does.
 {-# INLINE fromStorableT #-}
 fromStorableT :: (VS.Storable a, VG.Vector w a, I.Vector w, I.VecElem w a)
               => [Int] -> I.T VS.Vector a -> I.T w a
@@ -101,42 +102,43 @@ class Convert a b where
   -- | Convert between two array types.
   -- If both arrays have the same flavor of boxing this is a O(1)
   -- operation. Conversion between different boxing is a O(n) operation.
-  -- Fails where 'convertE' returns an error message, as on an array of another
-  -- rank or shape than the type of the result has.
+  -- Fails if 'convertE' returns an error message, as when the rank or the shape
+  -- is not that of the result type.
   convert  :: a -> b
   -- | Convert between two array types if possible, or return error message.
   convertE :: a -> Either String b
   {-# INLINABLE convert #-}
   convert = either error id . convertE
-  -- Lazy in convert's result.  The instances below in which building
-  -- no thunk under Right saved bytes define convertE strictly; strict
-  -- here, on GHC HEAD 10.1.20260918 (2026-10-15), a boxed array
-  -- converted to a Storable one allocated 8 to 16 bytes a call more
-  -- where forced, and a boxed Dynamic or Ranked one converted to an
-  -- Unboxed one 40 more where summed, against 24 less where forced.
-  -- The forced cost, where read, was a thunk of GHC's tag inference
-  -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27841),
-  -- and the summed one a call of a method of the benchmark's
-  -- summing dictionary, used once and left out of line by design
+  -- Lazy in the result of convert.  The instances below define convertE
+  -- strictly where building no thunk under Right saved bytes.  Strict here, on
+  -- GHC HEAD 10.1.20260918 (2026-10-15), a boxed array converted to a Storable
+  -- one allocated 8 to 16 more bytes a call where forced, and a boxed Dynamic
+  -- or Ranked one converted to an Unboxed one 40 more where summed and 24 fewer
+  -- where forced.  The forced cost, where looked into, was a thunk of GHC's
+  -- tag inference (https://gitlab.haskell.org/ghc/ghc/-/work_items/27841).
+  -- The summed one was a call of a method of the benchmark's summing
+  -- dictionary, out of line by design because it is used once
   -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/26571).
   {-# INLINE convertE #-}
   convertE = Right . convert
   {-# MINIMAL convert | convertE #-}
 
--- Whether a shape is the one the type gives. Monomorphic, so that no client
+-- Whether a shape is the one the type gives.  Monomorphic, so that no client
 -- calls base's list equality with Integer's dictionary.
 sameShape :: [Int] -> [Integer] -> Bool
 sameShape (x : xs) (y : ys) = toInteger x == y && sameShape xs ys
 sameShape [] [] = True
 sameShape _ _ = False
 
--- INLINE: on GHC HEAD 10.1.20261019 (2026-10-22), under INLINABLE it stayed
--- out of line, returning the Either its caller takes apart built, and the
--- specialisation benchmark's convert to a Shaped array of a small or empty
--- array allocated 16 bytes a call more, 48 summed, and convertE to one of
--- another shape 32 more, and 72 summed from a Ranked array.
--- The checks of a conversion to a Shaped array: the shape against the type's,
--- then the type's against the check of 'shapeP', made once a dictionary.
+-- INLINE: with INLINABLE, on GHC HEAD 10.1.20261019 (2026-10-22), it stayed out
+-- of line and returned the Either built, which its caller takes apart.  The
+-- specialisation benchmark's convert of a small or empty array to a Shaped one
+-- then allocated 16 more bytes a call, 48 if summed, and convertE to one of
+-- another shape 32 more, 72 if summed from a Ranked array.
+--
+-- The checks of a conversion to a Shaped array: the shape against that of
+-- the type, then the latter by the check of 'shapeP', made once for each
+-- dictionary.
 {-# INLINE shapedE #-}
 shapedE :: Shape sh => Proxy sh -> [Int] -> r -> Either String r
 shapedE p sh r | not (sameShape sh ns) = Left $ "convert: shape mismatch "
@@ -146,8 +148,9 @@ shapedE p sh r | not (sameShape sh ns) = Left $ "convert: shape mismatch "
   where ns = natsP p
 
 -- INLINE: see shapedE.
--- The check of a conversion to a Ranked array: the shape's rank against the
--- type's.
+--
+-- The check of a conversion to a Ranked array: the rank against that of the
+-- type.
 {-# INLINE rankedE #-}
 rankedE :: KnownNat n => Proxy n -> [Int] -> r -> Either String r
 rankedE p sh r
@@ -166,10 +169,10 @@ rankedE p sh r
 -- lead to unnecessary ambiguity errors.
 --
 -- The conversions between boxings are INLINE, as thin wrappers, so that a
--- client specialises them at its element type: their worker, with 'I.convertT'
--- inlined into it, is too big for an unfolding of its own, and called with the
--- element's dictionary, converting a dense array of 200000 Doubles ran 2.3 to
--- 7.0 times the instructions and allocated up to 12 times as much.
+-- client specialises them at its element type.  Their worker, with 'I.convertT'
+-- inlined into it, is too big to have an unfolding.  Called with the element's
+-- dictionary on a dense array of 200000 Doubles, it ran 2.3 to 7.0 times the
+-- instructions and allocated up to 12 times as much.
 
 -----
 
@@ -254,17 +257,16 @@ instance (a ~ b, n ~ m, RS.Unbox a, RU.Unbox a)
   {-# INLINABLE convertE #-}
   convertE x = Right $! convert x
 
--- A Shaped view converted by the function given, or, where the Bool given,
--- decided from the array's type, says that it has an extent of 0, made empty
--- first: the function walks a view of rank 4 or more before it finds it
--- empty.  On GHC HEAD 10.1.20261120 (2026-12-16) the specialisation
--- benchmark's Shaped convert of an empty rank-5 view runs 258 to 260
--- instructions a call with the test first and 585 to 1104 without it.  The
--- view is forced in both, as the function forces it.  The test is passed in,
--- not made by a helper taking the Shaped array: with such a helper, convert's
--- worker took the instance's n ~ m unboxed, and a boxed array converted
--- by convertE, which calls convert under Right, ran 5 instructions a call
--- more where not empty.
+-- Convert a Shaped view by the given function, or return the empty view if
+-- the given Bool says that its type has an extent of 0.  The function walks a
+-- view of rank 4 or more before it finds it empty.  On GHC HEAD 10.1.20261120
+-- (2026-12-16) the specialisation benchmark's Shaped convert of an empty
+-- rank-5 view runs 258 to 260 instructions a call with the test and 585 to
+-- 1104 without it.  The view is forced in both cases of the test, because the
+-- function forces it.  The test is passed in, because with a helper that takes
+-- the Shaped array, convert's worker took the instance's n ~ m unboxed, and
+-- converting a boxed array that is not empty by convertE, which calls convert
+-- under Right, ran 5 more instructions a call.
 {-# INLINE emptyOrT #-}
 emptyOrT :: (I.Vector w, I.VecElem w b)
          => Bool -> ([Int] -> I.T v a -> I.T w b) -> [Int] -> I.T v a
@@ -277,15 +279,15 @@ emptyOrT e f sh t | e = t `seq` I.emptyT sh
 instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
          => Convert (S.Array n a) (SU.Array m b) where
   -- INLINE: for uniformity with the Dynamic and Ranked conversions, which are
-  -- thin wrappers; under INLINABLE, on GHC HEAD 10.1.20261120 (2026-12-23),
-  -- converting a small array and summing the result allocated 32 bytes a call
-  -- more.
+  -- thin wrappers.  With INLINABLE, on GHC HEAD 10.1.20261120 (2026-12-23),
+  -- converting a small array and summing the result allocated 32 more bytes a
+  -- call.
   {-# INLINE convert #-}
   convert (S.A g@(SG.A t)) =
     SU.A (SG.A (emptyOrT (emptyP (Proxy :: Proxy n)) boxingT (SG.shapeL g) t))
-  -- INLINE: on GHC HEAD 10.1.20261120 (2026-12-24), under INLINABLE,
-  -- converting a small boxed array to an Unboxed one by convertE and summing
-  -- the result allocated 64 bytes a call more: convertE's worker, with convert
+  -- INLINE: with INLINABLE, on GHC HEAD 10.1.20261120 (2026-12-24), converting
+  -- a small boxed array to an Unboxed one by convertE and summing the result
+  -- allocated 64 more bytes a call, because convertE's worker, with convert
   -- inlined into it, returned the array built.
   {-# INLINE convertE #-}
   convertE x = Right $! convert x
@@ -351,10 +353,10 @@ instance (a ~ b) => Convert (R.Array n a) (D.Array b) where
   convertE x = Right $! convert x
 
 instance (a ~ b, KnownNat n) => Convert (D.Array a) (R.Array n b) where
-  -- INLINE: on GHC HEAD 10.1.20260918 (2026-10-15), the convertE methods that
-  -- check a rank or a shape INLINABLE, as their contexts give them, cost the
+  -- INLINE: the contexts of the convertE methods that check a rank or a shape
+  -- suggest INLINABLE.  On GHC HEAD 10.1.20260918 (2026-10-15), that cost the
   -- specialisation benchmark's summed conversions to Shaped arrays 16 to 40
-  -- bytes a call, against 16 saved where forced.
+  -- bytes a call and saved 16 where forced.
   {-# INLINE convertE #-}
   convertE (D.A (DG.A sh t)) = rankedE (Proxy :: Proxy n) sh $ R.A (RG.A sh t)
 

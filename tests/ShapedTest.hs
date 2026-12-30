@@ -14,11 +14,11 @@
 
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
--- DynamicTest holds the edge cases of the code the families share, and
--- DynamicGTest's properties check the invalid operations genBadOp draws and
--- update's out-of-bounds index at every backend.  Shaped lacks the other
--- families' tests of bad shapes and arguments that its types reject, and
--- maximumA_empty, maximumA and minimumA wanting a size of at least 1.  Its
+-- DynamicTest has the edge cases of the code that the families share.
+-- DynamicGTest's properties check, at every backend, the invalid operations
+-- that genBadOp draws and update's out-of-bounds index.  Shaped lacks the
+-- other families' tests of bad shapes and arguments that its types reject, and
+-- maximumA_empty, because maximumA and minimumA need a size of at least 1.  Its
 -- types accept a stride of 0 but refuse every read of the result, so it has no
 -- stride_3.
 module ShapedTest(test) where
@@ -78,13 +78,13 @@ test = testGroup "Shaped" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,2)"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
-      -- An extent past maxBound fails as it is read, in index or in making
-      -- the array, whichever GHC evaluates first; so the array is made as
-      -- a user would make it, not left undefined, which an INLINABLE index
-      -- forced first.
+      -- An extent past maxBound fails when it is read, in index or in making
+      -- the array, whichever GHC evaluates first.  The array is made as a user
+      -- would make it and is not undefined, because GHC evaluated an undefined
+      -- one first when index was INLINABLE.
       index_6 = assertWhnfThrowsIn "6" "Shape"
                   (index (constant 0 :: Array '[18446744073709551619] Int) 3)
-      -- ShapedG's show need not know how to show a vector.
+      -- ShapedG's show does not require a Show instance of the vector.
       constraints_3 = assertEqual "3" (show a1)
                                       (showG (SG.fromList [1..6]
                                                 :: SG.Array [2,3] [] Int))
@@ -112,7 +112,7 @@ test = testGroup "Shaped" $
       fromList_5 = assertThrowsIn "5" "Shape"
                                   (fromList [1,2,3]
                                      :: Array '[9223372036854775811] Int)
-      -- The message shows the inner extent too, itself past maxBound.
+      -- The message shows the inner extent too, which is also past maxBound.
       fromList_6 = assertThrowsWith "6"
         ("Shape: a shape ending in [9223372036854775808,9223372036854775808]"
          ++ " has an extent or a size past maxBound")
@@ -128,10 +128,10 @@ test = testGroup "Shaped" $
         assertEqual "size" (Nothing :: Maybe (Array [2,3] Int))
                            (readMaybe "fromList @[2,3] [1,2,3]")
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0, and which force copies the row out of, as it copies
-      -- a normal array.
+      -- toVector of a row is a slice of the original vector.  normalize keeps
+      -- it, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0.  force copies the row out of the vector, as it copies a
+      -- normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
@@ -343,12 +343,12 @@ test = testGroup "Shaped" $
                         (toList (concatOuter
                                    (repeat (constant 0 :: Array [0,3] Int))
                                    :: Array [0,3] Int))
-      -- Arrays of extent 0, here none, make no outer extent but 0.
+      -- Arrays of extent 0, here none, make only the outer extent 0.
       concatOuter_13 = assertThrowsWith "13"
                         "concatOuter: outer extent mismatch ([],2)"
                         (concatOuter ([] :: [Array [0,3] Int])
                            :: Array [2,3] Int)
-      -- As append_2, of a size past maxBound, its extents within it.
+      -- As append_2, of a size past maxBound with its extents within it.
       concatOuter_14 = assertWhnfThrowsIn "14" "Shape"
                          (concatOuter [a, a]
                             :: Array [2, 4611686018427387904] Int)
@@ -393,8 +393,8 @@ test = testGroup "Shaped" $
       window_6 = assertWhnfThrowsIn "6" "Shape"
                    (window @'[0]
                       (constant 0 :: Array '[9223372036854775807] Int))
-      -- The cases of DynamicTest's sharing_1, but for the shapes, which are
-      -- in the types here.
+      -- The cases of DynamicTest's sharing_1 except the shapes, which are in
+      -- the types here.
       sharing_1 = do
         assertEqual "shares" (replicate 11 True)
           [ shares (pad @'[ '(0,0), '(0,0) ] 0 a1)
@@ -435,7 +435,7 @@ test = testGroup "Shaped" $
                                             7, 8, 9, 10, 11, 12])
                                  (rotate @1 @4
                                     (fromList [1 .. 12] :: Array [2,3,2] Int))
-      -- A result shape within maxBound, where the copies of the row pass it.
+      -- A result shape within maxBound, while the copies of the row pass it.
       rotate_2 = assertThrowsIn "2" "rotate"
                                 (rotate @0 @4611686018427387905
                                         (fromList [7] :: Array '[1] Int))
@@ -490,7 +490,7 @@ test = testGroup "Shaped" $
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [40,200,488,904,1448,2120])
                                   (rerank2 @2 dot a5 a7)
-      -- Two arrays that agree in the outer dimensions alone.
+      -- Two arrays that agree only in the outer dimensions.
       rerank2_2 = assertEqual "2" (fromList [10,20,30,80,100,120])
                                   (rerank2 @1 (\ r c -> mapA (* unScalar r) c)
                                      (fromList [1,2] :: Array '[2] Float)
@@ -533,7 +533,7 @@ test = testGroup "Shaped" $
                                       [4611686018427387904, 4, 0]])
       -- A type-level list that is not a shape is not checked as one: strides
       -- whose product passes maxBound, and a permutation of 22 axes, whose
-      -- inner part from 1 multiplies to 21!.
+      -- inner part from 1 on multiplies to 21!.
       listP_1 = do
         assertEqual "1" [1] (toList (stride @'[4294967296, 4294967296]
                                        (fromList @'[2, 2] [1 .. 4 :: Int])))
@@ -544,8 +544,8 @@ test = testGroup "Shaped" $
       convertE_1 = assertEqual "1" (Left "convert: shape mismatch ([2],[3])")
                                    (convertE (D.fromList [2] [1,2 :: Int])
                                       :: Either String (Array '[3] Int))
-      -- convertE fails with Left where the shapes differ and where the Shaped
-      -- type's shape fails, rather than throwing.
+      -- convertE returns Left, instead of throwing, if the shapes differ and if
+      -- the shape of the Shaped type fails.
       convertE_2 = do
         assertEqual "1"
           (Left "convert: shape mismatch ([2,3],[4294967296,4294967296])")
@@ -572,8 +572,8 @@ test = testGroup "Shaped" $
                      SS.toList (convert x :: SS.Array '[2] Int))
         where x = index (fromList [1,2,undefined,undefined]
                            :: Array '[2,2] Int) 0
-      -- The conversions no other test runs, there and back where there is a way
-      -- back, and convertE's Left where the shape differs.
+      -- The conversions that no other test runs, there and back if there is a
+      -- way back, and convertE's Left if the shape differs.
       convert_2 = do
         let s = fromList [1 .. 6] :: Array '[2, 3] Int
             ss = convert s :: SS.Array '[2, 3] Int
@@ -618,8 +618,8 @@ test = testGroup "Shaped" $
         assertEqual "convertE DU shape"
           (Left "convert: shape mismatch ([2,3],[3,2])")
           (convertE du :: Either String (SU.Array '[3, 2] Int))
-      -- The Storable arrays to the Unboxed ones and back, by convert and
-      -- by convertE: views that no slice serves, empty ones and scalars.
+      -- The Storable arrays to the Unboxed ones and back, by convert and by
+      -- convertE: views that are not one slice, empty ones and scalars.
       convert_4 = do
         both "transposed"
              (SS.transpose @'[1, 0] (SS.fromList @'[2, 3] [1 .. 6]))

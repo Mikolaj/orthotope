@@ -29,8 +29,8 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
--- A workaround for https://gitlab.haskell.org/ghc/ghc/-/work_items/23050, to go
--- once the GHCs supported carry its fix; DynamicS says more.
+-- A workaround for https://gitlab.haskell.org/ghc/ghc/-/work_items/23050, which
+-- can go once the supported GHCs have its fix.  DynamicS says more.
 #if MIN_VERSION_GLASGOW_HASKELL(9,6,3,0)
 {-# OPTIONS_GHC -fno-polymorphic-specialisation #-}
 #endif
@@ -81,12 +81,12 @@ type role Array nominal nominal
 newtype Array sh a = A { unA :: G.Array sh V.Vector a }
   deriving (Pretty, Generic, Data)
 
--- Through Generic, for the reason at the NFData instance of
+-- Through Generic, for the reason given at the NFData instance of
 -- Data.Array.Internal.DynamicS.
 instance NFData (Array sh a)
 
--- Point-free, as are the point-free wrappers and instance methods below, for
--- the reason at the Show instance of Data.Array.Internal.Dynamic.
+-- Point-free, like the point-free wrappers and instance methods below, for the
+-- reason given at the Show instance of Data.Array.Internal.Dynamic.
 instance (Unbox a, Show a, Shape sh) => Show (Array sh a) where
   {-# INLINE showsPrec #-}
   showsPrec p = showsPrec p . unA
@@ -160,9 +160,9 @@ fromVector :: forall sh a . (HasCallStack, Unbox a, Shape sh) => V.Vector a -> A
 fromVector = A . G.fromVector
 
 -- | Make sure the underlying vector is in the linearization order.
--- Where the elements already lie in that order in one part of the vector,
--- the result keeps that part without copying it, and so keeps the whole
--- vector alive; 'force' copies them out.
+-- If the elements already lie in that order in one part of the vector, the
+-- result shares that part and keeps the whole vector alive; 'force' copies them
+-- out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
@@ -170,26 +170,26 @@ fromVector = A . G.fromVector
 normalize :: forall sh a . (Unbox a, Shape sh) => Array sh a -> Array sh a
 normalize = A . G.normalize . unA
 
--- INLINE, not INLINABLE as DynamicS's and RankedS's force: INLINABLE here, on
--- GHC HEAD 10.1.20261019 (2026-10-21), changed no instruction count of the
--- specialisation benchmark's force and allocated 32 bytes a call more in its
--- summed force of a small array.
--- | Copy the elements of the array into a vector of their own, in the
--- linearization order, sharing no storage with another array.  This is
--- especially useful for a view of a large array, such as @'index' a 0@,
--- which keeps the whole vector of @a@ alive, the elements it does not show
--- included: forcing it copies just its own elements and allows the large
--- vector to be garbage collected, if nothing else refers to it.
+-- INLINE, not INLINABLE as DynamicS's and RankedS's force.  With INLINABLE
+-- here, on GHC HEAD 10.1.20261019 (2026-10-21), the specialisation benchmark's
+-- force ran the same number of instructions and its summed force of a small
+-- array allocated 32 more bytes a call.
+-- | Copy the elements of the array into a new vector, in the linearization
+-- order.  The result shares no storage with another array.  This is especially
+-- useful for a view of a large array, such as @'index' a 0@, which keeps all of
+-- the vector of @a@ alive.  Forcing it copies only the elements of the view and
+-- allows the large vector to be garbage collected, if nothing else refers to
+-- it.
 -- O(n) time.
 {-# INLINE force #-}
 force :: forall sh a . (Unbox a, Shape sh) => Array sh a -> Array sh a
 force = A . G.force . unA
 
--- Named, for the bang: on GHC HEAD 10.1.20260918 (2026-10-17) the
--- specialisation benchmark's forced reshape ran 8 instructions a call fewer
--- with it, up to 2.2%: with it the caller takes the array apart and calls the
--- worker of Data.Array.Internal.ShapedG's reshape' itself, where without it
--- the caller called the specialised wrapper of reshape', which does that.
+-- The argument is named for the bang.  With it, on GHC HEAD 10.1.20260918
+-- (2026-10-17), the specialisation benchmark's forced reshape ran 8 fewer
+-- instructions a call, up to 2.2%.  The caller then takes the array apart and
+-- calls the worker of Data.Array.Internal.ShapedG's reshape', while without the
+-- bang it called the specialised wrapper, which does that.
 -- | Change the shape of an array.  Type error if the arrays have different
 -- number of elements.
 -- O(n) or O(1) time.
@@ -200,9 +200,9 @@ reshape !a = A (G.reshape (unA a))
 
 -- | Change the size of dimensions with size 1.  These dimensions can be changed
 -- to any size.
--- All other dimensions, which the types check, remain the same.
--- Where one of those is a type variable, the caller's context needs
--- @ValidStretch sh sh'@, a class of "Data.Array.Shape".
+-- All other dimensions remain the same, which the types check.  If one of these
+-- other dimensions is a type variable, the caller's context needs @ValidStretch
+-- sh sh'@, a class of "Data.Array.Shape".
 -- O(1) time.
 {-# INLINE stretch #-}
 stretch :: forall sh' sh a . (Shape sh', ValidStretch sh sh') =>
@@ -278,8 +278,8 @@ zipWith5A f a b c d e =
 
 -- | Pad each dimension on the low and high side with the given value.
 -- O(n) time.
--- With no padding, the result is the array itself, sharing its vector; 'force'
--- copies it out.
+-- With no padding, the result is the array itself and shares its vector;
+-- 'force' copies it out.
 {-# INLINE pad #-}
 pad :: forall ps sh' sh a .
        (HasCallStack, Unbox a, Padded ps sh sh', Shape sh) =>
@@ -287,9 +287,9 @@ pad :: forall ps sh' sh a .
 pad v = A . G.pad @ps v . unA
 
 -- | Do an arbitrary array transposition.
--- The transposition argument, which its type checks, is a permutation of the
--- numbers [0..l-1] for an l no greater than the rank of the array, whose l
--- outermost dimensions it permutes.
+-- The transposition argument is a permutation of the numbers [0..l-1], where l
+-- is at most the rank of the array, which the types check.  It permutes the l
+-- outermost dimensions.
 -- O(1) time.
 {-# INLINE transpose #-}
 transpose :: forall is sh a .
@@ -299,9 +299,9 @@ transpose :: forall is sh a .
 transpose = A . G.transpose @is . unA
 
 -- | Append two arrays along the outermost dimension.
--- All dimensions but the outermost, which the types check, are the same.
+-- All dimensions but the outermost are the same, which the types check.
 -- O(n) time.
--- Where one array's outer extent is 0, the result is the other itself, sharing
+-- If the outer extent of one array is 0, the result is the other one and shares
 -- its vector; 'force' copies it out.
 {-# INLINE append #-}
 append :: forall sh m n a .
@@ -312,7 +312,7 @@ append x y = A $ G.append (unA x) (unA y)
 -- | Concatenate a number of arrays into a single array.
 -- Fails if the outer extents of the arrays do not sum to that of the result.
 -- O(n) time.
--- Of one array, the result is that array itself, sharing its vector; 'force'
+-- With one array, the result is that array and shares its vector; 'force'
 -- copies it out.
 {-# INLINE concatOuter #-}
 concatOuter :: forall m n sh a .
@@ -325,8 +325,8 @@ concatOuter = A . G.concatOuter @m @n . coerce
 -- dimension of the result array.  All the arrays have the same shape, which
 -- the types check.
 -- O(n) time.
--- Of one array, the result is a view of it, sharing its vector; 'force' copies
--- it out.
+-- With one array, the result is a view of it and shares its vector; 'force'
+-- copies it out.
 {-# INLINE ravel #-}
 ravel :: forall sh s a . (Unbox a, Shape sh, KnownNat s) =>
          S.Array '[s] (Array sh a) -> Array (s:sh) a
@@ -371,8 +371,8 @@ stride = A . G.stride @ts . unA
 -- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
 -- the resulting shape will be @[2, 4, 3, 2]@.
 -- May fail if the result has more than half of 'maxBound' elements.
--- With k = 1, or along a dimension the array broadcasts, the result is a view
--- of the array, sharing its vector; 'force' copies it out.
+-- With k = 1, or if the array is broadcast along that dimension, the result is
+-- a view of the array and shares its vector; 'force' copies it out.
 {-# INLINE rotate #-}
 rotate :: forall d k sh a .
           (HasCallStack, KnownNat d, KnownNat k, Unbox a, Shape sh,
@@ -382,8 +382,8 @@ rotate = A . G.rotate @d @k . unA
 
 -- | Extract a slice of an array.
 -- The first type argument is a list of (offset, length) pairs.
--- The slicing argument, which its type checks, is no longer than the rank of
--- the array, and the extracted slice falls within the array dimensions.
+-- It is no longer than the rank of the array, and the extracted slice falls
+-- within the array dimensions, which the types check.
 -- E.g. @slice \@'[ '(1,2)] (fromList \@'[4] [1,2,3,4]) == fromList \@'[2]
 -- [2,3]@.
 -- O(1) time.
@@ -395,10 +395,10 @@ slice = A . G.slice @sl . unA
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/, which the types check, does not exceed the rank of the array.
+-- The /n/ is at most the rank of the array, which the types check.
 -- O(n) time.
--- Over one outer index, the result is a view of the function's result,
--- sharing its vector; 'force' copies it out.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 {-# INLINE rerank #-}
 rerank :: forall n i o sh a b .
           (Unbox b,
@@ -408,10 +408,10 @@ rerank f = A . G.rerank @n (unA . f . A) . unA
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/, which the types check, does not exceed the rank of each array.
+-- The /n/ is at most the rank of each array, which the types check.
 -- O(n) time.
--- Over one outer index, the result is a view of the function's result,
--- sharing its vector; 'force' copies it out.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i1 i2 o sh1 sh2 r a b c .
            (Unbox c,
@@ -430,8 +430,8 @@ rev :: forall rs sh a . (HasCallStack, ValidDims rs sh, Shape rs, Shape sh) =>
 rev = A . G.rev @rs . unA
 
 -- | Reduce all elements of an array into a rank 0 array.
--- The element of @reduce f z a@ is @foldl' f z (toList a)@, a strict left fold,
--- which forcing the result evaluates, so that it fails if @f@ fails.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
+-- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}
@@ -473,41 +473,41 @@ productA :: forall sh a . (Unbox a, Num a, Shape sh) => Array sh a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
--- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
--- depends on the array's layout, and so does which pairs of elements it
--- compares, an element with itself among them.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 {-# INLINE maximumA #-}
 maximumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
             Array sh a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
--- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
--- depends on the array's layout, and so does which pairs of elements it
--- compares, an element with itself among them.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 {-# INLINE minimumA #-}
 minimumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
             Array sh a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
--- The elements are tested in no particular order, so where the predicate fails
--- on one of them, whether @anyA@ fails depends on the array's layout.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: (Shape sh, Unbox a) => (a -> Bool) -> Array sh a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
--- The elements are tested in no particular order, so where the predicate fails
--- on one of them, whether @allA@ fails depends on the array's layout.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: (Shape sh, Unbox a) => (a -> Bool) -> Array sh a -> Bool
 allA p = G.allA p . unA
 
 -- | Put the dimensions of the argument into the specified dimensions,
 -- and just replicate the data along all other dimensions.
--- The list of dimension indices, which its type checks, is as long as the
--- argument array's rank and strictly ascending.
+-- The list of dimension indices is as long as the argument array's rank and
+-- strictly ascending, which the types check.
 {-# INLINE broadcast #-}
 broadcast :: forall ds sh' sh a .
              (Unbox a, Shape sh, Shape sh',
@@ -516,8 +516,8 @@ broadcast :: forall ds sh' sh a .
 broadcast = A . G.broadcast @ds @sh' @sh . unA
 
 -- | Update the array at the specified indices to the associated value.
--- Fails if an index is out of bounds or not of the array's rank.
--- With no updates, the result is the array itself, sharing its vector; 'force'
+-- Fails if an index is out of bounds or does not have the array's rank.  With
+-- no updates, the result is the array itself and shares its vector; 'force'
 -- copies it out.
 {-# INLINE update #-}
 update :: forall sh a . (HasCallStack, Unbox a, Shape sh) =>
@@ -545,8 +545,8 @@ iota = A G.iota
 -- For instance the floating point number @(1.5 :: Float)@ will convert to
 -- @(0x3fc00000 :: Word32)@ since they have the same bit representation.
 -- Fails if the two types differ in size or have size 0.
--- The alignments are not compared: an element of the result is only as
--- aligned as the source's.
+-- The alignments are not compared: the elements of the result are only as
+-- aligned as those of the source.
 {-# INLINE bitcast #-}
 bitcast :: forall sh a b . (HasCallStack, Unbox a, Unbox b) =>
            Array sh a -> Array sh b

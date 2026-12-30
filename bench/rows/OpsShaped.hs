@@ -12,10 +12,10 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The operations of the three Shaped modules, one list a vector kind and a
--- size, on a view: the large size, the shape [400, 500]; the small, [3, 3], the
--- least at which window keeps every dimension of more than one element; and the
--- empty, [0, 3].
+-- The operations of the three Shaped modules on a view, as one list for each
+-- vector kind and size.  The sizes are the large, the shape [400, 500]; the
+-- small, [3, 3], the least at which window keeps every dimension of more than
+-- one element; and the empty, [0, 3].
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE KindSignatures #-}
@@ -56,10 +56,10 @@ import qualified Data.Array.RankedU as RU
 import Call (Call(..), Form(..), Opaque(..), Size(..), View(..), call, callOnce,
              elemsFrom, sizeEmpty, sizeLarge, sizeSmall, whole)
 
--- The type arguments, named here because the C preprocessor that includes
--- the lists replaces no macro on a line after an apostrophe: those of every
--- size, then those over a size's rows and columns, which the macros below
--- apply to each size's.
+-- The type arguments have names because the C preprocessor that includes the
+-- lists replaces no macro on a line after an apostrophe.  First come those of
+-- every size, then those over the rows and columns of a size, which the macros
+-- below apply to each size.
 type Perm = '[1, 0]
 type Pads = '[ '(0, 1), '(1, 1)]
 type Win = '[2, 2]

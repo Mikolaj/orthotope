@@ -13,7 +13,7 @@
 -- limitations under the License.
 
 {-# LANGUAGE ScopedTypeVariables #-}
--- See DynamicSTest's header for what these modules carry.
+-- See DynamicSTest's header for what these modules test.
 module DynamicUTest(test) where
 
 import Control.Exception
@@ -58,8 +58,8 @@ test = testGroup "DynamicU" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
-      -- index need not know that the elements are Unboxed.  Compiling the
-      -- signature below is the check; the comparison only uses the binding.
+      -- index does not require Unboxed elements.  Compiling the signature below
+      -- is the check; the comparison only uses the binding.
       constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
         where indexN :: Array a -> Int -> Array a
               indexN a i = index a i
@@ -74,9 +74,9 @@ test = testGroup "DynamicU" $
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
       normalize_1 = assertEqual "1" a1 (normalize a1)
       -- toVector of a row, of a dense array of shape [n,1] and of a slice of
-      -- that one is a slice of the whole vector, which normalize keeps, as it
-      -- keeps a normal array and one whose dimension of extent 1 has stride 0,
-      -- and which force copies the row out of, as it copies a normal array.
+      -- that one is a slice of the original vector.  normalize keeps it, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0.
+      -- force copies the row out of the vector, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
@@ -124,8 +124,8 @@ test = testGroup "DynamicU" $
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
-      -- The zips of empty views over vectors of one element, here of 1 and 0,
-      -- leave the elements alone, which lie outside the views.
+      -- The zips of empty views over vectors of one element, here 1 and 0, do
+      -- not use the elements, which are outside the views.
       zipWithA_4 = assertEqual "4" [] (toList (zipWithA quot one zero))
         where one = constant [0] 1
               zero = constant [0] (0 :: Int)
@@ -329,8 +329,8 @@ test = testGroup "DynamicU" $
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
       -- vector's DoNotUnboxLazy stores its elements unevaluated, and an
-      -- operation that does not use one leaves it so, on a dense view and on
-      -- a transposed one alike.
+      -- operation that does not use one leaves it so, on a dense and on a
+      -- transposed view.
       lazyElems_1 = do
         assertEqual "generate" 2 (length (toList (generate [2] (const bad))))
         assertEqual "mapA" [0, 0] (toList (mapA (\ _ -> 0 :: Int) lz))
@@ -349,9 +349,9 @@ test = testGroup "DynamicU" $
                       (fromList [2, 2]
                          (map V.DoNotUnboxLazy [undefined, 1, 2, 3 :: Int]))
               five = fromList [2] [5, 6 :: Int]
-      -- An unforced element of a DoNotUnboxLazy result holds the elements its
-      -- function reads, not the vectors they are read from, as vector's own
-      -- map and zipWith store it: with the second element of the result
+      -- An unforced element of a DoNotUnboxLazy result holds the elements
+      -- its function reads, and not the vectors they are read from, as with
+      -- vector's own map and zipWith.  With the second element of the result
       -- forced, nothing holds the second element of the source.
       lazyElems_2 = do
         m <- retains (\ a -> mapA (\ (V.DoNotUnboxLazy r) ->
@@ -379,10 +379,10 @@ test = testGroup "DynamicU" $
               _ -> assertFailure "two elements"
             return (b, w)
 
-      -- So does a zip of views whose vectors hold one element each, here a row
-      -- of a longer vector: with the result unforced, nothing holds the
-      -- source's first element, outside the row.  Nor does the result
-      -- of reduce, which holds its element evaluated.
+      -- So does one of a zip of views whose vectors have one element each, here
+      -- a row of a longer vector: with the result unforced, nothing holds the
+      -- source's first element, which is outside the row.  Nor does the result
+      -- of reduce, whose element is evaluated.
       lazyElems_3 = do
         held <- mapM (heldAfterGC . make)
                      [ \ a -> zipWithA const a a
@@ -405,8 +405,8 @@ test = testGroup "DynamicU" $
             b <- evaluate (op a)
             return (b, w)
       -- A copy of a view broadcast along its innermost dimension forces its
-      -- element, as README's Evaluation section says: here a copy by force,
-      -- append, concatOuter, ravel and rerank.
+      -- element, as README's Evaluation section says.  Here force, append,
+      -- concatOuter, ravel and rerank make the copy.
       lazyElems_4 = do
         assertThrowsIn "force" "U" (force b)
         assertThrowsIn "append" "U" (append b dense)
@@ -603,7 +603,7 @@ test = testGroup "DynamicU" $
                , testPropertyN "prop_convertS" prop_convertS ]
 
 -- convert of a view to the boxed module and back keeps its shape and its
--- elements in order, and the vector converted is no longer than the view.
+-- elements in order.  The converted vector is no longer than the view.
 prop_convert :: View -> Property
 prop_convert v =
   forAllView v $ \ y ->

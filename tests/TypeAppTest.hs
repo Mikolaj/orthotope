@@ -12,12 +12,11 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The type arguments of every operation whose order of type variables
--- changed since 0.1.8.0, and of some whose constraints did, applied
--- in the order they have now, the shape or rank, as issue 11
--- (https://github.com/augustss/orthotope/issues/11) asks, and then the vector
--- type before the element type, so that this module compiles only while that
--- order holds.
+-- The type arguments of every operation whose order of type variables changed
+-- since 0.1.8.0, and of some whose constraints did, applied in their present
+-- order.  This module compiles only while that order holds: the shape or rank
+-- first, as issue 11 (https://github.com/augustss/orthotope/issues/11) asks,
+-- and then the vector type before the element type.
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 module TypeAppTest(test) where
@@ -520,9 +519,9 @@ test = testGroup "TypeApp"
         (SU.toList (SU.generate @'[2, 2] @Int sum))
   ]
 
--- The functions the operations of several element types apply, of distinct
--- argument and result types, so that any two of those type arguments swapped
--- fail to compile; and for rerank2, of distinct ranks too.
+-- The functions that the operations of several element types apply.  Their
+-- argument and result types are distinct, for rerank2 also the ranks, so that
+-- any two of those type arguments swapped fail to compile.
 sumPlus :: RG.Array 2 V.Vector Int -> RG.Array 2 V.Vector Double
         -> RG.Array 0 V.Vector Float
 sumPlus p q = RG.reduce (+) 0 (RG.zipWithA plus p q)

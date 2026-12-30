@@ -12,9 +12,9 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- An operation applied to its input, on the views the calls share, and the
--- count of the bytes a call allocates, for the specialisation benchmark and
--- test alike.
+-- An operation applied to its input, the views that the calls share, and the
+-- count of the bytes that a call allocates, for the specialisation benchmark
+-- and its tests.
 {-# LANGUAGE ExistentialQuantification #-}
 module Call ( Call (..), call, callOnce, Opaque (..), Form (..)
             , View (..), views, viewName, n, elemsLarge, elemsFrom, whole, axes
@@ -33,61 +33,64 @@ import System.Mem (performMajorGC)
 
 import Summed (Summed(..))
 
--- | An operation, its name and its input, its result comparable to
--- another call's, the operation with its result summed, and whether it runs
--- on one view.
+-- | An operation: its name, the function, its input, the function with its
+-- result summed, and whether it runs on one view only.  Its result can be
+-- compared to that of another call.
 data Call = forall a b. (NFData a, NFData b, Eq b, Show b, Typeable b)
                      => Call String (a -> b) a (a -> Double) Bool
 
--- | A call and its result summed at its site, compiled as a client's own
--- @summed (f x)@ is: 'inline' unfolds the row's expression @f@ into the sum,
--- and GHC inlines the operation there as it would for a client.  The expression
--- written out twice compiles the same; 'inline' on the operation's own name, at
--- the row, inlines more, but for a class method such as @convert@.
+-- | A call, also with its result summed at its site, compiled like @summed (f
+-- x)@ in a client.  'inline' unfolds @f@, the expression of the row, into the
+-- sum, and GHC inlines the operation there as it would for a client.  Writing
+-- the expression out twice compiles the same.  'inline' on the name of the
+-- operation, in the row, would inline more, except for a class method such as
+-- @convert@.
 {-# INLINE call #-}
 call :: (NFData a, NFData b, Eq b, Show b, Typeable b, Summed b)
      => String -> (a -> b) -> a -> Call
 call nm f x = Call nm f x (\ y -> summed (inline f y)) False
 
--- | A call that runs on one view, 'Strided': one whose input is no view, whose
--- arm accesses none of it or only an outer array that lies alike on every view,
--- or whose arms another row takes on every view, as that of < does the arms of
--- <=, >, >=, max and min; or one whose input lies in its vector as the row's
--- name says on that view but not on every other, or is cut out of an array that
--- fromList builds and so lies alike on every view.
+-- | A call that runs only on the view 'Strided', for one of these reasons.  Its
+-- input is no view, or is cut out of an array that fromList builds and so lies
+-- the same on every view.  Its arm accesses none of the input, or only an outer
+-- array that lies the same on every view.  Another row takes its arms on every
+-- view, as the row of < takes those of <=, >, >=, max and min.  Its input lies
+-- in its vector as the name of the row says on that view, but not on every
+-- other.
 {-# INLINE callOnce #-}
 callOnce :: (NFData a, NFData b, Eq b, Show b, Typeable b, Summed b)
          => String -> (a -> b) -> a -> Call
 callOnce nm f x = Call nm f x (\ y -> summed (inline f y)) True
 
--- | A function that an .opaque row takes as a part of its input, so that GHC
--- compiles the operation against an unknown one.  It takes each element boxed,
--- so that one handed to it as a thunk of its read shows in the bytes;
--- generate's takes each index as a list, which is then built.
+-- | A function that an .opaque row takes as part of its input, so that GHC
+-- compiles the operation against an unknown function.  It takes each element
+-- boxed, so that an element passed to it as a thunk of its read shows in the
+-- bytes.  That of generate takes each index as a list, which is then built.
 newtype Opaque a b = Opaque (a -> b)
 
 instance NFData (Opaque a b) where
   rnf (Opaque f) = f `seq` ()
 
--- | Whether a call's input is the view or the view normalized, every other
--- input derived from either alike.
+-- | Whether a call's input is the view or the normalized view.  Every other
+-- input is derived from either in the same way.
 data Form = Viewed | Normalized
   deriving Show
 
--- | How the view of a shape lies in its vector, each at strides of its own:
--- 'Dense', the natural strides, one slice of the vector, accessed in order or
--- not; 'Strided', the inner dimension at the stride of the outer's extent,
--- filled element by element in order and one slice out of order; 'Runs', rows
--- cut out of wider ones, runs in order or not, no one slice; 'Scaled', every
--- other element of each row, filled in order or not; 'Bcastmid', one row
--- repeated at stride 0, runs in order, one slice to a consumer that visits
--- a repeated element once; 'Flip', each row reversed, at stride -1, filled
--- element by element in order and one slice out of order; 'Window', each
--- row one element on from the one before, overlapping runs in order, one slice
--- to a consumer that visits a repeated element once; 'Bcast', one column
--- repeated at stride 0, filled by setting runs in order, one slice to such
--- a consumer; 'Scalar', one element at stride 0 throughout, filled by setting
--- one run in order, one slice of one element to such a consumer.
+-- | How the view of a shape lies in its vector.  Each has different strides.
+--
+-- 'Dense' has the natural strides: one slice of the vector, in order or
+-- not.  'Strided' has the inner dimension at the stride of the outer's extent:
+-- filled element by element in order, and one slice out of order.  'Runs' has
+-- rows cut out of wider ones: runs in order or not, and no one slice.  'Scaled'
+-- has every other element of each row: filled in order or not.  'Bcastmid' has
+-- one row repeated at stride 0: runs in order, and one slice to a consumer that
+-- visits a repeated element once.  'Flip' has each row reversed, at stride -1:
+-- filled element by element in order, and one slice out of order.  'Window' has
+-- each row one element on from the one before: overlapping runs in order, and
+-- one slice to such a consumer.  'Bcast' has one column repeated at stride 0:
+-- filled by setting runs in order, and one slice to such a consumer.  'Scalar'
+-- has one element at stride 0 throughout: filled by setting one run in order,
+-- and one slice of one element to such a consumer.
 data View = Dense | Strided | Runs | Scaled | Bcastmid
           | Flip | Window | Bcast | Scalar
   deriving (Eq, Show, Enum, Bounded)
@@ -124,18 +127,19 @@ whole = map (truncate . (* 200))
 axes :: Axes
 axes = Axes 400 500 (InnerFirst [Axis 1 400])
 
--- | A size's values but its rows, which the preprocessor's conditions read
--- and so stay a macro: the columns, a row, an element's index, the rows a
--- slice keeps, the elements per pair update2000 builds, the length of the
--- rows cut out of wider ones at elements of one or two bytes, at Bools all
--- alike and at Doubles two apart, that of those at Bools that differ and at
--- adjacent Doubles and that of those at Complex Doubles, and the elements of
--- six windows' input and the lengths of the three that differ between sizes.
+-- | The values of a size, except its rows, which the preprocessor's conditions
+-- read and which therefore stay a macro.  irow is a row, ielem the index of an
+-- element, sliceRows the rows that a slice keeps, and perPair the elements per
+-- pair that update2000 builds.  runW, runB and runZ are the lengths of rows cut
+-- out of wider ones: runW at elements of one or two bytes, at equal Bools and
+-- at Doubles two apart, runB at Bools that differ and at adjacent Doubles, and
+-- runZ at Complex Doubles.  twn elements are the input of six windows, of which
+-- tw4, tw5 and tw6 are the lengths that differ between sizes.
 data Size = Size { cols, irow :: Int, ielem :: [Int], sliceRows, perPair
                  , runW, runB, runZ, twn, tw4, tw5, tw6 :: Int }
 
--- | The large size, [400, 500], the small, [3, 3], and the empty, [0, 3],
--- the small size's values, of which its calls read only the columns
+-- | The large size, [400, 500], the small, [3, 3], and the empty, [0, 3].  The
+-- empty has the values of the small, of which its calls read only the columns
 -- and perPair.
 sizeLarge, sizeSmall, sizeEmpty :: Size
 sizeLarge = Size { cols = 500, irow = 7, ielem = [3, 4], sliceRows = 398
@@ -155,10 +159,10 @@ allocated f x = do
   c <- getAllocationCounter
   return (maxBound - c)
 
--- | The bytes the second of two calls allocates, the specialisation
--- benchmark's figure, which its tests bound too.  A major collection between
--- the first call, which evaluates the part of the input the calls use, and
--- the second: without one, the calls followed the indirections that
+-- | The bytes that the second of two calls allocates, which is the figure
+-- of the specialisation benchmark and what its tests bound.  The first call
+-- evaluates the part of the input that the calls use, and a major collection
+-- follows it.  Without the collection, the calls followed the indirections that
 -- evaluating the input left, and boxed ravel of a large dense view took twice
 -- its time.
 {-# NOINLINE allocatedSecond #-}

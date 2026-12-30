@@ -30,7 +30,8 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
 -- INLINE throughout but showsPrec, readsPrec, (==), compare, size, window,
--- arbitrary and sumA: see Data.Array.Internal.DynamicG's header.
+-- arbitrary and sumA: see Data.Array.Internal.DynamicG's header.  F1 is
+-- explained at the top of Data.Array.Internal.
 -- | Arrays of dynamic size, but static rank.  The arrays are polymorphic in the underlying
 -- linear data structure used to store the actual values.
 module Data.Array.Internal.RankedG(
@@ -99,11 +100,11 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array n v a) where
   {-# INLINABLE (==) #-}
   (A s v) == (A s' v') = equalT s s' v v'
 
--- compare alone is defined: see DynamicG's Ord instance.
+-- Only compare is defined: see DynamicG's Ord instance.
 instance (Vector v, Ord a, VecElem v a) => Ord (Array n v a) where
-  -- INLINABLE: see DynamicG's.
+  -- INLINABLE: see DynamicG.
   {-# INLINABLE compare #-}
-  -- noinline id s: see DynamicG's.
+  -- noinline id s: see DynamicG.
   (A s v) `compare` (A s' v') =
     compareShapesT s s' <> compareT (noinline id s) v v'
 
@@ -111,15 +112,15 @@ instance (Vector v, Pretty a, VecElem v a) => Pretty (Array n v a) where
   {-# INLINE pPrintPrec #-}
   pPrintPrec l p (A sh t) = ppT l p sh t
 
--- | rnf evaluates the array's fields, the vector by the vector's own rnf: at
--- Data.Vector every element, those outside the view included, where the boxed
--- modules' rnf evaluates the elements of the view alone.
+-- | rnf evaluates the fields of the array, and the vector by the rnf of its
+-- type.  For Data.Vector that evaluates every element, also those outside the
+-- view, while rnf of the boxed modules evaluates only those of the view.
 instance (NFData (v a)) => NFData (Array n v a) where
-  -- INLINE, for the reason at Data.Array.Internal.DynamicG's rnf.
+  -- INLINE, for the reason given at Data.Array.Internal.DynamicG's rnf.
   {-# INLINE rnf #-}
   rnf (A sh (T ss o v)) = rnf sh `seq` rnf ss `seq` rnf o `seq` rnf v
 
--- Point-free, as are the point-free definitions below, for the reason at
+-- Point-free, like the point-free definitions below, for the reason given at
 -- Data.Array.Internal.DynamicG's size.
 --
 -- | The number of elements in the array.
@@ -197,9 +198,9 @@ fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
         l = vLength v
 
 -- | Make sure the underlying vector is in the linearization order.
--- Where the elements already lie in that order in one part of the vector,
--- the result keeps that part without copying it, and so keeps the whole
--- vector alive; 'force' copies them out.
+-- If the elements already lie in that order in one part of the vector, the
+-- result shares that part and keeps the whole vector alive; 'force' copies them
+-- out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
@@ -208,14 +209,14 @@ normalize :: forall n v a . (Vector v, VecElem v a) =>
              Array n v a -> Array n v a
 normalize (A sh t) = A sh $ normalizeT sh t
 
--- | Copy the elements of the array into a vector of their own, in the
--- linearization order, sharing no storage with another array.  At the list
--- instance, whose 'vForce' is the identity, a whole list is not copied, and
--- a lazy result keeps alive what its unevaluated parts refer to.  This is
--- especially useful for a view of a large array, such as @'index' a 0@, which
--- keeps the whole vector of @a@ alive, the elements it does not show included:
--- forcing it copies just its own elements and allows the large vector to be
--- garbage collected, if nothing else refers to it.
+-- | Copy the elements of the array into a new vector, in the linearization
+-- order.  The result shares no storage with another array.  This is especially
+-- useful for a view of a large array, such as @'index' a 0@, which keeps all
+-- of the vector of @a@ alive.  Forcing it copies only the elements of the view
+-- and allows the large vector to be garbage collected, if nothing else refers
+-- to it.  But the 'vForce' of the list instance is the identity: a whole list
+-- is not copied, and a lazy result keeps alive what its unevaluated parts refer
+-- to.
 -- O(n) time.
 {-# INLINE force #-}
 force :: forall n v a . (Vector v, VecElem v a) => Array n v a -> Array n v a
@@ -344,15 +345,16 @@ zipWith5A f (A s t) (A s' t') (A s'' t'') (A s''' t''') (A s'''' t'''')
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
--- With no padding, the result is the array itself, sharing its vector; 'force'
--- copies it out.
+-- With no padding, the result is the array itself and shares its vector;
+-- 'force' copies it out.
 {-# INLINE pad #-}
 pad :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array n v a -> Array n v a
 pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: rank mismatch " ++ show (aps, ash)
-                       -- No padding: the array itself.  Before the checks
-                       -- below, none of which a padding of zeros can fail.
+                       -- No padding: the array itself.  This can come before
+                       -- the checks below, because a padding of zeros cannot
+                       -- fail them.
                        | all (== (0, 0)) aps = a
                        | any (\ (l, h) -> l < 0 || h < 0) aps =
                            error $ "pad: negative padding " ++ show aps
@@ -361,14 +363,15 @@ pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: padding past maxBound "
                              ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
-                       -- Built past the checks, not bound above them: see natT.
+                       -- Built here, after the checks, and not bound above
+                       -- them: see natT.
                        | otherwise = A sh (padCopyT v aps sh ash at)
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.
 -- Fails if the transposition argument is not a permutation of the numbers
--- [0..l-1] for an l no greater than the rank of the array, whose l outermost
--- dimensions it permutes.
+-- [0..l-1], where l is at most the rank of the array.  It permutes the l
+-- outermost dimensions.
 -- O(1) time.
 {-# INLINE transpose #-}
 transpose :: forall n v a . (HasCallStack, KnownNat n) =>
@@ -386,7 +389,7 @@ transpose is (A sh t) | l > n =
 -- All dimensions, except the outermost, must be the same.
 -- Fails if either array has rank 0.
 -- O(n) time.
--- Where one array's outer extent is 0, the result is the other itself, sharing
+-- If the outer extent of one array is 0, the result is the other one and shares
 -- its vector; 'force' copies it out.
 {-# INLINE append #-}
 append :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
@@ -394,24 +397,25 @@ append :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
 append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
   | sh == sh', sb == 0 = a
-  -- An outer extent summing past maxBound is negative, which badShape sees.
-  -- The sum forced here, past the empty cases: lazy, it was a thunk in the
-  -- shape, 32 bytes a call at [3, 3]; banged in a where clause, it was forced
-  -- before the empty cases too, which ran up to 9 instructions a call more, on
-  -- GHC HEAD 10.1.20261019 (2026-10-23).
+  -- An outer extent that sums past maxBound is negative, and badShape rejects
+  -- it.  The sum is forced here, after the empty cases.  Lazy, it was a thunk
+  -- in the shape, 32 bytes a call at [3, 3].  With a bang in a where clause, it
+  -- was forced before the empty cases too, which ran up to 9 more instructions
+  -- a call, on GHC HEAD 10.1.20261019 (2026-10-23).
   | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
   , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
     A rsh $ T st 0 $
       vUnsafeConcatViewsN l [(sa * m, sa:sh, ta), (sb * m, sb:sh', tb)]
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
--- INLINE: by the measurement in the module's header, not for fusion: its list
--- goes to its checks and to the concatenation, so it fuses with no producer.
+-- INLINE: because of the measurement in the module's header, not for fusion:
+-- the checks and the concatenation both use its list, so it fuses with no
+-- producer.
 -- | Concatenate a number of arrays into a single array.
 -- Fails if the list is empty, an array has rank 0 or any but the outer
 -- dimensions differ.
 -- O(n) time.
--- Of one array, the result is that array itself, sharing its vector; 'force'
+-- With one array, the result is that array and shares its vector; 'force'
 -- copies it out.
 {-# INLINE concatOuter #-}
 concatOuter :: forall n v a .
@@ -439,8 +443,8 @@ concatOuter as | natT @n == 0 = error $ "concatOuter: rank 0 array " ++ show shs
 -- dimension of the result array.  All the arrays must have the same shape,
 -- and there must be at least one.
 -- O(n) time.
--- Of one array, the result is a view of it, sharing its vector; 'force' copies
--- it out.
+-- With one array, the result is a view of it and shares its vector; 'force'
+-- copies it out.
 {-# INLINE ravel #-}
 ravel :: forall n v v' a .
          (HasCallStack, Vector v, Vector v', VecElem v a,
@@ -448,8 +452,8 @@ ravel :: forall n v v' a .
          Array 1 v' (Array n v a) -> Array (1+n) v a
 ravel = ravelWith id
 
--- 'ravel' with a function applied to each element of the outer array, as at
--- DynamicG's.
+-- 'ravel' with a function applied to each element of the outer array: see
+-- DynamicG.
 {-# INLINE ravelWith #-}
 ravelWith :: forall n v v' a b .
              (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
@@ -468,10 +472,9 @@ unravel :: forall n v v' a . (Vector v', VecElem v' (Array n v a)) =>
            Array (1+n) v a -> Array 1 v' (Array n v a)
 unravel = unravelWith id
 
--- 'unravel' with a function applied to each subarray, which the boxed,
--- Storable and Unboxed modules give their constructor, so that their unravel
--- builds one vector, each subarray a view of the array's vector stored as it
--- is made.
+-- 'unravel' with a function applied to each subarray.  The boxed, Storable and
+-- Unboxed modules pass their constructor, so that their unravel builds only one
+-- vector and stores each subarray, a view of the array's vector, as it is made.
 {-# INLINE unravelWith #-}
 unravelWith :: forall n v v' a b . (Vector v', VecElem v' b) =>
                (Array n v a -> b) -> Array (1+n) v a -> Array 1 v' b
@@ -499,9 +502,9 @@ window :: forall n' n v a . (HasCallStack, KnownNat n, KnownNat n') =>
 window aws a | natT @n' /= length aws + natT @n =
                  error $ "window: rank mismatch "
                    ++ show (aws, shapeL a, natT @n')
--- The window list is checked before the shape is built, so that the shape a
--- message shows holds no error of its own; a window of 0 over an extent of
--- maxBound makes one past it, which the message shows as an Integer.
+-- The window list is checked before the shape is built, so that the shape in a
+-- message contains no error.  A window of 0 over an extent of maxBound makes an
+-- extent past it, which the message shows as an Integer.
 window aws (A ash (T ss o v))
   | length aws > length ash =
       error $ "window: rank mismatch " ++ show (aws, ash)
@@ -516,8 +519,8 @@ window aws (A ash (T ss o v))
                ++ map toInteger (aws ++ drop (length aws) ash)
         ss' = zipWith const ss aws
 
--- The shape is forced here, not checked with 'badShape' as window's is:
--- its extents, each s / t rounded up, never pass the array's.
+-- The shape is only forced here.  Unlike window's, it needs no 'badShape' test,
+-- because each extent is s / t rounded up, at most the array's.
 -- | Stride the outermost dimensions.
 -- E.g., if the array shape is @[10,12,8]@ and the strides are
 -- @[2,2]@ then the resulting shape will be @[5,6,8]@.
@@ -542,8 +545,8 @@ stride ats (A ash at) = length rsh `seq` A rsh (strideT ats at)  -- check now
 -- the resulting shape will be @[2, 4, 3, 2]@.
 -- Fails if k is negative, and may fail if the result has more than half of
 -- 'maxBound' elements.
--- With k = 1, or along a dimension the array broadcasts, the result is a view
--- of the array, sharing its vector; 'force' copies it out.
+-- With k = 1, or if the array is broadcast along that dimension, the result is
+-- a view of the array and shares its vector; 'force' copies it out.
 {-# INLINE rotate #-}
 rotate :: forall d p v a.
           (HasCallStack, KnownNat d,
@@ -556,20 +559,19 @@ rotate :: forall d p v a.
 rotate k (A sh t) = case DG.rotate (natT @d) k (DG.A sh t) of
   DG.A sh' t' -> A sh' t'
 
--- The original definition of 'rotate', with its signature, an
--- example of how to use the type safety of the ranked operations:
--- the types check the ranks of every step but the view of the
--- windows, built by hand.  The 'rotate' above goes through DynamicG's
--- instead, as a workaround, because GHC specialises a function
--- on every type argument that occurs in its constraints, and the
--- constraints of this definition mention the ranks.  When it was
--- INLINABLE and called from code polymorphic in the vector type, GHC
--- specialised it once per rank pair and left the vector operations
--- as dictionary calls: such a specialisation has no unfolding
--- (https://gitlab.haskell.org/ghc/ghc/-/work_items/23050), so callers
--- specialised later on the vector type could not specialise it further.
--- 'DG.rotate' takes the dimension as an 'Int', so no rank occurs in its
--- constraints.
+-- The original definition of 'rotate' is an example of how to use the type
+-- safety of the ranked operations:
+-- the types check the ranks of every step but the view of the windows,
+-- built by hand.  The 'rotate' above calls DynamicG's instead, as a
+-- workaround.  GHC specialises a function on every type argument that
+-- occurs in its constraints, and the constraints of this definition mention
+-- the ranks.  When it was INLINABLE and called from code polymorphic in
+-- the vector type, GHC specialised it once per rank pair and left the
+-- vector operations as dictionary calls.  That specialisation has no
+-- unfolding (https://gitlab.haskell.org/ghc/ghc/-/work_items/23050), so
+-- callers specialised later on the vector type could not specialise it
+-- further.  'DG.rotate' takes the dimension as an 'Int', so no rank occurs in
+-- its constraints.
 --
 -- rotate :: forall d p v a.
 --           (HasCallStack, KnownNat p, KnownNat d,
@@ -626,16 +628,16 @@ slice asl (A ash (T ats ao v)) = A (slc asl ash) (T ats (ao + i) v)
           error $ "slice: slice list too long " ++ show (asl, ash)
         slc [] sh = sh
 
--- Over an empty outer dimension f is never applied, so the inner shape
--- is known only for scalars.
+-- If an outer dimension is empty, f is never applied, so the inner shape is
+-- known only for scalars.
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must not exceed the rank of the array, none of those /n/ dimensions
 -- may be empty unless the function returns scalars, and the function's results
--- must all have one shape.
+-- must have the same shape.
 -- O(n) time.
--- Over one outer index, the result is a view of the function's result,
--- sharing its vector; 'force' copies it out.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 {-# INLINE rerank #-}
 rerank :: forall n i o v v' a b .
           (HasCallStack, Vector v', VecElem v' b
@@ -670,7 +672,7 @@ ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
                 -> Array m v a
 ravelOuterOf name osh sh w as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  -- The rest as at DynamicG's ravelOuterOf.
+  -- For the rest, see DynamicG's ravelOuterOf.
   | otherwise = let !m = product sh
                     v = vUnsafeConcatViewsN l $ map (vec m) as
                 in  vLength v `seq` A sh' (T st 0 v)
@@ -682,17 +684,17 @@ ravelOuterOf name osh sh w as
                     error $ name ++ ": non-conforming inner dimensions: "
                       ++ show [sh, s]
 
--- Over an empty outer dimension f is never applied, so the inner shape
--- is known only for scalars.
+-- If an outer dimension is empty, f is never applied, so the inner shape is
+-- known only for scalars.
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must not exceed the rank of each array, none of those /n/ dimensions
 -- may be empty unless the function returns scalars, and the function's results
--- must all have one shape.
+-- must have the same shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
--- Over one outer index, the result is a view of the function's result,
--- sharing its vector; 'force' copies it out.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i o v a b c .
            (HasCallStack, Vector v, VecElem v c,
@@ -720,7 +722,7 @@ rerank2 f (A sha ta) (A shb tb) | osh /= osh' =
         n = natT @n
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
--- Fails if a given dimension is not one of the array's, or is given twice.
+-- Fails if one is not a dimension of the array or is given twice.
 -- O(1) time.
 {-# INLINE rev #-}
 rev :: (HasCallStack) => [Int] -> Array n v a -> Array n v a
@@ -728,14 +730,14 @@ rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs, allDistinct rs =
                     A sh (reverseT rs sh t)
                 | otherwise =
                     error $ "rev: bad reverse dimension " ++ show (rs, sh)
-  -- The bang keeps n out of the heap: lazy, it is a thunk allocated at every
-  -- call and entered at every index, 40 bytes and up to 54 instructions
-  -- a call on GHC HEAD (2026-12-15).
+  -- The bang keeps n out of the heap.  Lazy, it is a thunk that every call
+  -- allocates and every index enters, which took 40 bytes and up to 54
+  -- instructions a call on GHC HEAD (2026-12-15).
   where !n = length sh
 
 -- | Reduce all elements of an array into a rank 0 array.
--- The element of @reduce f z a@ is @foldl' f z (toList a)@, a strict left fold,
--- which forcing the result evaluates, so that it fails if @f@ fails.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
+-- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}
@@ -778,9 +780,9 @@ productA :: forall r v a . (Vector v, VecElem v a, Num a) => Array r v a -> a
 productA (A sh t) = productT sh t
 
 -- | Maximum of all elements.
--- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
--- depends on the array's layout, and so does which pairs of elements it
--- compares, an element with itself among them.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
@@ -789,9 +791,9 @@ maximumA a@(A sh t) | size a > 0 = maximumT sh t
                     | otherwise  = error $ "maximumA: empty array " ++ show sh
 
 -- | Minimum of all elements.
--- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
--- depends on the array's layout, and so does which pairs of elements it
--- compares, an element with itself among them.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
@@ -800,16 +802,16 @@ minimumA a@(A sh t) | size a > 0 = minimumT sh t
                     | otherwise  = error $ "minimumA: empty array " ++ show sh
 
 -- | Test if the predicate holds for any element.
--- The elements are tested in no particular order, so where the predicate fails
--- on one of them, whether @anyA@ fails depends on the array's layout.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: forall r v a . (Vector v, VecElem v a) =>
         (a -> Bool) -> Array r v a -> Bool
 anyA p (A sh t) = anyT sh p t
 
 -- | Test if the predicate holds for all elements.
--- The elements are tested in no particular order, so where the predicate fails
--- on one of them, whether @allA@ fails depends on the array's layout.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: forall r v a . (Vector v, VecElem v a) =>
         (a -> Bool) -> Array r v a -> Bool
@@ -819,8 +821,8 @@ allA p (A sh t) = allT sh p t
 -- and just replicate the data along all other dimensions.
 -- The list of dimension indices must have the same rank as the argument array
 -- and it must be strictly ascending.
--- Fails if an index is not a dimension of the result or the argument's
--- dimensions differ from the result's at those indices.
+-- Fails if an index is not a dimension of the result or if the dimensions of
+-- the argument differ from those of the result at these indices.
 {-# INLINE broadcast #-}
 broadcast :: forall r' r v a .
              (HasCallStack, KnownNat r') =>
@@ -844,19 +846,19 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
                                                 | i <- [0 .. r - 1] ] t
   where r = natT @r'
 
--- INLINE: by the measurement in the module's header, not for fusion: its list
--- goes to null and, checked as it is taken, to updateT, so it fuses with no
--- producer but a list written out in the call.
+-- INLINE: because of the measurement in the module's header, not for fusion:
+-- null and updateT both use its list, so it fuses with no producer, except a
+-- list written out in the call.
 -- | Update the array at the specified indices to the associated value.
--- Fails if an index is out of bounds or not of the array's rank.
--- With no updates, the result is the array itself, sharing its vector; 'force'
+-- Fails if an index is out of bounds or does not have the array's rank.  With
+-- no updates, the result is the array itself and shares its vector; 'force'
 -- copies it out.
 {-# INLINE update #-}
 update :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
           Array n v a -> [([Int], a)] -> Array n v a
--- Not through DynamicG's update, as ShapedG's is not: through it, on GHC HEAD
+-- Like ShapedG's, this does not call DynamicG's update.  With that, on GHC HEAD
 -- 10.1.20261019 (2026-10-21), the specialisation benchmark's forced update at
--- [3, 3] ran 15 to 22 instructions a call more, up to 1.3%.
+-- [3, 3] ran 15 to 22 more instructions a call, up to 1.3%.
 update a@(A sh t) us | null us = a  -- no update: the array itself
                      | otherwise =
                          A sh $ updateT sh t (DG.checkedUpdatesT sh us)

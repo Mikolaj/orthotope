@@ -15,7 +15,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
--- See DynamicSTest's header for what these modules carry.
+-- See DynamicSTest's header for what these modules test.
 module RankedUTest(test) where
 
 import Data.Array.Convert (convert, convertE)
@@ -51,8 +51,8 @@ test = testGroup "RankedU" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
-      -- index need not know that the elements are Unboxed.  Compiling the
-      -- signature below is the check; the comparison only uses the binding.
+      -- index does not require Unboxed elements.  Compiling the signature below
+      -- is the check; the comparison only uses the binding.
       constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
         where indexN :: Array 2 a -> Int -> Array 1 a
               indexN a i = index a i
@@ -69,10 +69,10 @@ test = testGroup "RankedU" $
                                     (fromVector [2, 3] (V.fromList [1 .. 5])
                                        :: Array 2 Int)
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0, and which force copies the row out of, as it copies
-      -- a normal array.
+      -- toVector of a row is a slice of the original vector.  normalize keeps
+      -- it, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0.  force copies the row out of the vector, as it copies a
+      -- normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
@@ -226,8 +226,8 @@ test = testGroup "RankedU" $
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (R.toList $ unravel $ ravel
                                     $ R.fromList [3] [a1,a1,a1])
-      -- The conversion to the Unboxed Dynamic module, as the boxed modules'
-      -- is, and convertE of it.
+      -- The conversion to the Unboxed Dynamic module, by convert and by
+      -- convertE, like the one between the boxed modules.
       convert_3 = do
         assertEqual "convert" (DU.fromList [3,2] [1,4,2,5,3,6])
                               (convert a2 :: DU.Array Int)
@@ -316,9 +316,9 @@ test = testGroup "RankedU" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
-      -- pad and reshape need not know the rank of the array they take.
-      -- Compiling the signatures below is the check; the comparison only uses
-      -- the bindings.
+      -- pad and reshape do not require that the rank of their argument is
+      -- known.  Compiling the signatures below is the check; the comparison
+      -- only uses the bindings.
       constraints_2 = assertEqual "2" (pad [(1,1)] 0 a1,
                                        reshape [6] a1 :: Array 1 Int)
                                       (padN a1, reshapeN a1)

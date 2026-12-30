@@ -27,18 +27,21 @@
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE UndecidableInstances #-}
 -- On GHC HEAD, where -fpolymorphic-specialisation is on by default,
--- the specialiser copies the INLINABLE functions this module calls
--- for the vector type alone and rewrites the unfoldings this
--- module exports to call the copies.  A copy has no unfolding
+-- the specialiser copies the INLINABLE functions that this module
+-- calls, for the vector type only, and makes the unfoldings that
+-- this module exports call the copies.  A copy has no unfolding
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/23050), so a client cannot
--- specialise it on the element type: on a transposed [400, 500] view of
+-- specialise it on the element type.  On a transposed [400, 500] view of
 -- Doubles, pad and rotate took 19 and 8 times as long as with the flag off.
--- The flag is off in all six Storable and Unboxed modules: off in the Dynamic
--- ones alone, it left the Ranked and Shaped ones, which import DynamicS and
--- DynamicU for their instances, making the copies instead.  It can go once
--- the GHCs supported carry the fix of that issue: with the copies' unfoldings
--- exposed, as -fexpose-overloaded-unfoldings does, clients specialised pad and
--- rotate again.  9.6.3 is the first GHC to know the flag.
+--
+-- The flag is off in all six Storable and Unboxed modules.  When it was off
+-- only in the Dynamic ones, the Ranked and Shaped ones, which import DynamicS
+-- and DynamicU for their instances, made the copies.  The pragma can go once
+-- the supported GHCs have the fix of that issue: with the unfoldings of the
+-- copies exposed, as by -fexpose-overloaded-unfoldings, clients specialised pad
+-- and rotate again.
+--
+-- F1 is explained at the top of Data.Array.Internal.
 #if MIN_VERSION_GLASGOW_HASKELL(9,6,3,0)
 {-# OPTIONS_GHC -fno-polymorphic-specialisation #-}
 #endif
@@ -95,88 +98,96 @@ type Unbox = V.Storable
 
 instance Vector V.Vector where
   type VecElem V.Vector = Unbox
-  -- The point-free methods below are so for the reason at the boxed instance
-  -- in Data.Array.Internal.Dynamic.
+  -- The point-free methods below are so for the reason given at the boxed
+  -- instance in Data.Array.Internal.Dynamic.
   --
   -- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
   -- with a consumer's foldr where it is inlined.
   --
-  -- vToList, vFold, vAll and vAny hand each element to a function of the
-  -- client's, so they read it by index and force it, where vector's own hand on
-  -- Storable's read as a thunk (https://github.com/haskell/vector/issues/570)
-  -- that a function GHC cannot see into, or a consumer keeping the elements,
-  -- as traverseA does, takes as it is, 40 bytes an element holding the vector.
-  -- On GHC HEAD with vector patched as the issue proposes and -fspec-constr,
-  -- the operations reading through them took 0.95 to 1.02 of their time; at
-  -- -O1, anyA and allA took 0.61 and 0.91 of it, fixed or not, so there vAll
-  -- and vAny stand in for the SpecConstr that -O1 leaves off too.  The sums
-  -- vSum and vProduct fold over the indices too, which stands in for the
-  -- SpecConstr that -O1 leaves off, though their functions are the element's
-  -- class methods, which a call the client specialises knows, so the read is no
-  -- thunk there: against vector's own, on GHC HEAD 10.1.20261019 (2026-10-24)
-  -- the specialisation benchmark's sumA and productA ran 10 instructions a call
-  -- fewer at [3, 3], 1.6%, and 1 an element fewer at [400, 500], 17%, and as
-  -- many with -fspec-constr; vMaximum and vMinimum fold over the indices, for
-  -- the reason at their defaults.
+  -- vToList, vFold, vAll and vAny pass each element to a function of the
+  -- client, so they read it by index and force it.  vector's versions pass
+  -- Storable's read as a thunk (https://github.com/haskell/vector/issues/570).
+  -- A function that GHC cannot see into, or a consumer that keeps the elements,
+  -- such as traverseA, gets the thunk, which takes 40 bytes an element and
+  -- holds the vector.  On GHC HEAD with vector patched as the issue proposes
+  -- and -fspec-constr, the operations that read through these methods took 0.95
+  -- to 1.02 of the time.  At -O1, patched or not, anyA and allA took 0.61 and
+  -- 0.91 of the time, so there vAll and vAny also stand in for the SpecConstr
+  -- that -O1 leaves off.
+  --
+  -- vSum and vProduct fold over the indices to stand in for SpecConstr too.
+  -- Their functions are methods of the element's class, which GHC knows in a
+  -- call that the client specialises, so the read is no thunk there.  Compared
+  -- with vector's, on GHC HEAD 10.1.20261019 (2026-10-24) the specialisation
+  -- benchmark's sumA and productA ran 10 fewer instructions a call at [3, 3],
+  -- which is 1.6%, and 1 fewer an element at [400, 500], which is 17%, and
+  -- the same number with -fspec-constr.  vMaximum and vMinimum fold over the
+  -- indices for the reason given at their defaults.
   {-# INLINE vToList #-}
   vToList v = build $ \ cons nil ->
     let !n = V.length v
         go !i | i >= n = nil
               | otherwise = let !x = V.unsafeIndex v i in cons x (go (i + 1))
     in  go 0
-  -- By a write into a vector of one element rather than by vector's singleton,
-  -- which fills through its stream loop and, inlined, built the buffer's
-  -- PlainPtr twice: on GHC HEAD 10.1.20260918 (2026-10-16) Storable constant
-  -- and scalar at [3, 3] and of an empty array allocated 16 bytes a call less
-  -- where forced, and scalar ran 13 to 20 instructions a call fewer.  The write
-  -- stands in for the SpecConstr that -O1 leaves off: on GHC HEAD 10.1.20261019
-  -- (2026-10-24) with vector patched as issues 570, 571 and 575 propose,
-  -- constant and scalar ran 14 to 30 instructions a call fewer and allocated
-  -- 16 bytes less where forced, but with -fspec-constr from 2 fewer to 6 more,
-  -- allocating as many.  Not shared with DynamicU's through one function
-  -- over vector's generic create: on GHC HEAD 10.1.20261120 (2026-12-10) the
-  -- Storable modules' scalar, compiled unspecialised, then bound sizeOf and
-  -- alignment outside the element's lambda and returned a closure after its
-  -- dictionary.
+  -- A write into a vector of one element replaces vector's singleton, which
+  -- fills through its stream loop and, inlined, built the buffer's PlainPtr
+  -- twice.  With the write, on GHC HEAD 10.1.20260918 (2026-10-16), Storable
+  -- constant and scalar at [3, 3] and of an empty array allocated 16 fewer
+  -- bytes a call where forced, and scalar ran 13 to 20 fewer instructions a
+  -- call.  The write stands in for the SpecConstr that -O1 leaves off: on GHC
+  -- HEAD 10.1.20261019 (2026-10-24) with vector patched as issues 570, 571 and
+  -- 575 propose, constant and scalar ran 14 to 30 fewer instructions a call and
+  -- allocated 16 fewer bytes where forced, but with -fspec-constr they ran from
+  -- 2 fewer to 6 more and allocated the same.
   --
-  -- INLINE: on GHC HEAD 10.1.20260918 (2026-10-16), under INLINABLE, summed,
-  -- the specialisation benchmark's reduce at [3, 3] and constant at [3, 3] and
-  -- of an empty array allocated a PlainPtr more, 16 bytes a call, and reduce
-  -- ran 9 instructions more.
+  -- DynamicU has the same code.  With one function over vector's generic create
+  -- for both, on GHC HEAD 10.1.20261120 (2026-12-10), the Storable modules'
+  -- scalar, compiled unspecialised, bound sizeOf and alignment outside the
+  -- element's lambda and returned a closure after its dictionary.
+  --
+  -- INLINE: with INLINABLE, on GHC HEAD 10.1.20260918 (2026-10-16), the
+  -- specialisation benchmark's summed reduce at [3, 3] and constant at [3, 3]
+  -- and of an empty array allocated one more PlainPtr, 16 bytes a call, and
+  -- reduce ran 9 more instructions.
   {-# INLINE vSingleton #-}
   vSingleton a = V.create $ do
     v <- MV.unsafeNew 1
     MV.unsafeWrite v 0 a
     return v
-  -- The map and the zips build their result over the indices, which stands
-  -- in for the SpecConstr that -O1 leaves off and works around the lazy
-  -- element read of https://github.com/haskell/vector/issues/570: vector's own
-  -- stream-fused loops allocate per element, a zipWith on Doubles 112 bytes an
-  -- element at -O1, against 8, taking through zipWithA and zipWith3A 7 to 49
-  -- times as long, and still 64 with the SpecConstr of -O2, 56 of them that
-  -- lazy read.  No fusion is given up: vector's fuse with a vector they read,
-  -- but each array operation stores its result, so the array operations never
-  -- fused their inputs; a map of a map allocates one vector per map, with
-  -- vector's map as with this one.  Each read is forced before the function
-  -- takes it: given a function GHC cannot see into, on GHC HEAD with vector
-  -- patched as issue 570 proposes, on views of 200000 Doubles, mapA allocated
-  -- 40 bytes an element where 80 and zipWithA 72 where 152, and given known
-  -- functions every operation ran as many instructions as before.  The map
-  -- and the zips write it by one loop over the indices ('genericZipLoop')
-  -- rather than by generate, and so do vGenerate and vGenerate': on GHC HEAD
-  -- 10.1.20261019 (2026-10-21) the specialisation benchmark's forced mapA and
-  -- zips ran 21 to 32 instructions a call fewer at [3, 3], 0.9 to 3%, and 2 an
-  -- element fewer at [400, 500], 6 to 25%, zipWith3A, zipWith4A and zipWith5A
-  -- allocating 16 bytes a call less at [3, 3], and iota, through vGenerate', 2
-  -- an element fewer at [400, 500], 28%, and 15 to 20 a call fewer at [3, 3].
-  -- With -fspec-constr too: on GHC HEAD 10.1.20261019 (2026-10-24) with vector
-  -- patched as issues 570, 571 and 575 propose, generate, through vGenerate,
-  -- ran 40 to 49 instructions a call fewer at [3, 3] and 4 to 5 an element
-  -- fewer at [400, 500], as against 34 to 58 and 5 to 6 at -O1, allocating 16
-  -- bytes a call less where forced at both; and iota, through vGenerate', 4 to
-  -- 10 a call fewer at [3, 3] and 1 an element fewer at [400, 500], as against
-  -- 15 to 20 and 2, allocating 16 bytes a call less at every size in Dynamic
-  -- and Ranked arrays at both.
+  -- The map and the zips build their result over the indices, which stands in
+  -- for the SpecConstr that -O1 leaves off and avoids the lazy element read of
+  -- https://github.com/haskell/vector/issues/570.  vector's stream-fused loops
+  -- allocate per element.  A zipWith on Doubles allocated 112 bytes an element
+  -- at -O1 instead of 8, and still 64 with the SpecConstr of -O2, 56 of them
+  -- for that lazy read.  Through zipWithA and zipWith3A, vector's loops took 7
+  -- to 49 times as long.
+  --
+  -- No fusion is lost.  vector's loops fuse with a vector they read, but each
+  -- array operation stores its result, so array operations never fused with
+  -- their inputs.
+  --
+  -- Each read is forced before the function is applied to it.  With a function
+  -- that GHC cannot see into, on GHC HEAD with vector patched as issue 570
+  -- proposes, on views of 200000 Doubles, mapA allocated 40 bytes an element
+  -- instead of 80 and zipWithA 72 instead of 152.  With known functions every
+  -- operation ran the same number of instructions as before.
+  --
+  -- The map, the zips, vGenerate and vGenerate' write their result by one loop
+  -- over the indices ('genericZipLoop') instead of vector's generate.  With
+  -- it, on GHC HEAD 10.1.20261019 (2026-10-21), the specialisation benchmark's
+  -- forced mapA and zips ran 21 to 32 fewer instructions a call at [3, 3],
+  -- which is 0.9 to 3%, and 2 fewer an element at [400, 500], which is 6 to
+  -- 25%.  zipWith3A, zipWith4A and zipWith5A allocated 16 fewer bytes a call at
+  -- [3, 3].  iota, through vGenerate', ran 2 fewer instructions an element at
+  -- [400, 500], which is 28%, and 15 to 20 fewer a call at [3, 3].
+  --
+  -- With -fspec-constr too, on the same GHC (2026-10-24) with vector patched as
+  -- issues 570, 571 and 575 propose, generate ran 40 to 49 fewer instructions
+  -- a call at [3, 3] and 4 to 5 fewer an element at [400, 500], and at -O1
+  -- 34 to 58 and 5 to 6 fewer.  At both it allocated 16 fewer bytes a call
+  -- where forced.  iota ran 4 to 10 fewer a call and 1 fewer an element with
+  -- -fspec-constr, and at both it allocated 16 fewer bytes a call at every size
+  -- in Dynamic and Ranked arrays.
   {-# INLINE vMap #-}
   vMap = genericMap ReadForced
   {-# INLINE vZipWith #-}
@@ -207,9 +218,9 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoS
-  -- Rows of stride 1 and 48 or more elements go by the walk, whose loop over
-  -- slices takes one instruction less an element than the loop of rows, on GHC
-  -- HEAD 10.1.20261120 (2026-12-28).
+  -- The walk writes rows of stride 1 and 48 or more elements, because its loop
+  -- over slices takes one fewer instruction an element than the one loop, on
+  -- GHC HEAD 10.1.20261120 (2026-12-28).
   {-# INLINE vMapStrided #-}
   vMapStrided = genericMapStrided ReadForced (\ n t -> t /= 1 || n < 48)
   {-# INLINE vConcatPadN #-}
@@ -225,19 +236,19 @@ instance Vector V.Vector where
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
 
--- The fill into a buffer from a position, for 'writeViewT', the count unused:
--- a Storable mutable vector carries no offset, so the walk writes it at a
--- position given as fast as a buffer of its own.
+-- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
+-- used: a Storable mutable vector has no offset, so the walk writes at a given
+-- position as fast as into a separate buffer.
 {-# INLINABLE fillIntoS #-}
 fillIntoS :: Unbox a
           => Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
           -> ST s ()
 fillIntoS !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 16 ax ao v out p
 
--- 'V.unsafeCast' between element types of one size, the length
--- kept: 'V.unsafeCast' computes it again, (n * size) `div` size, a
--- multiplication and a shift a call, which no compiler may cancel, the
--- product wrapping at a large n.
+-- 'V.unsafeCast' between element types of one size, which keeps the
+-- length.  'V.unsafeCast' computes it as (n * size) `div` size, a
+-- multiplication and a shift a call, which no compiler may cancel, because the
+-- product wraps at a large n.
 sameSize :: V.Vector a -> V.Vector b
 sameSize v = case V.unsafeToForeignPtr0 v of
   (fp, n) -> V.unsafeFromForeignPtr0 (castForeignPtr fp) n
@@ -247,13 +258,12 @@ newtype Array a = A { unA :: G.Array V.Vector a }
   deriving (Pretty, Generic, Data)
 
 -- Through Generic, so that rnf evaluates the shape, the strides and the offset
--- fully and the vector to weak head normal form, as vector's own rnf does, and
--- no element, every element being stored evaluated; the boxed modules' rnf
--- evaluates the elements of the view.
+-- fully, and the vector to weak head normal form, as vector's rnf does.  It
+-- evaluates no element, because every element is stored evaluated.
 instance NFData (Array a)
 
--- Point-free, as are the point-free wrappers and instance methods below, for
--- the reason at the Show instance of Data.Array.Internal.Dynamic.
+-- Point-free, like the point-free wrappers and instance methods below, for the
+-- reason given at the Show instance of Data.Array.Internal.Dynamic.
 instance (Show a, Unbox a) => Show (Array a) where
   {-# INLINE showsPrec #-}
   showsPrec p = showsPrec p . unA
@@ -326,9 +336,9 @@ fromVector :: (HasCallStack, Unbox a) => ShapeL -> V.Vector a -> Array a
 fromVector ss = A . G.fromVector ss
 
 -- | Make sure the underlying vector is in the linearization order.
--- Where the elements already lie in that order in one part of the vector,
--- the result keeps that part without copying it, and so keeps the whole
--- vector alive; 'force' copies them out.
+-- If the elements already lie in that order in one part of the vector, the
+-- result shares that part and keeps the whole vector alive; 'force' copies them
+-- out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
@@ -336,22 +346,22 @@ fromVector ss = A . G.fromVector ss
 normalize :: (Unbox a) => Array a -> Array a
 normalize = A . G.normalize . unA
 
--- INLINABLE: on GHC HEAD 10.1.20260918 (2026-10-15), with force INLINE
--- here and in RankedS, the specialisation benchmark ran summed force of
--- a dense [400, 500] array 1.35 times the instructions, the fill loop
--- inlined into the summing loop costing 2 instructions an element more,
--- the loop reloading the vector's address and length from the C stack at
--- every element.  A workaround for the NCG's linear register allocator
+-- INLINABLE: with force INLINE here and in RankedS, on GHC HEAD 10.1.20260918
+-- (2026-10-15), the specialisation benchmark's summed force of a dense
+-- [400, 500] array ran 1.35 times the instructions.  Inlined into the
+-- summing loop, the fill loop took 2 more instructions an element, because
+-- it reloaded the vector's address and length from the C stack at every
+-- element.  This is a workaround for the NCG's linear register allocator
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27742).  Out of line,
--- force's specialised worker returns the vector boxed, so that a summed call at
--- [3, 3] allocates 32 bytes more, and at [3, 3] and at empty arrays the call
--- costs up to 17 instructions more.
--- | Copy the elements of the array into a vector of their own, in the
--- linearization order, sharing no storage with another array.  This is
--- especially useful for a view of a large array, such as @'index' a 0@,
--- which keeps the whole vector of @a@ alive, the elements it does not show
--- included: forcing it copies just its own elements and allows the large
--- vector to be garbage collected, if nothing else refers to it.
+-- force's specialised worker returns the vector boxed, so a summed call at
+-- [3, 3] allocates 32 more bytes, and at [3, 3] and at empty arrays the call
+-- takes up to 17 more instructions.
+-- | Copy the elements of the array into a new vector, in the linearization
+-- order.  The result shares no storage with another array.  This is especially
+-- useful for a view of a large array, such as @'index' a 0@, which keeps all of
+-- the vector of @a@ alive.  Forcing it copies only the elements of the view and
+-- allows the large vector to be garbage collected, if nothing else refers to
+-- it.
 -- O(n) time.
 {-# INLINABLE force #-}
 force :: (Unbox a) => Array a -> Array a
@@ -437,16 +447,16 @@ zipWith5A f a b c d e = A $ G.zipWith5A f (unA a) (unA b) (unA c) (unA d) (unA e
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
--- With no padding, the result is the array itself, sharing its vector; 'force'
--- copies it out.
+-- With no padding, the result is the array itself and shares its vector;
+-- 'force' copies it out.
 {-# INLINE pad #-}
 pad :: (HasCallStack, Unbox a) => [(Int, Int)] -> a -> Array a -> Array a
 pad ps v = A . G.pad ps v . unA
 
 -- | Do an arbitrary array transposition.
 -- Fails if the transposition argument is not a permutation of the numbers
--- [0..l-1] for an l no greater than the rank of the array, whose l outermost
--- dimensions it permutes.
+-- [0..l-1], where l is at most the rank of the array.  It permutes the l
+-- outermost dimensions.
 -- O(1) time.
 {-# INLINE transpose #-}
 transpose :: (HasCallStack) => [Int] -> Array a -> Array a
@@ -456,7 +466,7 @@ transpose is = A . G.transpose is . unA
 -- All dimensions, except the outermost, must be the same.
 -- Fails if either array has rank 0.
 -- O(n) time.
--- Where one array's outer extent is 0, the result is the other itself, sharing
+-- If the outer extent of one array is 0, the result is the other one and shares
 -- its vector; 'force' copies it out.
 {-# INLINE append #-}
 append :: (HasCallStack, Unbox a) => Array a -> Array a -> Array a
@@ -466,7 +476,7 @@ append x y = A $ G.append (unA x) (unA y)
 -- Fails if the list is empty, an array has rank 0 or any but the outer
 -- dimensions differ.
 -- O(n) time.
--- Of one array, the result is that array itself, sharing its vector; 'force'
+-- With one array, the result is that array and shares its vector; 'force'
 -- copies it out.
 {-# INLINE concatOuter #-}
 concatOuter :: (HasCallStack, Unbox a) => [Array a] -> Array a
@@ -478,8 +488,8 @@ concatOuter = A . G.concatOuter . coerce
 -- and there must be at least one.
 -- Fails if the outer array does not have rank 1.
 -- O(n) time.
--- Of one array, the result is a view of it, sharing its vector; 'force' copies
--- it out.
+-- With one array, the result is a view of it and shares its vector; 'force'
+-- copies it out.
 {-# INLINE ravel #-}
 ravel :: (HasCallStack, Unbox a) => D.Array (Array a) -> Array a
 ravel = A . G.ravelWith unA . D.unA
@@ -523,8 +533,8 @@ stride ws = A . G.stride ws . unA
 -- the resulting shape will be @[2, 4, 3, 2]@.
 -- Fails if d is not a dimension of the array or k is negative, and may fail
 -- if the result has more than half of 'maxBound' elements.
--- With k = 1, or along a dimension the array broadcasts, the result is a view
--- of the array, sharing its vector; 'force' copies it out.
+-- With k = 1, or if the array is broadcast along that dimension, the result is
+-- a view of the array and shares its vector; 'force' copies it out.
 {-# INLINE rotate #-}
 rotate :: (HasCallStack, Unbox a) => Int -> Int -> Array a -> Array a
 rotate d k = A . G.rotate d k . unA
@@ -542,10 +552,10 @@ slice ss = A . G.slice ss . unA
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must be from 0 to the rank of the array, none of those /n/ dimensions
--- may be empty, and the function's results must all have one shape.
+-- may be empty, and the function's results must have the same shape.
 -- O(n) time.
--- Over one outer index, the result is a view of the function's result,
--- sharing its vector; 'force' copies it out.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 {-# INLINE rerank #-}
 rerank :: forall a b . (HasCallStack, Unbox b)
        => Int -> (Array a -> Array b) -> Array a -> Array b
@@ -554,26 +564,26 @@ rerank n f = A . G.rerank n (unA . f . A) . unA
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must be from 0 to the rank of each array, none of those /n/
--- dimensions may be empty, and the function's results must all have one shape.
+-- dimensions may be empty, and the function's results must have the same shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
--- Over one outer index, the result is a view of the function's result,
--- sharing its vector; 'force' copies it out.
+-- If the /n/ outermost dimensions all have size 1, the result is a view of the
+-- function's result and shares its vector; 'force' copies it out.
 {-# INLINE rerank2 #-}
 rerank2 :: forall a b c . (HasCallStack, Unbox c) =>
            Int -> (Array a -> Array b -> Array c) -> Array a -> Array b -> Array c
 rerank2 n f ta tb = A $ G.rerank2 n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
--- Fails if a given dimension is not one of the array's, or is given twice.
+-- Fails if one is not a dimension of the array or is given twice.
 -- O(1) time.
 {-# INLINE rev #-}
 rev :: (HasCallStack) => [Int] -> Array a -> Array a
 rev rs = A . G.rev rs . unA
 
 -- | Reduce all elements of an array into a rank 0 array.
--- The element of @reduce f z a@ is @foldl' f z (toList a)@, a strict left fold,
--- which forcing the result evaluates, so that it fails if @f@ fails.
+-- The element of @reduce f z a@ is @foldl' f z (toList a)@.  Forcing the result
+-- evaluates this strict left fold, so it fails if @f@ fails.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}
@@ -612,33 +622,33 @@ productA :: (Unbox a, Num a) => Array a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
--- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
--- depends on the array's layout, and so does which pairs of elements it
--- compares, an element with itself among them.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Unbox a, Ord a) => Array a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
--- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
--- depends on the array's layout, and so does which pairs of elements it
--- compares, an element with itself among them.
+-- The layout of the array decides which of several equal elements, such as
+-- @0.0@ and @-0.0@, is returned, and which pairs of elements are compared.  An
+-- element may be compared with itself.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Unbox a, Ord a) => Array a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
--- The elements are tested in no particular order, so where the predicate fails
--- on one of them, whether @anyA@ fails depends on the array's layout.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @anyA@ fails.
 {-# INLINE anyA #-}
 anyA :: Unbox a => (a -> Bool) -> Array a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
--- The elements are tested in no particular order, so where the predicate fails
--- on one of them, whether @allA@ fails depends on the array's layout.
+-- The elements are tested in no particular order, so if the predicate fails on
+-- one of them, the layout of the array decides whether @allA@ fails.
 {-# INLINE allA #-}
 allA :: Unbox a => (a -> Bool) -> Array a -> Bool
 allA p = G.allA p . unA
@@ -647,16 +657,16 @@ allA p = G.allA p . unA
 -- and just replicate the data along all other dimensions.
 -- The list of dimension indices must have the same rank as the argument array
 -- and it must be strictly ascending.
--- Fails if an index is not a dimension of the result or the argument's
--- dimensions differ from the result's at those indices.
+-- Fails if an index is not a dimension of the result or if the dimensions of
+-- the argument differ from those of the result at these indices.
 {-# INLINE broadcast #-}
 broadcast :: (HasCallStack) =>
              [Int] -> ShapeL -> Array a -> Array a
 broadcast ds sh = A . G.broadcast ds sh . unA
 
 -- | Update the array at the specified indices to the associated value.
--- Fails if an index is out of bounds or not of the array's rank.
--- With no updates, the result is the array itself, sharing its vector; 'force'
+-- Fails if an index is out of bounds or does not have the array's rank.  With
+-- no updates, the result is the array itself and shares its vector; 'force'
 -- copies it out.
 {-# INLINE update #-}
 update :: (HasCallStack, Unbox a) =>
@@ -685,13 +695,13 @@ iota = A . G.iota
 -- For instance the floating point number @(1.5 :: Float)@ will convert to
 -- @(0x3fc00000 :: Word32)@ since they have the same bit representation.
 -- Fails if the two types differ in size or have size 0.
--- The alignments are not compared: an element of the result is only as
--- aligned as the source's.
+-- The alignments are not compared: the elements of the result are only as
+-- aligned as those of the source.
 {-# INLINE bitcast #-}
 bitcast :: forall a b . (HasCallStack, Unbox a, Unbox b) => Array a -> Array b
 bitcast (A (G.A sh t)) = A (G.A sh (bitcastT t))
 
--- The bitcast of the Storable modules on the view, its vector cast by
+-- The bitcast of the Storable modules, on a view.  It casts the vector by
 -- 'sameSize'.
 {-# INLINABLE bitcastT #-}
 bitcastT :: forall a b . (HasCallStack, Unbox a, Unbox b)

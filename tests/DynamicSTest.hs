@@ -19,13 +19,13 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TypeApplications #-}
--- The Storable and Unboxed modules carry some of their boxed module's edge
--- cases, and the Dynamic ones alone the tests of their kind's vector.  Their
--- operations wrap and unwrap the generic ones, as the boxed modules' do,
--- so the boxed tests reach the same code; Ranked and Shaped use Dynamic's
--- vector instances, which DynamicGTest runs at both kinds; and the laziness
--- tests cannot be built at these kinds, fromList evaluating every element but
--- DoNotUnboxLazy's, which DynamicUTest's lazyElems tests build.
+-- The tests of the Storable and Unboxed modules have some of the edge cases of
+-- their boxed module, and only the Dynamic ones test the vector of their kind.
+-- The operations of these modules wrap and unwrap the generic ones, as those
+-- of the boxed modules do, so the boxed tests reach the same code.  Ranked and
+-- Shaped use Dynamic's vector instances, which DynamicGTest runs at both kinds.
+-- The laziness tests cannot be built at these kinds, because fromList evaluates
+-- every element but DoNotUnboxLazy's, which DynamicUTest's lazyElems tests use.
 module DynamicSTest(test) where
 
 import Control.DeepSeq hiding (force)
@@ -110,8 +110,8 @@ test = testGroup "DynamicS" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
-      -- index need not know that the elements are Storable.  Compiling the
-      -- signature below is the check; the comparison only uses the binding.
+      -- index does not require Storable elements.  Compiling the signature
+      -- below is the check; the comparison only uses the binding.
       constraints_1 = assertEqual "1" (index a1 1) (indexN a1 1)
         where indexN :: Array a -> Int -> Array a
               indexN a i = index a i
@@ -119,7 +119,7 @@ test = testGroup "DynamicS" $
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
-      -- toVector of a transposed view takes the strided fill, here at elements
+      -- toVector of a transposed view uses the strided fill, here at elements
       -- of two and of four bytes.
       toVector_9 = assertEqual "9" (V.fromList [1,4,2,5,3,6 :: Word16])
                      (toVector (transpose [1,0] (fromList [2,3] [1..6])))
@@ -132,9 +132,9 @@ test = testGroup "DynamicS" $
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
       normalize_1 = assertEqual "1" a1 (normalize a1)
       -- toVector of a row, of a dense array of shape [n,1] and of a slice of
-      -- that one is a slice of the whole vector, which normalize keeps, as it
-      -- keeps a normal array and one whose dimension of extent 1 has stride 0,
-      -- and which force copies the row out of, as it copies a normal array.
+      -- that one is a slice of the original vector.  normalize keeps it, as it
+      -- keeps a normal array and one whose dimension of extent 1 has stride 0.
+      -- force copies the row out of the vector, as it copies a normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
@@ -156,10 +156,11 @@ test = testGroup "DynamicS" $
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
       reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
                                   (reshape [1,2,3,1] a2)
-      -- convert of a slice and of every other element to each boxed module,
-      -- and to each Unboxed one of elements it stores unevaluated, and the
-      -- first elements of toList of a dense array, hold the elements they read
-      -- and not the vector; the slice itself does hold it.
+      -- The result of convert of a slice or of every other element, to each
+      -- boxed module and to each Unboxed one at elements that it stores
+      -- unevaluated, holds the elements it reads and not the vector.  So do the
+      -- first elements of toList of a dense array.  The slice does hold the
+      -- vector.
       source_1 = do
         converted <- concat <$> sequence
           [ held id (convert :: Array Int -> D.Array Int)
@@ -185,7 +186,7 @@ test = testGroup "DynamicS" $
           shaped = convert
           part :: Storable a => Array a -> Array a
           part = slice [(2,4)]
-          -- The first three elements, their list forced and they not.
+          -- The first three elements, the list forced and the elements not.
           first3 xs = let ys = take 3 xs in length ys `seq` ys
           -- NOINLINE, so that what make allocates stays reachable only
           -- through what it returns.
@@ -242,8 +243,8 @@ test = testGroup "DynamicS" $
                      ( toList (zipWithA (\ _ _ -> E0) (stretch [0] eOne) none)
                      , toList (zipWithA (\ _ _ -> E0) none (stretch [0] eOne)) )
         where none = fromList [0] [] :: Array E
-      -- The zips of empty views over vectors of one element, here of 1 and 0,
-      -- leave the elements alone, which lie outside the views.
+      -- The zips of empty views over vectors of one element, here 1 and 0, do
+      -- not use the elements, which are outside the views.
       zipWithA_4 = assertEqual "4" [] (toList (zipWithA quot one zero))
         where one = constant [0] 1
               zero = constant [0] (0 :: Int)
@@ -442,12 +443,11 @@ test = testGroup "DynamicS" $
       unit_1 = let u = fromList [2,3] (replicate 6 ()) :: Array ()
                in  assertEqual "1" 6 (V.length (toVector (transpose [1,0] u)))
 
-      -- A transposed view of the bytes [0,1,5,0] as E, 5 a byte E does not
-      -- decode.
+      -- A transposed view of the bytes [0,1,5,0] as E, which does not decode 5.
       et = transpose [1, 0] (bytesE [2, 2] [0, 1, 5, 0])
       -- A copy of one element at a time reads the element decoded, as README's
-      -- Evaluation section says, so whichever operation copies a transposed
-      -- view fails on a byte E does not decode.
+      -- Evaluation section says.  So every operation that copies a transposed
+      -- view fails on a byte that E does not decode.
       decode_1 = do
         assertThrowsIn "force" "E" (force et)
         assertThrowsIn "normalize" "E" (normalize et)
@@ -458,8 +458,8 @@ test = testGroup "DynamicS" $
         assertThrowsIn "ravel" "E" (ravel (D.fromList [2] [et, et]))
         assertThrowsIn "rerank" "E" (rerank 1 id et)
         assertThrowsIn "rerank2" "E" (rerank2 1 const et et)
-      -- So do the operations that hand an element on, the zips of views of one
-      -- element each included.
+      -- So do the operations that pass an element on, also the zips of views of
+      -- one element each.
       decode_2 = do
         assertThrowsIn "toList" "E" (toList et)
         assertThrowsIn "foldrA" "E" (foldrA (\ _ n -> n + 1 :: Int) 0 et)
@@ -490,9 +490,9 @@ test = testGroup "DynamicS" $
         assertThrowsIn "below" "checkedT"
                        (I.fillStrided (I.Axes (-1) 3 (I.InnerFirst [])) 1 3 v)
 
-      -- checkedT returns a T that meets the contract of the type, up to either
-      -- end of its vector or empty and past it, and fails on one that breaks
-      -- a part of the contract.
+      -- checkedT returns a T that meets the contract of the type, also one up
+      -- to either end of its vector, or empty and past it, and fails on one
+      -- that breaks a part of the contract.
       checkedT_1 = do
         let v = V.fromList [0 .. 23 :: Int]
             list sh ts o = I.toListT sh (I.checkedT sh (I.T ts o v))
@@ -512,8 +512,8 @@ test = testGroup "DynamicS" $
           , ("negative extent", [-1, 0], [1, 1], 0)
           , ("size past maxBound", [2^(32 :: Int), 2^(32 :: Int)], [0, 0], 0) ]
 
-      -- Rows of 600 Word8s reach the fill's whole-run copy, which starts at 16
-      -- elements.
+      -- The fill copies rows of 600 Word8s whole, as it does runs of 16
+      -- elements or more.
       wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
                                     | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
                       (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))
@@ -722,8 +722,8 @@ test = testGroup "DynamicS" $
         , testCase "bitcast_4" bitcast_4
         , testCase "wrappers_1" wrappers_1
         ]
-  -- prop_bitcast has no counterpart in DynamicUTest, the Unboxed modules
-  -- exporting no bitcast.
+  -- prop_bitcast has no counterpart in DynamicUTest, because the Unboxed
+  -- modules export no bitcast.
   in  tests ++ [ testPropertyN "prop_convert" prop_convert
                , testPropertyN "prop_convertU" prop_convertU
               , testPropertyN "prop_bitcast" (prop_bitcast @Int @Word)
@@ -733,7 +733,7 @@ test = testGroup "DynamicS" $
                   [testPropertyN "prop_bitcast" (prop_bitcast @Word8 @Int8)] ]
 
 -- convert of a view to the boxed module and back keeps its shape and its
--- elements in order, and the vector converted is no longer than the view.
+-- elements in order.  The converted vector is no longer than the view.
 prop_convert :: View -> Property
 prop_convert v =
   forAllView v $ \ y ->

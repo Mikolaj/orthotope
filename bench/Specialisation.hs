@@ -12,153 +12,172 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The time and allocation of every operation of the nine array modules at
--- Double, of a few of them at narrower elements and at Complex Double too, of
--- the conversions between them and to their generic arrays, of the generic
--- arrays' comparisons, and of the unordered vectors of Data.Array.Internal:
--- each runs at the vector kinds having it, at three sizes, [400, 500], [3, 3]
--- and [0, 3], on the nine views of Call's View at the first two and on all but
--- the window at the empty, the window having no array of no rows, and beside an
--- operation's call are calls of the arms of its code that call leaves untaken
--- and of the code GHC compiles for an element or a function of another kind,
--- each named for the operation and the arm or the input; a call whose input
--- is no view, whose arm accesses none of it or only an outer array that lies
--- alike on every view, or whose arms another row takes on every view runs once
--- a size, as does one whose input lies in its vector as the row's name says
--- on one view but not on every other, or is cut out of an array that fromList
--- builds and so lies alike on every view.  Between them the calls at the two
--- smaller sizes take every arm of the library's code but those that fail, the
--- Left of a conversion to a shape the Shaped modules reject, those no operation
--- reaches, the list instance of Vector, the Data and Generic instances and
--- those that print, parse or generate arrays, those only reached by a run
--- longer than their rows, and those that need an element other than Double,
--- Complex Double, Word8, Int16 and Bool or a shape whose extents overflow Int
--- before one of 0.  A row is the family, the operation, the size and the view,
--- and a cell the time of a call with its result forced to normal form or, given
--- --summed, summed, every component taken apart as a client consuming it would,
--- the fastest of three batches of calls, and the bytes a call allocates, both
--- per element of the view at the large size and per call at the others, where
--- what a call costs once shows.  Other arguments, if any, select the rows
--- whose names contain one of them.  The table is for reading what each call
--- costs a client; between two builds its bytes compare and its times
--- do not, as the paragraph on the table's times below says.  Given --iters N
--- and -m glob PATTERN, as criterion takes them, it makes instead one batch of
--- N calls of the one cell whose name, the row's and the vector kind's joined
--- by a slash, PATTERN matches, and prints the cell's nanoseconds and bytes
--- a call: two runs' instruction counts, at N calls and at 2N, differ by N
--- calls', the process's setup cancelling, where a batch of 5 ms holds a number
--- of calls that varies between builds.  This mode is for counting one cell's
--- instructions with a counter run outside the process, where --count below
--- counts many cells inside it.
+-- The time and allocation of the library's operations, to show what each
+-- call costs a client.  They are the operations of the nine array modules
+-- at Double, a few of them also at narrower elements and at Complex Double,
+-- the conversions between those modules and to their generic arrays,
+-- the comparisons of the generic arrays, and the unordered vectors of
+-- Data.Array.Internal.
 --
--- Without --summed the probes follow, in a table of their own at each of
--- Storable and Unboxed printed as the other is, where it has rows: for each
--- type the library marks as never to be built, whether a client's call builds
--- it (Materialize), its bytes comparing exactly.
+-- Each operation runs at the vector kinds that have it, at three sizes,
+-- [400, 500], [3, 3] and [0, 3], and on the nine views of Call's View.  The
+-- empty size leaves out the window, which has no array of no rows.  Beside
+-- the call of an operation are calls of the arms of its code that it leaves
+-- untaken, and of the code that GHC compiles for an element or a function of
+-- another kind, each named for the operation and the arm or the input.  Calls
+-- for which one view is enough run once a size, as 'callOnce' in Call says.
+--
+-- Between them, the calls at the two smaller sizes take every arm of the
+-- library's code, with these exceptions: arms that fail, the Left of a
+-- conversion to a shape that the Shaped modules reject, arms that no operation
+-- reaches, the list instance of Vector, the Data and Generic instances and
+-- those that print, parse or generate arrays, arms that only a run longer than
+-- their rows reaches, and arms that need an element other than Double, Complex
+-- Double, Word8, Int16 and Bool, or a shape whose extents overflow Int before
+-- one of 0.
+--
+-- A row is the family, the operation, the size and the view.  A cell is
+-- the time of a call, the fastest of three batches of calls, and the bytes
+-- it allocates.  The result of the call is forced to normal form or, given
+-- --summed, summed: every component is taken apart, as by a client that
+-- consumes it.  The figures are per element of the view at the large size and
+-- per call at the others, which show what a call costs once.  Other arguments,
+-- if any, select the rows whose names contain one of them.  Between two builds
+-- the bytes can be compared but the times cannot, as a paragraph below says.
+--
+-- Given --iters N and -m glob PATTERN, as criterion takes them, the benchmark
+-- makes instead one batch of N calls of the one cell whose name matches
+-- PATTERN, and prints its nanoseconds and bytes a call.  The name of a cell is
+-- that of its row and that of its vector kind, joined by a slash.  This mode is
+-- for counting the instructions of one cell with a counter outside the process,
+-- while --count below counts many cells inside it.  The counts of two runs,
+-- at N calls and at 2N, differ by that of N calls, because the setup of the
+-- process cancels.  N is fixed, because the number of calls in a batch of 5 ms
+-- varies between builds.
+--
+-- Without --summed, the probes of Materialize follow, which show for each type
+-- that the library marks as never to be built whether a client's call builds
+-- it.  They are in a separate table at each of Storable and Unboxed, printed if
+-- it has rows.  Their bytes can be compared exactly.
 --
 -- Through cabal the options go in --benchmark-options, as in the first line
--- below.  As cabal bench prints lines of its own among the benchmark's, where a
--- later run reads a run's output, run the binary itself, as in the second:
+-- below.  cabal bench prints other lines among the benchmark's, so where a
+-- later run reads the output, run the binary, as in the second:
 --
 --   cabal bench specialisation --benchmark-options='--summed /small/'
 --   $(cabal list-bin bench:specialisation) > forced
 --
--- Given --cells full or file:PATH, it takes the cells one at a time instead, a
--- cell named by the row's name and the kind's joined by a slash, summed: before
--- a summed one's.  One at a time, the cells are for comparing two builds cell
--- by cell, in runs that can be split over cores, stopped and resumed, whose
--- files --compare reads.  The selection full is every cell to which the tables
--- give a time, the forced table's then the summed one's, in the tables' order,
--- and file:PATH the cells PATH names, one a line named as above, in PATH's
--- order, a PATH that cannot be read or that gives a name twice making the exit
--- 2 before any cell is taken.  Of these --forced or --summed keeps the forced
--- or the summed cells alone, other arguments those whose names contain one of
--- them, and --shard I/K those whose index among the cells kept is I modulo K; a
--- listed name the benchmark does not have goes to the standard error, and the
--- exit is 2.  With --list it prints the names, given --tables each followed by
--- a tab and its N, and measures nothing.  This is for checking a selection, a
--- shard of it or the cells' N before a run takes them.  Otherwise it prints
--- a line a cell as the cell ends, tab-separated: its name, its nanoseconds
--- and its bytes, as its table entry has them, or given --count, its name,
--- its user-space instructions a call of the process's own thread, by Linux's
--- perf_event_open, a status, 0 for a cell counted, 1 for one whose repetitions'
--- differences spread over 1% of its figure and 2 for one not counted or whose
--- figure is below 0, and its bytes a call, by the thread's allocation counter,
--- the loop's included, 40 a call forced and 32 summed on GHC HEAD 10.1.20261120
--- (2026-12-23), so that a small figure's ratio in --compare is nearer 1 than
--- the call's, and none goes up from 0.  The times are the table's,
--- in lines that --out keeps across a stopped run and --compare reads; the
--- counts are for comparing two builds, whose times measure no change.  Each
--- is the lowest count at 2N calls less the lowest at N, over N, of --reps R
--- repetitions, 1 by default: N is --iters N where given, else, given --tables
--- FORCED SUMMED, two tables the benchmark printed, without and with --summed,
--- sized from the cell's time in the table of its mode, a cell kept that has
--- no time there going to the standard error and the exit being 2, else sized
--- from the cell's time taken first as above; sized, N calls take about 20
--- ms, a call taken at 100 ns at least, from 10 to 200000.  The counter takes
--- a batch's calls alone, after the major collection that the bytes' count
--- makes, all in the one process, whose heap earlier batches have used: in fresh
--- processes, a batch each, run on nursery blocks used for the first time,
--- perf stat counted 0.16% more instructions a call over the full selection.
--- A large cell's figure can move with N and with the cells counted before
--- it: Shaped/mapA/large/flip/boxed's falls by a sixth from N 10 to N 20, in
--- fresh processes too, and by 4% at N 10 after the forced large cells of mapA
--- and fmap before it, so that two counts of such a cell compare only at one
--- N, as --iters or --tables fixes it, and with the same cells before it.  Off
--- Linux, or where the kernel refuses the counter, it says so and gives the
--- bytes alone, and the exit is 2.  Given --out FILE it appends the lines to
--- FILE and passes over the cells FILE has, but for those of status 2, whose
--- lines it removes and which it counts again, so that a run stopped resumes,
--- and given --cpu C it pins the process to CPU C.  The options --shard and
--- --cpu are for spreading one selection over K processes, each on a core and
--- with an --out file of its own, the K files together holding each cell once.
--- Given --compare A B [N], it compares two such files, B's figures against A's,
--- as Compare says, listing the N worst cells and the N highest of those up from
--- 0, 20 by default.  It is for judging a change, A being the build before it
--- and B the one after, both counted as the recipes at the end of this comment
--- count them.  Given --compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B, the
--- tables of two builds A and B, it prints the cells whose bytes, as the tables
--- give them, differ between them, one a line in A's tables' order and named as
--- file:PATH takes them, passing over a cell to which A's tables give no bytes,
--- and the exit is 2 where a table cannot be read or the two builds' tables list
--- different rows.  Its output is for --cells file:PATH, so that --count counts
--- alone the cells whose bytes a change moved.
+-- Given --cells full or file:PATH, the benchmark takes the cells one at a time
+-- instead.  This is for comparing two builds cell by cell, in runs that can be
+-- split over cores, stopped and resumed, and whose files --compare reads.  Here
+-- a summed cell has summed: before its name.
 --
--- A cell is not counted, its status 2, where the kernel gave the hardware's
--- counters to other events, such as those of a perf run, during a part of
--- one of its batches.  The exit is 2 where a cell is not counted, where the
--- arguments of the table select neither a row nor a probe, and where those of a
--- run of --cells keep none of the cells listed, before --shard and --out leave
--- any out.  An empty PATH, as --compare-bytes gives where no bytes moved, lists
--- no cell: the run then does nothing and exits 0.  A file of --out has the
--- lines of runs of one kind, timed or counted: where --out names a file with
--- lines of the other kind, or --compare is given files of both or one that has
--- whole lines and none of a cell, the exit is 2.
+-- The selection full is every cell to which the tables give a time: those of
+-- the forced table, then those of the summed one, in the order of the tables.
+-- The selection file:PATH is the cells that the file PATH names, one a line,
+-- in its order.  If PATH cannot be read or gives a name twice, the exit is 2
+-- before any cell is taken.  --forced or --summed keeps only the forced or the
+-- summed cells, and other arguments keep those whose names contain one of them.
+-- --shard I/K keeps those whose index among the cells kept is I modulo K.  A
+-- listed name that the benchmark does not have goes to the standard error, and
+-- the exit is 2.
 --
--- The two tables, forced and summed, are compared and never combined: where
--- they lead to different conclusions about a change, the divergence is
--- investigated, and one that cannot be removed gets a note at the code
--- responsible saying why.
+-- With --list it prints the names, given --tables each followed by a tab and
+-- its N, and measures nothing.  This is for checking a selection, a shard or
+-- the N before a run.
 --
--- Each family's calls are written once, in an include file that the C
--- preprocessor instantiates once a vector kind and a size, with the module, the
--- shape and the indices fixed: every call is monomorphic code as a client
--- writes it, literal shapes being a common usage pattern, and none is code
--- polymorphic in the vector kind or in anything else, an unlikely use case the
--- benchmark does not cover.
+-- Otherwise it prints a tab-separated line as each cell ends.  Without --count,
+-- that is the name of the cell, its nanoseconds and its bytes, as in its table
+-- entry.
 --
--- Every call applies each operation of the library to all its arguments, a
--- composition, a section or a partial application written as a lambda naming
--- them: GHC inlines an INLINE function only at a call giving it every argument
--- its definition names.
+-- With --count, which is for comparing two builds, it is the name, the
+-- instructions a call that the calling thread executes in user space, by
+-- Linux's perf_event_open, a status, and the bytes a call, by the allocation
+-- counter of the thread.  The status is 0 for a cell that was counted, 1 for
+-- one whose repetitions' differences spread over 1% of its figure, and 2 for
+-- one that was not counted or whose figure is below 0.  The bytes include
+-- those of the loop, 40 a call forced and 32 summed on GHC HEAD 10.1.20261120
+-- (2026-12-23).  So the ratio of a small figure in --compare is nearer 1 than
+-- that of the call, and no figure goes up from 0.
 --
--- A property no construction keeps, so check it once a year or every 100
--- commits, whichever comes first: the large size's rows and the small size's
--- take the same arms of the library's code but those chosen by the length of a
--- run or a row, such as genericFillInto's copy and those under longRowT.  It
--- last held on 2026-12-29, on GHC HEAD 10.1.20261120.  Where it fails, widen
--- a call until it holds again, rather than adding a narrow one.  From the
--- package's directory, with the hpc of the GHC that builds it:
+-- Each count is the lowest at 2N calls minus the lowest at N, divided by N, of
+-- the repetitions that --reps R gives, 1 by default.  N is that of --iters N if
+-- given.  Given --tables FORCED SUMMED, two tables that the benchmark printed
+-- without and with --summed, N is sized from the time of the cell in the table
+-- of its mode.  A cell kept that has no time there goes to the standard error,
+-- and the exit is 2.  With neither option, N is sized from the time of the
+-- cell, which is then measured first.  A sized N makes about 20 ms of calls,
+-- with a call taken as at least 100 ns, so it is from 10 to 200000.
+--
+-- The counter covers only the calls of a batch, after the major collection
+-- that the count of the bytes makes.  All batches run in one process, whose
+-- heap earlier batches have used.  In fresh processes, one a batch, which
+-- ran on nursery blocks used for the first time, perf stat counted 0.16%
+-- more instructions a call over the full selection.  The figure of a large
+-- cell can move with N and with the cells counted before it.  That of
+-- Shaped/mapA/large/flip/boxed falls by a sixth from N 10 to N 20, in fresh
+-- processes too, and by 4% at N 10 after the forced large cells of mapA and
+-- fmap before it.  So two counts of such a cell compare only at one N, as
+-- --iters or --tables fixes it, and with the same cells before it.  Off Linux,
+-- or if the kernel refuses the counter, the benchmark says so and gives only
+-- the bytes, and the exit is 2.
+--
+-- Given --out FILE, it appends the lines to FILE and passes over the cells
+-- that FILE has, so that a stopped run resumes.  It removes the lines of
+-- status 2 from FILE and counts those cells again.  Given --cpu C, it pins the
+-- process to CPU C.  --shard and --cpu are for spreading one selection over
+-- K processes, each on one core and with a separate --out file.  The K files
+-- together have each cell once.
+--
+-- Given --compare A B [N], it compares two such files, the figures of B against
+-- those of A, as Compare describes.  It lists the N worst cells and the N
+-- highest of those up from 0, 20 by default.  This is for judging a change: A
+-- is of the build before it and B of the one after, both counted by the recipes
+-- at the end of this comment.
+--
+-- Given --compare-bytes FORCED_A SUMMED_A FORCED_B SUMMED_B, the tables of
+-- two builds A and B, it prints the names of the cells whose bytes differ
+-- between the tables, one a line, in the order of A's tables.  It leaves out
+-- the cells to which the tables of A give no bytes.  The output is for --cells
+-- file:PATH, so that --count counts only the cells whose bytes a change moved.
+-- The exit is 2 if a table cannot be read or if the tables of the two builds
+-- list different rows.
+--
+-- A cell is not counted, and has status 2, if the kernel gave the hardware's
+-- counters to other events, such as those of a perf run, during a part of one
+-- of its batches.  The exit is 2 if a cell is not counted, if the arguments of
+-- the table select neither a row nor a probe, or if those of a run of --cells
+-- keep none of the cells listed, before --shard and --out leave any out.  An
+-- empty PATH, which --compare-bytes writes if no bytes moved, lists no cell:
+-- the run then does nothing and exits 0.  A file of --out has lines of one
+-- kind, times or counts.  The exit is 2 if --out names a file with lines of
+-- the other kind, or if --compare is given files of both kinds or one that has
+-- complete lines but none of a cell.
+--
+-- The two tables, forced and summed, are compared and never combined.  If they
+-- lead to different conclusions about a change, the divergence is investigated,
+-- and one that cannot be removed gets a note at the responsible code that says
+-- why.
+--
+-- The calls of each family are written once, in an include file that the C
+-- preprocessor instantiates for each vector kind and size, with the module,
+-- the shape and the indices fixed.  So every call is monomorphic code, as a
+-- client writes it, with the literal shapes that are common in clients.  None
+-- is polymorphic in the vector kind or in anything else, an unlikely use that
+-- the benchmark does not cover.
+--
+-- Every call applies each operation of the library to all its arguments, and a
+-- composition, a section or a partial application is written as a lambda that
+-- names them.  GHC inlines an INLINE function only at a call that gives it
+-- every argument its definition names.
+--
+-- No construction keeps the following property, so check it once a year or
+-- every 100 commits, whichever comes first.  The rows of the large size and of
+-- the small size take the same arms of the library's code, except those chosen
+-- by the length of a run or a row, such as the copy of genericFillInto and
+-- those under longRowT.  It last held on 2026-12-29, on GHC HEAD 10.1.20261120.
+-- If it fails, widen a call until it holds again, instead of adding a narrow
+-- one.  From the package's directory, with the hpc of the GHC that builds it:
 --
 --   cabal build bench:specialisation --ghc-options=-fhpc --builddir=dist-hpc
 --   B=$(find dist-hpc -type f -name specialisation -perm -u+x)
@@ -170,25 +189,27 @@
 --     hpc draft --hpcdir=.hpc/$P --include=$P: $t.tix > $t.draft; done
 --   diff large.draft small.draft
 --
--- A run adds to the specialisation.tix it finds, hence the rm.  The diff prints
--- each arm one size never entered and the other did, and the longer run's alone
--- where the property holds.
+-- A run adds to the specialisation.tix that it finds, hence the rm.  The diff
+-- prints each arm that only one of the two sizes entered.  If the property
+-- holds, those are only the arms of longer runs.
 --
--- BenchViewsTest checks on the large size's calls on the strided view that
--- a client specialises the operations, by what they allocate, which tells a
--- call passing its element dictionary at run time apart where time does not:
--- such an Unboxed rotate took less time than the boxed one on GHC HEAD.
+-- BenchViewsTest checks, on the large size's calls on the strided view, that
+-- a client specialises the operations.  It checks what they allocate, which
+-- shows a call that passes its element dictionary at run time.  The time does
+-- not show it: such an Unboxed rotate took less time than the boxed one on GHC
+-- HEAD.
 --
--- The table's times measure no change between two builds, loop placement alone
--- moving a reading by more than many a change does, while its bytes compare
+-- The table's times measure no change between two builds, because loop
+-- placement moves a reading by more than many changes do.  Its bytes compare
 -- exactly, but at the large size only to 0.01 an element, which is 2000 bytes
 -- a call of [400, 500].  To compare two builds' times, build each on GHC HEAD
 -- in a fresh build directory and run the two binaries interleaved, one row a
 -- process, pinned to one core.
 --
--- To compare two builds' instruction counts, count both builds' cells at the N
+-- To compare two builds' instruction counts, count the cells of both at the N
 -- that one build's tables give, each over the same shards, and compare the two
--- files, $A and $B being the two builds' binaries, here over four cores:
+-- files.  Here $A and $B are the binaries of the two builds, and the runs use
+-- four cores:
 --
 --   $A > forced; $A --summed > summed
 --   for i in 0 1 2 3; do
@@ -202,9 +223,10 @@
 --   cat counts.a.? > counts.a; cat counts.b.? > counts.b
 --   $A --compare counts.a counts.b
 --
--- A loop stopped resumes when run again, each process passing over the cells
--- its --out file has.  To count only the cells whose bytes a change moved,
--- compare the two builds' tables and count the cells listed:
+-- A stopped loop resumes when it is run again, because each process passes
+-- over the cells that its --out file has.  To count only the cells whose bytes
+-- a change moved, compare the tables of the two builds and count the cells
+-- listed:
 --
 --   $A > forced.a; $A --summed > summed.a
 --   $B > forced.b; $B --summed > summed.b
@@ -251,7 +273,7 @@ main = do
         | otherwise -> table mode args
       _ -> error "--iters and -m glob go together"
 
--- What each mode takes and is for, as --help prints it.
+-- What --help prints: what each mode takes and is for.
 usage :: String
 usage = unlines
   [ "Usage: specialisation [OPTION...], or through cabal:"
@@ -279,14 +301,14 @@ usage = unlines
   , "comparing two builds."
   ]
 
--- An argument starting with -- that the table does not take, failing with
--- the usage.
+-- Fail with the usage, on an argument that starts with -- and that the table
+-- does not take.
 unknown :: String -> IO ()
 unknown a = do
   hPutStr stderr $ "unknown option " ++ a ++ "\n\n" ++ usage
   exitWith $ ExitFailure 2
 
--- The table of the rows the arguments select.
+-- Print the table of the rows that the arguments select.
 table :: Mode -> [String] -> IO ()
 table mode args = do
   let rows = [ r | r@(row, _, _) <- Rows.rows, selected row ]
@@ -315,7 +337,7 @@ table mode args = do
   probed ps = case mode of
     Summing -> []
     Forced -> [ p | p@(Probe row _ _ _) <- ps, selected row ]
-  -- Those of the kind named, in a table of their own.
+  -- Print those of the named kind in a separate table.
   probeTable :: String -> [Probe a] -> IO ()
   probeTable kind ps = do
     unless (null (probed ps)) $
@@ -327,8 +349,8 @@ table mode args = do
       ag <- allocatedSecond g a
       printf "%-48s %9d%9d%9d\n" row af ag (ag - af)
 
--- One batch of the given number of calls of the one cell the pattern matches,
--- and the cell's nanoseconds and bytes a call.
+-- Run one batch of the given number of calls of the one cell that the pattern
+-- matches, and print its nanoseconds and bytes a call.
 counted :: Mode -> Int -> String -> IO ()
 counted mode k pattern =
   case [ (cell, c) | (row, _, cells) <- Rows.rows
@@ -349,14 +371,14 @@ options ("-m" : "glob" : p : as) = let (i, _, rest) = options as
 options (a : as) = let (i, p, rest) = options as in (i, p, a : rest)
 options [] = (Nothing, Nothing, [])
 
--- The count --iters gives, failing where it is not a positive number.
+-- The count of --iters.  Fails if it is not a positive number.
 positive :: String -> Int
 positive k = case reads k of
   [(i, "")] | i >= 1 -> i
   _ -> error $ "--iters " ++ k ++ ": not a positive number"
 
--- Whether the pattern, its * matching any string and its ? any character,
--- matches the whole name.
+-- Whether the pattern matches the full name, where * matches any string and ?
+-- any character.
 glob :: String -> String -> Bool
 glob ('*' : p) s = any (glob p) (tails s)
 glob ('?' : p) (_ : s) = glob p s

@@ -102,9 +102,9 @@ instance BoolVal 'True where
 
 class Padded (ps :: [(Nat, Nat)]) (sh :: [Nat]) (sh' :: [Nat]) | ps sh -> sh' where
   padded :: Proxy ps -> Proxy sh -> [(Int, Int)]
-  -- | Whether every padding is (0, 0).  A method, unrolled by the instances,
-  -- so that GHC decides it where ps is known, as it cannot decide 'all' over
-  -- the list of 'padded', a loop.
+  -- | Whether every padding is (0, 0).  A method that the instances unroll, so
+  -- that GHC decides it if ps is known.  It cannot decide 'all' over the list
+  -- of 'padded', which is a loop.
   unpadded :: Proxy ps -> Proxy sh -> Bool
 instance Padded '[] sh sh where
   {-# INLINE padded #-}
@@ -183,26 +183,25 @@ instance (Slice ls ss rs, (o+n) <= s, KnownNat o) => Slice ('(o,n) ': ls) (s ': 
 -----------------
 -- Shape extraction
 
--- | The extents and the size of a shape, as 'Int's, and the numbers of
--- a type-level list that is not a shape.  A shape fails where it is first
--- read if any inner part of it, the dimensions from some one inward, has an
--- extent or a size past 'maxBound', even where an outer extent of 0 leaves
--- the shape no elements: @'[0, 4611686018427387904, 4]@ fails for its rows of
--- shape @'[4611686018427387904, 4]@, while @'[4611686018427387904, 4, 0]@ does
--- not.  The Dynamic and Ranked operations reject only a shape with
--- a negative extent or a size past 'maxBound', so they accept the first
--- of these.  'validShape' tests whether a shape passes, and 'validP' whether
--- the type's does.
+-- | The extents and the size of a shape, as 'Int's, and the numbers of a
+-- type-level list that is not a shape.  A shape fails where it is first read if
+-- any inner part of it, the dimensions from some one inward, has an extent or
+-- a size past 'maxBound'.  It does so even if an outer extent of 0 leaves the
+-- shape no elements: @'[0, 4611686018427387904, 4]@ fails for its rows of shape
+-- @'[4611686018427387904, 4]@, but @'[4611686018427387904, 4, 0]@ does not.
+-- The Dynamic and Ranked operations reject only a shape with a negative extent
+-- or a size past 'maxBound', so they accept the first of these.  'validShape'
+-- tests whether a shape passes, and 'validP' whether the type's does.
 class (Typeable s) => Shape (s :: [Nat]) where
   shapeP :: Proxy s -> [Int]
   sizeP  :: Proxy s -> Int
-  -- | The numbers of the list as they are, checked for nothing.
+  -- | The numbers of the list as they are, without a check.
   natsP  :: Proxy s -> [Integer]
-  -- | Whether the shape passes the check of 'shapeP', failing nothing.
+  -- | Whether the shape passes the check of 'shapeP'.  It does not fail.
   validP :: Proxy s -> Bool
-  -- | Whether some extent is 0, failing nothing.  A method, unrolled by the
-  -- instances, so that GHC decides it where the shape is known, as it cannot
-  -- decide 'elem' over the list of 'shapeP', a loop.
+  -- | Whether some extent is 0.  It does not fail.  A method that the instances
+  -- unroll, so that GHC decides it if the shape is known.  It cannot decide
+  -- 'elem' over the list of 'shapeP', which is a loop.
   emptyP :: Proxy s -> Bool
 
 instance Shape '[] where
@@ -217,28 +216,28 @@ instance Shape '[] where
   {-# INLINE emptyP #-}
   emptyP _ = False
 
--- INLINE: shapeP and natsP, since on GHC HEAD 10.1.20260918 (2026-10-11)
--- INLINABLE grew the specialisation benchmark's Shaped client 4% in Core,
--- where GHC then made 53 specialised copies of the Shaped arrays' rnf against
--- 25 under INLINE, and ran its Shaped rows no faster.
--- The methods bound outside the proxy's lambda, so that a dictionary computes
--- its checked shape, size and validity once, not at every call.
+-- INLINE: shapeP and natsP, because on GHC HEAD 10.1.20260918 (2026-10-11)
+-- INLINABLE grew the specialisation benchmark's Shaped client by 4% in Core,
+-- with 53 specialised copies of the Shaped arrays' rnf instead of 25, and ran
+-- its Shaped rows no faster.  The methods are bound outside the lambda over the
+-- proxy, so that a dictionary computes its checked shape, size and validity
+-- once.
 instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
   {-# INLINE shapeP #-}
   shapeP = const sh
     where sh = sizeP (Proxy :: Proxy (n ': s))
             `seq` valueOf @n : shapeP (Proxy :: Proxy s)
-  -- INLINE: on GHC HEAD 10.1.20261019 (2026-10-25), against NOINLINE, the
-  -- specialisation benchmark's Shaped operations ran up to 841 instructions
-  -- a call fewer at [3, 3] and of empty arrays, rerank2, rotate, convert and
-  -- force of rank 5 and pad of rank 3 among them, and pad of no padding 27 more
-  -- at Storable and Unboxed elements.  Its overflow test is one comparison
-  -- of Integers and its failure the out-of-line sizeError, taking the inner
-  -- shape's proxy, so that it has one path that does not fail: with its
-  -- message inline, inlined, it ran GHC out of simplifier ticks compiling the
-  -- benchmark's OpsShaped, and with the test by mulOverflows, which leaves
-  -- two such paths, and shapeP in sizeError's argument, the test suite's
-  -- ShapedTest.
+  -- INLINE: compared with NOINLINE on GHC HEAD 10.1.20261019 (2026-10-25),
+  -- the specialisation benchmark's Shaped operations ran up to 841 fewer
+  -- instructions a call at [3, 3] and of empty arrays, among them rerank2,
+  -- rotate, convert and force of rank 5 and pad of rank 3, but pad of no
+  -- padding ran 27 more at Storable and Unboxed elements.  Only one path here
+  -- does not fail, because the overflow test is one comparison of Integers and
+  -- the failure is a call of sizeError with the inner shape's proxy.  With
+  -- the message inlined, GHC ran out of simplifier ticks when it compiled the
+  -- benchmark's OpsShaped.  With the test by mulOverflows, which leaves two
+  -- such paths, and shapeP in sizeError's argument, it did so in the test
+  -- suite's ShapedTest.
   {-# INLINE sizeP #-}
   sizeP = const sz
     where sz | n > toInteger (maxBound :: Int)
@@ -251,7 +250,7 @@ instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
   {-# INLINE natsP #-}
   natsP = const ns
     where ns = natVal (Proxy :: Proxy n) : natsP (Proxy :: Proxy s)
-  -- sizeP's check, made only where the inner shape passes, so that its sizeP
+  -- sizeP's check, made only if the inner shape passes, so that the inner sizeP
   -- does not fail.
   {-# INLINABLE validP #-}
   validP = const ok
@@ -269,22 +268,22 @@ sizeError n p = error $ "Shape: a shape ending in "
                         ++ show (n : natsP p)
                         ++ " has an extent or a size past maxBound"
 
--- | Whether a shape passes the check of 'shapeP': every inner part of it, the
--- dimensions from some one inward, has a size that an 'Int' counts.
+-- | Whether a shape passes the check of 'shapeP': the size of every inner part
+-- of it, the dimensions from some one inward, fits in an 'Int'.
 validShape :: [Int] -> Bool
 validShape = (>= 0) . foldr step 1
   where step _ (-1) = -1
         step n m | n < 0 || mulOverflows n m = -1
                  | otherwise = n * m
 
--- Whether an extent n times a size m, neither negative, passes 'maxBound'.
+-- Whether an extent n times a size m, both not negative, is past 'maxBound'.
 mulOverflows :: Int -> Int -> Bool
 mulOverflows n m = m /= 0 && n > maxBound `quot` m
 
--- | The numbers of a type-level list that is not a shape, such as
--- a permutation, strides or dimension indices, as 'Int's: each fails past
--- 'maxBound', but their products, which mean nothing here, are not checked
--- as a shape's are.
+-- | The numbers of a type-level list that is not a shape, such as a
+-- permutation, strides or dimension indices, as 'Int's.  Each fails past
+-- 'maxBound'.  Unlike a shape's, their products are not checked, because they
+-- mean nothing here.
 {-# INLINABLE listP #-}
 listP :: (Shape s) => Proxy s -> [Int]
 listP p = map toInt (natsP p)
@@ -293,22 +292,22 @@ listP p = map toInt (natsP p)
                       ++ show (natsP p)
                 | otherwise = fromInteger n
 
--- INLINE: on GHC HEAD 10.1.20260918 (2026-10-15), INLINABLE, as its type
--- gives it, it cost Shaped iota 16 bytes a call in both of the specialisation
+-- INLINE: on GHC HEAD 10.1.20260918 (2026-10-15), INLINABLE, which its type
+-- suggests, cost Shaped iota 16 bytes a call in both of the specialisation
 -- benchmark's readings.
 --
--- natT, like shapeP, sizeP and listP, reads only types, so a check made
--- with it needs nothing of the arrays its function is given; yet where
--- the function is strict in an array, GHC may force the array before the
--- check, in a guard or before a seq, which orders nothing, and show the
--- array's error instead.  So what a check races with must fail with an
--- error as friendly, as every array the API makes does, and work that
--- could fail otherwise or cost, as building a result, goes in the branch
--- past the checks, not in a binding above them.  Ruled out on 2026-10-11:
--- GHC.Exts.lazy on the array, or pseq, which fix the order but block
--- simplification (see the specialisation benchmark's indexIndex row), and
--- lazy around the error call alone, as too complex.
--- | A type-level number as an 'Int'; fails past 'maxBound'.
+-- natT, shapeP, sizeP and listP read only types, so a check made with them
+-- does not need the arrays of its function.  But if the function is strict
+-- in an array, GHC may force the array before the check and show the array's
+-- error instead.  A guard or a seq does not prevent that, because it orders
+-- nothing.  So an array that GHC may force before a check must fail with an
+-- error as friendly, as every array the API makes does.  Work that could
+-- fail otherwise or be expensive, such as building a result, goes in the
+-- branch after the checks and not in a binding above them.  Ruled out on
+-- 2026-10-11: GHC.Exts.lazy on the array, or pseq, which fix the order but
+-- block simplification (see the specialisation benchmark's indexIndex row), and
+-- lazy around only the error call, as too complex.
+-- | A type-level number as an 'Int'.  It fails past 'maxBound'.
 {-# INLINE natT #-}
 natT :: forall n . (KnownNat n) => Int
 natT | n > toInteger (maxBound :: Int) =
@@ -338,9 +337,9 @@ withShapeP sh0 f0 = go sh0 f0
               go ns (\ (_ :: Proxy ns) -> f (Proxy :: Proxy (n ': ns)))
             _ -> error $ "withShapeP: bad size: " ++ show n
 
--- | As 'withShapeP', but the function takes the shape as its type argument
--- alone.  With @TypeAbstractions@ a lambda can bind it since GHC 9.10, as in
--- @withShape [2, 3] (\\ \@sh -> f \@sh)@; for older GHCs use 'withShapeP'.
+-- | As 'withShapeP', but the function takes the shape only as its type
+-- argument.  Since GHC 9.10 a lambda can bind it with @TypeAbstractions@, as in
+-- @withShape [2, 3] (\\ \@sh -> f \@sh)@.  For older GHCs use 'withShapeP'.
 withShape :: (HasCallStack) => [Int] -> (forall sh . (Shape sh) => r) -> r
 withShape sh f | n : _ <- filter (< 0) sh =
                    error $ "withShape: bad size: " ++ show n

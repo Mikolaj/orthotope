@@ -19,15 +19,15 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
--- Ranked arrays against Dynamic ones, at the boxed, Storable, Unboxed and
--- list instances of Vector, with Int elements, and Word8 ones at Storable and
--- Unboxed: the random views of the dynamic test modules as Ranked arrays of
--- their ranks, every operation of those views and invalid ones done by Ranked,
--- and the operations whose ranks their types fix on the random views of rank
--- 3, rotate also on those of ranks 1 and 2, and the arrays built from nothing;
--- ravel of outer arrays of other layouts than unravel's, against Ranked's
--- slice, rev and stride; the Arbitrary instance's arrays; and fromVector's own
--- checks.
+-- Ranked arrays against Dynamic ones, at the boxed, Storable, Unboxed and list
+-- instances of Vector.  The elements are Ints, and at Storable and Unboxed also
+-- Word8s.  The random views of the dynamic test modules become Ranked arrays of
+-- their ranks, and Ranked does every operation of those views and invalid ones.
+-- The operations whose types fix their ranks run on the random views of rank 3,
+-- and rotate also on those of ranks 1 and 2.  The arrays built from nothing,
+-- the Arbitrary instance's arrays and fromVector's own checks are tested too.
+-- ravel of outer arrays of other layouts than unravel's is checked against
+-- Ranked's slice, rev and stride.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -63,9 +63,10 @@ backends =
   [backend @V.Vector @a "boxed"] ++ unboxedBackends @a
   ++ [backend @[] @a "list"]
 
--- The properties at the Storable and Unboxed instances, whose code depends
--- on the element type: the boxed and list instances access the elements only
--- through their classes' methods, which the Int elements exercise as well.
+-- The properties at the Storable and Unboxed instances, whose code depends on
+-- the element type.  The boxed and list instances access the elements only
+-- through the methods of their classes, which the Int elements exercise as
+-- well.
 unboxedBackends :: forall a . (Elem a, Storable a, VU.Unbox a) => [Test]
 unboxedBackends =
   [ backend @VS.Vector @a "Storable"
@@ -86,14 +87,14 @@ backend n = testGroup n
   , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   ]
 
--- Run the continuation at the rank given, as a type.
+-- Run the continuation at the given rank, as a type.
 withRank :: Int -> (forall n . KnownNat n => Proxy n -> r) -> r
 withRank n f = case someNatVal (toInteger n) of
   Just (SomeNat p) -> f p
   Nothing -> error ("withRank: " ++ show n)
 
--- The Ranked array a Dynamic one is, and the same array at another rank,
--- the rank being only in its type.
+-- The Dynamic array as a Ranked one, and a Ranked array at another rank, which
+-- is only in its type.
 toR :: DG.Array v a -> RG.Array n v a
 toR (DG.A sh t) = RG.A sh t
 
@@ -121,17 +122,17 @@ same :: (I.Vector v, I.VecElem v a, Elem a) =>
         String -> RG.Array n v a -> DG.Array v a -> Property
 same name r d = counterexample name (sameAs (obs r) (obsD d))
 
--- A random view, as a Ranked array of its rank, gives what it does as a Dynamic
--- array or a list: its elements, their reductions and right fold, its order
--- against an array of its elements with at most one of them changed, the
--- results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
--- update, reduce, pad, append of the view and itself, append and concatOuter
--- of the view and, on either side, an array of any outer extent up to 4, and
--- reshape to one dimension; and it reads back from its show.  The zips of two
--- to five arrays with the view padded as an argument and update at the index
--- its shape is fail as Dynamic's do or, on a scalar, give what they do;
--- concatOuter of the view and an array of its shape gives what Dynamic's does
--- or, on a scalar, fails as it does.
+-- A random view, as a Ranked array of its rank, gives what it gives as a
+-- Dynamic array or a list: its elements, their reductions and right fold, its
+-- order against an array of its elements with at most one of them changed,
+-- and the results of normalize, mapA, the zips of two to five arrays, update,
+-- reduce, pad, reshape to one dimension, append of the view and itself, and
+-- append and concatOuter of the view and, on either side, an array of any outer
+-- extent up to 4.  It also reads back from its show.  The zips with the view
+-- padded as an argument, and update at the index equal to its shape, fail as
+-- Dynamic's do or, on a scalar, give what they give.  concatOuter of the view
+-- and an array of its shape gives what Dynamic's does or, on a scalar, fails as
+-- it does.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
@@ -246,24 +247,23 @@ prop_badOps v =
           withRank (DG.rank x) $ \ (_ :: Proxy n) ->
           withRank r $ \ (_ :: Proxy n') ->
           let y = applyOpR @n @n' op (toR x)
-              -- The failure is checked first, as an array returned in its place
-              -- could have too many elements to compare.
+              -- The failure is checked first, because an array returned in its
+              -- place could have too many elements to compare.
           in  failsIn (opName op) y .&&. sameAs (obs y) (obsD (applyOpG op x))
 
 -- The rank of a view.
 rankOf :: View -> Int
 rankOf v = length (viewShape v)
 
--- rotate, rerank, rerank2, unravel, ravel, stretch and stretchOuter,
--- whose types fix the ranks they take, give what Dynamic's do on the
--- random views of rank 3, or fail as they do: rotate for any dimension
--- and a number of rotations from -2 up, ravel also of the view beside
--- its elements in another shape, stretch and stretchOuter to an outer
--- extent from 0 up.  constant, generate, iota and iterateN, at that
--- extent, give what Dynamic's do too.  Over an empty outer
--- dimension, rerank and rerank2 of a function that returns scalars give
--- the empty array, where Dynamic's, which cannot know the shape of the
--- function's results, fail.
+-- rotate, rerank, rerank2, unravel, ravel, stretch and stretchOuter, whose
+-- types fix the ranks they take, give what Dynamic's do on the random views
+-- of rank 3, or fail as they do.  rotate is along any dimension with a number
+-- of rotations from -2 up, and ravel also of the view beside its elements in
+-- another shape.  stretch and stretchOuter are to an outer extent from 0 up,
+-- at which constant, generate, iota and iterateN give what Dynamic's do too.
+-- Over an empty outer dimension, rerank and rerank2 of a function that returns
+-- scalars give the empty array.  Dynamic's fail there, because they cannot know
+-- the shape of the function's results.
 prop_rank3 :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_rank3 =
   forAll (arbitrary `suchThat` ((== 3) . rankOf)) $ \ v ->
@@ -326,9 +326,9 @@ prop_ravelOuter =
   ravelOuter @1 @v @a [s, 2] .&&. ravelOuter @1 @v @a [s, 0]
   .&&. ravelOuter @2 @v @a [s, 2, 3] .&&. ravelOuter @2 @v @a [s, 3, 0]
 
--- ravel of the array's unravel sliced from 1 to short of its end, sliced to the
--- one array at 1, reversed and strided by 2, each against the array sliced,
--- reversed and strided, under the name of the operation.
+-- ravel of a view of the array's unravel gives the same view of the array.  The
+-- views are the slice from 1 to short of the end, the slice to the one array at
+-- 1, the reverse and the stride by 2.
 ravelOuter :: forall n v a . ( KnownNat n, KnownNat (1 + n), I.Vector v
                              , I.VecElem v a, Elem a ) =>
               [Int] -> Property
@@ -357,9 +357,9 @@ prop_rotate =
       else rot 0 (RG.rotate @0 @2 k (toR x :: RG.Array 2 v a))
            .&&. rot 1 (RG.rotate @1 @1 k (toR x :: RG.Array 2 v a))
 
--- The Arbitrary instance's arrays hold as many elements as their shapes say,
--- and some of them, but not many, are empty, at a rank where extents drawn
--- apart would nearly always have a 0 among them or a product that wraps.
+-- The arrays of the Arbitrary instance have as many elements as their shapes
+-- say, and some of them, but not many, are empty.  At this rank, extents drawn
+-- separately would nearly always have a 0 among them or a product that wraps.
 prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_arbitrary = checkCoverage $
   forAll (arbitrary :: Gen (RG.Array 12 v a)) $ \ x ->
@@ -367,11 +367,11 @@ prop_arbitrary = checkCoverage $
   cover 85 (not (null (RG.toList x))) "not empty" $
     length (RG.toList x) === product (RG.shapeL x)
 
--- fromVector makes an array of the elements of a vector, here a slice of a
--- longer one, which force copies out, and fails on a vector of another length,
--- a shape of another rank and a bad shape, its own checks.  No other property
--- here runs force, which DynamicGTest runs in prop_copy at every backend and so
--- leaves out of its prop_fromVector.
+-- fromVector makes an array of the elements of a vector, here a slice of
+-- a longer one, which force copies out.  By its own checks it fails on a
+-- vector of another length, a shape of another rank and a bad shape.  No other
+-- property here runs force, which DynamicGTest runs in prop_copy at every
+-- backend and so leaves out of its prop_fromVector.
 prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                    Property
 prop_fromVector =

@@ -15,45 +15,46 @@
 -- The views measured by the micro-benchmark of toVector preserved at
 -- https://github.com/Mikolaj/orthotope/tree/4fa12a2e2e47feb44218f44473c59de6e60966fa/micro-regime3/,
 -- with the shapes, strides and offsets it gave them, over random Storable
--- elements, and what it checked of them: the values that toVector, toList,
--- the two lists of vectors and sumA give, what toVector and sumA allocate,
--- how much building the head of a list of vectors allocates, and what the lists
--- hold for an empty view; and what == and mapA allocate on a broadcast of a
--- view that skips elements and on an empty view.
--- And that a client specialises every operation that the boxed and the Storable
--- array modules share, at Double and, on some rows, at other elements, read off
--- what the calls of the specialisation benchmark allocate, under the bounds
--- of 'specialised' on Storable and Unboxed over boxed, whose vectors take
--- no dictionary of the element, and on boxed over the smaller of the two,
--- but for the operations and rows 'boxedExempt' names, and before GHC 9.14
--- but for Unboxed on the rows 'unboxedTailRows' names.  A call passing its
--- element dictionary at run time allocated 48 to 648 bytes an element more than
--- boxed on GHC HEAD, on the operations where it allocated more at all; the
+-- elements.  The tests check what it checked of them: the values that toVector,
+-- toList, the two lists of vectors and sumA return, what toVector and sumA
+-- allocate, what building the head of a list of vectors allocates, and what the
+-- lists have for an empty view.  They also check what == and mapA allocate on a
+-- broadcast of a view that skips elements and on an empty view.
+--
+-- And they check that a client specialises every operation that the boxed and
+-- the Storable array modules share, at Double and, on some rows, at other
+-- elements.  This is read off what the calls of the specialisation benchmark
+-- allocate.  'specialised' bounds that at Storable and Unboxed over boxed,
+-- whose vectors take no dictionary of the element, and at boxed over the
+-- smaller of the two, with some rows exempt.  A call that passes its element
+-- dictionary at run time allocated 48 to 648 more bytes an element than
+-- boxed on GHC HEAD, on the operations where it allocated more at all.  The
 -- control from Unspecialised is such a call at Unboxed.  On GHC 9.12.4 a boxed
--- operation that missed the copies -fpolymorphic-specialisation makes allocated
--- 48 bytes more for each element it wrote.  The boxed bound holds from GHC
--- 9.6.3 on, the first to know that flag, and has no control here: boxed pad
--- called from Unspecialised, at Double or polymorphic in the element, allocated
--- like the specialised call, where the boxed modules built without the flag
--- failed the bound on 9.12.4.  The bitcasts, Storable's alone, the Functor,
--- Foldable, Traversable and Applicative methods, boxed's alone, and the
--- conversions to Storable, Unboxed's alone, go unchecked, and the rows the
--- Unboxed calls lack, the conversions to Unboxed, are checked at Storable
--- alone.  A check of the calls of one name fails where it selects none.  The
--- bounds, being per element of the large view, check nothing of a call that
--- touches few of its elements, such as size's, scalar's or index's, and little
--- of one whose input is a small part of the view, such as sumA.short's.
--- And that fillStrided, which clients outside the array modules call, allocates
--- under the bound of 'fillUnder' at each kind, where at Unboxed a call through
--- a copy compiled for any vector type, passing both dictionaries at run time,
--- allocated 72 bytes an element on GHC HEAD; the control from Unspecialised is
--- such a call.
--- And that the walks of reduce, traverseA, generate, iota and zipWith5A
--- allocate under the bounds of 'walkBounds', which the forms they replaced
--- exceeded, and traverseA at Storable under that of 'storableAsUnboxed' over
--- Unboxed.  Its bounds on toVector, sumA, the list heads, specialisation,
--- fillStrided and the walks run in an optimised build alone and hold in one
--- without profiling or coverage.
+-- operation that missed the copies that -fpolymorphic-specialisation makes
+-- allocated 48 more bytes for each element it wrote.  The boxed bound holds
+-- from GHC 9.6.3 on, the first with that flag.  It has no control here: boxed
+-- pad called from Unspecialised, at Double or polymorphic in the element,
+-- allocated like the specialised call.  But boxed modules built without the
+-- flag failed the bound on 9.12.4.
+--
+-- Some calls go unchecked: the bitcasts, which only Storable has, the methods
+-- of Functor, Foldable, Traversable and Applicative, which only boxed has, and
+-- the rows convert.storable and convertE.storable, which only Unboxed has.  The
+-- rows convert.unboxed and convertE.unboxed, which Unboxed lacks, are checked
+-- only at boxed and Storable.  A check of the calls of one name fails if it
+-- selects none.  The bounds are per element of the large view, so they check
+-- nothing of a call that touches few of its elements, such as that of size,
+-- scalar or index, and little of one whose input is a small part of the view,
+-- such as sumA.short.
+--
+-- fillStrided, which clients outside the array modules call, is checked to
+-- allocate under the bound of 'fillUnder' at each kind.  At Unboxed, a call
+-- like the control from Unspecialised, through a copy compiled for any vector
+-- type, allocated 72 bytes an element on GHC HEAD.  The walks of reduce,
+-- traverseA, generate, iota and zipWith5A are checked to allocate under the
+-- bounds of 'walkBounds', which the forms they replaced exceeded, and traverseA
+-- at Storable under that of 'storableAsUnboxed' over Unboxed.  'optimisedGroup'
+-- says in which builds the bounds hold.
 {-# LANGUAGE CPP #-}
 module BenchViewsTest(test) where
 
@@ -109,12 +110,12 @@ test = testGroup "BenchViews"
       ++ [ testCase "transposed runs, element by element"
              (allocOver (scaled sumAFactor transposedBlock)
                         (headOf elementwise) transposedBlock) ]
-    -- The head of a list of vectors of a view of runs is one run, built in
-    -- under 32768 bytes, the lists being lazy, where building every vector of
-    -- the list, the control, allocates over that; so is the unordered list's
-    -- head of the same runs transposed.  The ordered list's head of those is
-    -- bounded by orderedHeadFactor, with listing them element by element as its
-    -- control.
+    -- The lists are lazy, so the head of a list of vectors of a view of runs is
+    -- one run, built in under 32768 bytes.  The control builds every vector of
+    -- the list and allocates more than that.  The same holds of the unordered
+    -- list of these runs transposed.  The head of the ordered list of those
+    -- is bounded by orderedHeadFactor, and its control lists them element by
+    -- element.
   , optimisedGroup "list heads"
       [ testCase "ordered, runs"
           (allocUnder 32768 (headOf (\ s v -> I.toVectorListT s v)) runsBlock)
@@ -143,10 +144,10 @@ test = testGroup "BenchViews"
                      (headOf (everyBuilt
                                 (\ s v -> I.toUnorderedVectorListT s v)))
                      transposedBlock) ]
-    -- == and mapA take a broadcast of a view that skips elements without its
-    -- broadcast dimensions, and an empty view at once, in under 32768 bytes,
-    -- where comparing or mapping every element of the broadcast, the controls,
-    -- allocates over that.
+    -- == and mapA read a broadcast of a view that skips elements without its
+    -- broadcast dimensions, and an empty view at once, in under 32768 bytes.
+    -- The controls compare or map every element of the broadcast and allocate
+    -- more than that.
   , testGroup "== allocation"
       [ testCase "bcastmid of a scaled row"
           (allocUnder 32768 (\ x -> x == x) scaledBcastmid)
@@ -185,20 +186,20 @@ test = testGroup "BenchViews"
          | (family, _, ss, us) <- families ]
   ]
 
--- Bytes an element under which an operation's calls allocate, at boxed,
--- Storable and Unboxed, each between what they allocate on GHC HEAD, with or
--- without -fspec-constr, and what the form they replaced did: reduce's fill,
--- the thunk elemsT consed for traverseA, generate's lazy index lists, iota's
--- list, and for zipWith5A vector's zipWith5 at boxed and at Storable and
--- Unboxed the zip of the vectors toVectorT made of its arguments.
+-- The bounds on the bytes an element that an operation's calls allocate at
+-- boxed, Storable and Unboxed.  Each is between what they allocate on GHC
+-- HEAD, with or without -fspec-constr, and what the form that they replaced
+-- allocated: a fill for reduce, the thunk that elemsT consed for traverseA,
+-- lazy index lists for generate, a list for iota, and for zipWith5A vector's
+-- zipWith5 at boxed, and at Storable and Unboxed the zip of the vectors that
+-- toVectorT made of its arguments.
 walkBounds :: [(String, (Double, Double, Double))]
 walkBounds =
   [ ("reduce", (4, 4, 4)), ("traverseA", (128, 120, 120))
   , ("generate", (200, 200, 200)), ("iota", (56, 56, 56))
   , ("zipWith5A", (300, 16, 16)) ]
 
--- The calls of the operation of the name at each kind allocate under its
--- bound.
+-- The calls of the named operation allocate under its bound at each kind.
 walked :: String -> (Double, Double, Double) -> [Call] -> [Call] -> [Call]
        -> Assertion
 walked name (b, s, u) bs ss us = do
@@ -214,8 +215,8 @@ walked name (b, s, u) bs ss us = do
             | (kind, bound, a) <- over, a >= bound ]
   assertBool (intercalate ", " bad) (null bad)
 
--- The Storable call of the operation allocates at most 8 bytes an element
--- more than the Unboxed one: Storable's reads are forced as Unboxed's are.
+-- The Storable call of the operation allocates at most 8 bytes an element more
+-- than the Unboxed one, because Storable's reads are forced like Unboxed's.
 storableAsUnboxed :: String -> [Call] -> [Call] -> Assertion
 storableAsUnboxed name ss us = do
   assertBool ("no Storable or no Unboxed call of " ++ name)
@@ -245,21 +246,22 @@ callRows =
   , b@(Call name _ _ _ _) <- bs
   , s <- callsNamed name ss ]
 
--- The calls of the operation of the name.
+-- The calls of the named operation.
 callsNamed :: String -> [Call] -> [Call]
 callsNamed name cs = [ c | c@(Call m _ _ _ _) <- cs, m == name ]
 
--- The one call of the operation of the name, failing where there is none or
--- more than one.
+-- The one call of the named operation.  Fails if there is none or more than
+-- one.
 theCall :: String -> [Call] -> Call
 theCall name cs = case callsNamed name cs of
   [c] -> c
   cs' -> error $ show (length cs') ++ " calls named " ++ name
 
--- Storable and Unboxed allocate at most 32 bytes an element more than
--- boxed, and boxed at most 16 more than the smaller of the two, but where
--- 'boxedExempt' names the operation or the row, and Unboxed on the rows
--- 'unboxedTailRows' names where 'unboxedTailAllocates' holds.
+-- Storable and Unboxed allocate at most 32 bytes an element more than boxed,
+-- and boxed at most 16 more than the smaller of the two.  'boxedExempt' names
+-- the operations and rows exempt from the second bound, and 'unboxedTailRows'
+-- those where Unboxed is exempt from the first, if 'unboxedTailAllocates'
+-- holds.
 specialised :: String -> Call -> Call -> Maybe Call -> Assertion
 specialised row b s mu = do
   aB <- callAlloc b
@@ -280,21 +282,21 @@ specialised row b s mu = do
             , let o = perElem (aB - minimum (map snd kinds)), o > 16 ]
   assertBool (intercalate ", " bad) (null bad)
 
--- The operations that compute their elements, rerank2 among them with the
--- zip it applies, and unravel: boxed, they exceed the bound with their
--- specialisation too, at each of their arms.  So does the row fromList.map,
--- its elements stored as the map's thunks; plain fromList stays bounded.  On
+-- The operations that compute their elements, rerank2 among them with the zip
+-- it applies, and unravel.  Boxed, they exceed the bound even when specialised,
+-- at each of their arms.  So does the row fromList.map, whose elements are
+-- stored as the thunks of the map, while plain fromList stays bounded.  On
 -- these rows the bound on Storable and Unboxed, 32 bytes an element over boxed,
--- is looser by what boxed allocates past them, up to 72 bytes an element
--- at the large strided view on GHC HEAD 10.1.20261019 (2026-10-25): a lost
--- specialisation of 48 bytes an element, the least the header records, passes
--- on most of them.
+-- is looser by what boxed allocates past them, up to 72 bytes an element at
+-- the large strided view on GHC HEAD 10.1.20261019 (2026-10-25).  A lost
+-- specialisation of 48 bytes an element, the least that the header records,
+-- passes on most of them.
 boxedExempt :: [String]
 boxedExempt = [ "/mapA", "/traverseA", "/zipWithA", "/zipWith3A", "/zipWith4A"
               , "/zipWith5A", "/generate", "/iota", "/iterateN", "/rerank2"
               , "/unravel", "/fromList.map" ]
 
--- Whether the boxed modules make the copies their specialisation is:
+-- Whether the boxed modules make the copies that specialise them.
 -- GHCs before 9.6.3 lack the flag that makes them.
 boxedSpecialised :: Bool
 #if MIN_VERSION_GLASGOW_HASKELL(9,6,3,0)
@@ -303,18 +305,18 @@ boxedSpecialised = True
 boxedSpecialised = False
 #endif
 
--- The rows whose Unboxed call walks the vector's tail, by DynamicU's vSum,
--- exempt from the bound on Unboxed over boxed where 'unboxedTailAllocates'
--- holds: on GHC 9.12.4 (2026-12-18) sumA allocated 64 bytes an element
--- over boxed, sumA.word8 60.08 at Dynamic and Ranked, and it at Shaped and
--- sumA.int16 40.08, a regression accepted for the walk's gain on later
--- compilers.
+-- The rows whose Unboxed call walks the tail of the vector, by vSum of
+-- DynamicU.  They are exempt from the bound on Unboxed over boxed if
+-- 'unboxedTailAllocates' holds.  On GHC 9.12.4 (2026-12-18) sumA allocated 64
+-- bytes an element over boxed, sumA.word8 60.08 at Dynamic and Ranked and 40.08
+-- at Shaped, and sumA.int16 40.08.  This regression was accepted for the gain
+-- of the walk on later compilers.
 unboxedTailRows :: [String]
 unboxedTailRows = ["/sumA", "/sumA.word8", "/sumA.int16"]
 
--- Whether the walk of the tail allocates past the bound: observed on GHC
--- 9.12.4 and not on 9.14.2 nor GHC HEAD 10.1.20261120, and assumed, without
--- a run, of the GHCs before 9.12.
+-- Whether the walk of the tail allocates past the bound.  It did on GHC 9.12.4,
+-- and did not on 9.14.2 or GHC HEAD 10.1.20261120.  That it does on the GHCs
+-- before 9.12 is assumed, without a run.
 unboxedTailAllocates :: Bool
 #if MIN_VERSION_GLASGOW_HASKELL(9,14,0,0)
 unboxedTailAllocates = False
@@ -322,16 +324,16 @@ unboxedTailAllocates = False
 unboxedTailAllocates = True
 #endif
 
--- The control, at Unboxed, allocates more than 32 bytes an element over
--- the boxed call: the bound tells an unspecialised call apart.
+-- The control, at Unboxed, allocates more than 32 bytes an element over the
+-- boxed call, so the bound detects an unspecialised call.
 unspecialisedOver :: Call -> Call -> Assertion
 unspecialisedOver b c = do
   ab <- callAlloc b
   ac <- callAlloc c
   within False " bytes an element over boxed" 32 (perElem (ac - ab))
 
--- fillStrided, which clients outside the array modules call, on the large
--- strided view of the specialisation benchmark at each kind.
+-- fillStrided on the large strided view of the specialisation benchmark, at
+-- each kind.
 fillCalls :: [(String, Call)]
 fillCalls =
   [ ("boxed", Call.call "fillStrided"
@@ -344,22 +346,22 @@ fillCalls =
                           (\ v -> I.fillStrided Call.axes 0 Call.n v)
                           (VU.fromList Call.elemsLarge)) ]
 
--- The call allocates at most 16 bytes an element, the result's 8 and no
--- element boxed.
+-- The call allocates at most 16 bytes an element: 8 for the result, and none
+-- for boxed elements.
 fillUnder :: Call -> Assertion
 fillUnder c = perElem <$> callAlloc c >>= within True " bytes an element" 16
 
--- The control, at Unboxed, allocates more than 16 bytes an element: the bound
--- tells an unspecialised call apart.
+-- The control, at Unboxed, allocates more than 16 bytes an element, so the
+-- bound detects an unspecialised call.
 fillOver :: Call -> Assertion
 fillOver c = perElem <$> callAlloc c >>= within False " bytes an element" 16
 
--- Bytes over the elements of the calls' view.
+-- The bytes per element of the calls' view.
 perElem :: Int64 -> Double
 perElem a = fromIntegral a / fromIntegral Call.n
 
--- The measure, in the unit named, is at most the bound, or with False over
--- it: the control showing that the bound tells what it holds apart.
+-- The measure, in the named unit, is at most the bound, or, given False, over
+-- it.  The latter is for a control, which shows that the bound can fail.
 within :: (Ord b, Show b) => Bool -> String -> b -> b -> Assertion
 within under unit bound x =
   assertBool (show x ++ unit ++ (if under then ", over " else ", not over ")
@@ -367,16 +369,16 @@ within under unit bound x =
              ((x <= bound) == under)
 
 -- What forcing the result of the call to normal form allocates the second time,
--- as 'allocatedSecond' reads it.
+-- as 'allocatedSecond' measures it.
 callAlloc :: Call -> IO Int64
 callAlloc (Call _ f x _ _) = allocatedSecond (rnf . f) x
 
 -- The bounds on toVector, sumA, the list heads, specialisation, fillStrided
--- and the walks hold for an optimised build without profiling or coverage,
--- the others allocating more for each element: an unoptimised build runs
--- their groups empty, named as not run, so that a GHC whose optimisation
--- left the rule below unfired shows in the test log, and a profiled or
--- coverage build runs them and may fail them.
+-- and the walks hold in an optimised build without profiling or coverage.
+-- Other builds allocate more for each element.  An unoptimised build runs
+-- these groups empty, named as not run, so that the test log shows if a GHC's
+-- optimisation left the rule below unfired.  A profiled or coverage build runs
+-- them and may fail them.
 optimisedGroup :: String -> [Test] -> Test
 optimisedGroup n ts
   | optimised = testGroup n ts
@@ -388,24 +390,24 @@ optimised = False
 {-# NOINLINE optimised #-}
 {-# RULES "optimised" optimised = True #-}
 
--- What toVector allocates, over the view's size: the result, 1.0, where it is
--- not a slice of the vector, under a bound that listing the transposed runs
--- element by element, the control, exceeds.
+-- The bound on what toVector allocates, over the size of the view.  The result
+-- takes 1.0 if it is not a slice of the vector.  The control, which lists the
+-- transposed runs element by element, exceeds it.
 toVectorFactor :: Double
 toVectorFactor = 2
 
--- What sumA allocates, over the view's size, where the unordered list does
--- not take the view as one block: up to 2 on these views, under a bound that
--- listing the transposed runs element by element, the control, exceeds.  On
--- the transposed dense arrays of mainViews, which it takes as one block, sumA
--- allocates under 16384 bytes, which listing one of them element by element
--- exceeds.
+-- The bound on what sumA allocates, over the size of the view, if the unordered
+-- list does not take the view as one block.  On these views it allocates up
+-- to 2.  The control, which lists the transposed runs element by element,
+-- exceeds it.  The transposed dense arrays of mainViews are taken as one block,
+-- and on them sumA allocates under 16384 bytes, which listing one of them
+-- element by element exceeds.
 sumAFactor :: Double
 sumAFactor = 4
 
--- What building the head of the ordered list of a transposed view of runs
--- allocates, over the view's size: the whole view filled, 1.0, under a bound
--- that listing it element by element, the control, exceeds.
+-- The bound on what building the head of the ordered list of a transposed view
+-- of runs allocates, over the size of the view.  Filling all of the view takes
+-- 1.0.  The control, which lists it element by element, exceeds it.
 orderedHeadFactor :: Double
 orderedHeadFactor = 4
 
@@ -442,8 +444,8 @@ scaledBcastmid = ([100000, 2], [0, 2], 0, 3)
 emptyView :: Layout
 emptyView = ([10000000, 0, 1], [1, 10000000, 1], 0, 0)
 
--- A property checked on one case, each case a view of up to about two
--- million elements, with a random seed.
+-- A property checked on only one case, because each case is a view of up to
+-- about two million elements.  The seed of the case is random.
 testOnce :: String -> (Int -> Property) -> Test
 testOnce n =
   plusTestOptions mempty { topt_maximum_generated_tests = Just 1 }
@@ -467,19 +469,19 @@ randomVector seed n =
                      z2 = (z1 `xor` (z1 `shiftR` 27)) * 0x94d049bb133111eb
                  in  z2 `xor` (z2 `shiftR` 31)
 
--- The view's elements in row-major order, each read off the strides and offset
--- alone: the offsets listed outermost dimension first, those of the dimensions
--- inside it listed once and shared.
+-- The elements of the view in row-major order, each read by the strides and the
+-- offset.  The offsets are listed with the outermost dimension first, and those
+-- of the dimensions inside it once and shared.
 reference :: Layout -> VS.Vector Double -> VS.Vector Double
 reference (sh, ts, o, _) v = VS.fromListN (product sh) (map (v VS.!) offsets)
   where offsets = foldr (\ (s, t) inner -> [ i * t + j | i <- [0 .. s - 1]
                                                        , j <- inner ])
                         [o] (zip sh ts)
 
--- toVector, toList and the ordered list of vectors give the view's
--- elements in order, the unordered list gives as many as the view has
--- and their sum, and so does sumA; neither list holds an empty vector
--- when the view is not empty.
+-- toVector, toList and the ordered list of vectors return the elements of the
+-- view in order.  The unordered list has as many elements as the view and their
+-- sum, which sumA returns too.  Neither list has an empty vector if the view is
+-- not empty.
 prop_values :: Layout -> Int -> Property
 prop_values l@(sh, _, _, _) seed =
   let (t, x) = mkArray seed l
@@ -494,8 +496,8 @@ prop_values l@(sh, _, _, _) seed =
       .&&. sum (map VS.sum unordered) === VS.sum r .&&. nonEmpty unordered
       .&&. sumA x === VS.sum r
 
--- The vectors are equal, or where they first differ is reported, the
--- vectors themselves being too long to show.
+-- The vectors are equal.  If not, the first difference is reported, because the
+-- vectors are too long to show.
 agree :: String -> VS.Vector Double -> VS.Vector Double -> Property
 agree what u r = counterexample (what ++ ": " ++ firstDiff) (u == r)
   where firstDiff
@@ -507,19 +509,19 @@ agree what u r = counterexample (what ++ ": " ++ firstDiff) (u == r)
                 ++ show (r VS.! i)
               [] -> "equal"
 
--- Evaluating f of the view, built and forced beforehand, to WHNF a second
--- time allocates at most the bound, in bytes; the first time can also
+-- Evaluating f of the view to WHNF a second time allocates at most the bound,
+-- in bytes.  The view is built and forced beforehand.  The first time can also
 -- allocate a new chunk of the thread's stack.
 allocUnder :: Int64 -> (DS.Array Double -> b) -> Layout -> Assertion
 allocUnder bound f l = secondAlloc f l >>= within True " bytes allocated" bound
 
--- The same allocates more than the bound: the control that shows a bound
--- tells what it holds apart.
+-- The same allocates more than the bound.  This is for a control, which shows
+-- that the bound can fail.
 allocOver :: Int64 -> (DS.Array Double -> b) -> Layout -> Assertion
 allocOver bound f l = secondAlloc f l >>= within False " bytes allocated" bound
 
 -- What evaluating f of the view to WHNF allocates the second time, as
--- 'allocatedSecond' reads it.
+-- 'allocatedSecond' measures it.
 secondAlloc :: (DS.Array Double -> b) -> Layout -> IO Int64
 secondAlloc f l@(sh, ts, _, _) = do
   let (t, x) = mkArray 1 l
@@ -527,14 +529,14 @@ secondAlloc f l@(sh, ts, _, _) = do
   _ <- evaluate x
   allocatedSecond f x
 
--- The listing a fill replaced: the elements one by one into a vector, the
--- list's spine forced first.
+-- The listing that a fill replaced: the elements one by one into a vector, with
+-- the spine of their list forced first.
 elementwise :: [Int] -> I.T VS.Vector Double -> [VS.Vector Double]
 elementwise sh t =
   let xs = I.toListT sh t in length xs `seq` [I.vFromListN (length xs) xs]
 
--- The list with every vector in it built before it is returned, as a list
--- that is not lazy would be.
+-- The list with every vector in it built before it is returned, as if it were
+-- not lazy.
 everyBuilt :: ([Int] -> I.T VS.Vector Double -> [VS.Vector Double])
            -> [Int] -> I.T VS.Vector Double -> [VS.Vector Double]
 everyBuilt f sh t = let vs = f sh t in foldr seq () vs `seq` vs
@@ -570,8 +572,8 @@ reverseDims rs sh ts =
   , sum [ (n - 1) * t
         | (r, (n, t)) <- zip [0 :: Int ..] (zip sh ts), r `elem` rs ] )
 
--- mkStrided's view with the dims rs reversed, so the strides are of
--- mixed signs, or all negative when rs are all the dims.
+-- mkStrided's view with the dimensions rs reversed, so that the strides have
+-- mixed signs, or are all negative if rs are all the dimensions.
 mkRevSome :: [Int] -> [Int] -> Layout
 mkRevSome rs dsh = let (sh, ts, _, n) = mkStrided dsh
                        (ts', o) = reverseDims rs sh ts
@@ -627,8 +629,8 @@ mkWindowChannels [h, w, c, kh, kw] =
   ([h - kh + 1, w - kw + 1, c, kw, kh], [w, 1, h * w, 1, w], 0, c * h * w)
 mkWindowChannels sh = error ("mkWindowChannels: " ++ show sh)
 
--- Rows of contiguous runs, the rest of the dimensions, with a gap of one
--- element between them.
+-- Rows with a gap of one element between them, each a contiguous run over the
+-- other dimensions.
 mkRuns :: [Int] -> Layout
 mkRuns sh@(rows : inner) = let run = product inner
                            in  (sh, (run + 1) : natural inner, 0,
@@ -652,9 +654,9 @@ mkCompose :: [Int] -> [Int] -> Int -> Layout
 mkCompose sh ts o =
   (sh, ts, o, o + sum [ (s - 1) * t | (s, t) <- zip sh ts, t > 0 ] + 1)
 
--- The patch tensors of convolutions, [outH, outW, Cin, KH, KW], the patches
--- of one position, [Cin, KH, KW], and two shapes of rank 4, through
--- mkStrided.
+-- Shapes for mkStrided: the patch tensors of convolutions, [outH, outW, Cin,
+-- KH, KW], the patches of one position, [Cin, KH, KW], and two shapes of rank
+-- 4.
 convShapes :: [(String, [Int])]
 convShapes =
   [ ("cnn-L1-6x6-c1",       [6, 6, 1, 3, 3])
@@ -672,7 +674,7 @@ convShapes =
   , ("conv1d-24",           [24, 3, 3, 24])
   ]
 
--- Shapes at the extremes of rank, aspect and extent, through mkStrided.
+-- Shapes for mkStrided at the extremes of rank, aspect and extent.
 stretchShapes :: [(String, [Int])]
 stretchShapes =
   [ ("stretch-rank10",      [3,3,3,3,3,3,3,3,3,3])
@@ -690,8 +692,7 @@ stretchShapes =
   , ("stretch-inner256",    [7, 256, 977])
   ]
 
--- Empty views through mkStrided: the view [0, 100000] and the view
--- [100000, 0].
+-- Shapes for mkStrided whose views are empty: [0, 100000] and [100000, 0].
 degenerateShapes :: [(String, [Int])]
 degenerateShapes =
   [ ("degenerate-m0",      [100000, 0])
@@ -749,10 +750,10 @@ classViews =
      | (n, s, ts) <- [ ("scaled-super-r3", [40, 50, 30], [4547, 91, 3])
                      , ("scaled-rank1-m1", [300000], [5])
                      , ("scaled-r5", [3,5,7,11,13], [14245,2849,407,37,3]) ] ]
-  -- One run length for each route of the fill at Storable Doubles, stepped
-  -- at an even length and an odd one and copied whole from the fill's copy
-  -- threshold on, a longer run of each kind taking the same route; and runs of
-  -- two dimensions.
+  -- One run length for each route of the fill at Storable Doubles: stepped at
+  -- an even length and at an odd one, and copied whole, from the fill's copy
+  -- threshold on.  A longer run of each kind takes the same route.  Then runs
+  -- of two dimensions.
   ++ [ (n, mkRuns s)
      | (n, s) <- [ ("runs-2",        [900000, 2])
                  , ("runs-3",        [600000, 3])

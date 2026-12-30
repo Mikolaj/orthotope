@@ -14,12 +14,13 @@
 
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
--- DynamicTest holds the edge cases of the code the families share, and
--- DynamicGTest's properties check the invalid operations genBadOp draws and
--- update's out-of-bounds index at every backend.  Ranked lacks Dynamic's
--- rerank_7 and rerank2_4, of more dimensions than the array has, ravel_3, of an
--- outer array of rank 2, unravel_3, of a scalar, unScalar_2, of an array of
--- rank 1, and rotate_9, along a negative dimension, which its types reject.
+-- DynamicTest has the edge cases of the code that the families share.
+-- DynamicGTest's properties check, at every backend, the invalid operations
+-- that genBadOp draws and update's out-of-bounds index.  Ranked lacks the tests
+-- of Dynamic that its types reject: rerank_7 and rerank2_4, of more dimensions
+-- than the array has, ravel_3, of an outer array of rank 2, unravel_3, of a
+-- scalar, unScalar_2, of an array of rank 1, and rotate_9, along a negative
+-- dimension.
 module RankedTest(test) where
 
 import Control.DeepSeq hiding (force)
@@ -50,7 +51,7 @@ test = testGroup "Ranked" $
       show_1 = assertEqual "1" "fromList [2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
-      -- == looks at the shapes: the elements are alike however they are read.
+      -- == compares the shapes: the elements are alike however they are read.
       eq_3 = assertEqual "3" False
                (fromList [2,3] (replicate 6 1)
                   == (fromList [3,2] (replicate 6 1) :: Array 2 Int))
@@ -104,7 +105,7 @@ test = testGroup "Ranked" $
       fromList_3 = assertThrowsWith "3"
                                     "fromList: size mismatch ([3],more than 3)"
                                     (fromList [3] [1 ..] :: Array 1 Int)
-      -- A shape of another rank than the type's fails.
+      -- A shape of a rank other than the type's fails.
       rankCheck_1 = do
         assertThrowsIn "fromList" "fromList"
                        (fromList [2,3] [1..6] :: Array 1 Int)
@@ -123,10 +124,10 @@ test = testGroup "Ranked" $
                                     (fromVector [2, 3] (V.fromList [1 .. 5])
                                        :: Array 2 Int)
       normalize_1 = assertEqual "1" a1 (normalize a1)
-      -- toVector of a row is a slice of the whole vector, which normalize
-      -- keeps, as it keeps a normal array and one whose dimension of extent 1
-      -- has stride 0, and which force copies the row out of, as it copies
-      -- a normal array.
+      -- toVector of a row is a slice of the original vector.  normalize keeps
+      -- it, as it keeps a normal array and one whose dimension of extent 1
+      -- has stride 0.  force copies the row out of the vector, as it copies a
+      -- normal array.
       normalize_2 = do
         assertEqual "index" True (shares row)
         assertEqual "normalize index" True (shares (normalize row))
@@ -218,8 +219,8 @@ test = testGroup "Ranked" $
              :: Maybe (Array 2 Int))
         where h = maxBound `quot` 2 + 1
               r4 = fromList [4] [1..4] :: Array 1 Int
-      -- Nor a result of more, of arrays broadcast to fewer: the error names
-      -- the operation.
+      -- Nor does a result of several arrays, each of which has fewer: the error
+      -- names the operation.
       badShape_4 = do
         assertThrowsIn "append" "append" (append c c)
         assertThrowsIn "concatOuter" "concatOuter" (concatOuter [c, c])
@@ -255,7 +256,7 @@ test = testGroup "Ranked" $
       pad_4 = assertThrowsIn "4" "pad"
                              (pad [(0,0),(1,1)] 0
                                   (fromList [0] [] :: Array 1 Int))
-      -- A padding of zeros longer than the rank fails as another does.
+      -- A padding of zeros longer than the rank fails like any other.
       pad_9 = assertThrowsIn "9" "pad" (pad [(0,0),(0,0),(0,0)] 0 a1)
       a5 :: Array 3 Int
       a5 = fromList [2,3,4] [1..24]
@@ -369,7 +370,8 @@ test = testGroup "Ranked" $
                                (ravel $ fromList [2] [a1, concatOuter [a1,a1]])
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (toList $ unravel $ ravel $ fromList [3] [a1,a1,a1])
-      -- Of an empty outer dimension, an empty array of arrays, as in Dynamic.
+      -- With an empty outer dimension, unravel gives an empty array, as in
+      -- Dynamic.
       unravel_2 = assertEqual "2" [0]
                     (shapeL (unravel (fromList [0,3] [] :: Array 2 Int)))
       a6 :: Array 2 Int
@@ -465,11 +467,11 @@ test = testGroup "Ranked" $
                                       7, 8, 9, 10, 11, 12] :: Array 4 Int)
                            (rotate @1 4
                               (fromList [2, 3, 2] [1 .. 12] :: Array 3 Int))
-      -- A result shape within maxBound, where the copies of the row pass it.
+      -- A result shape within maxBound, while the copies of the row pass it.
       rotate_2 = assertThrowsIn "2" "rotate"
                                 (rotate @0 @1 (maxBound `quot` 2 + 2)
                                         (fromList [1] [7] :: Array 1 Int))
-      -- A negative count; that d is a dimension of the array the type checks.
+      -- A negative count.  The type checks that d is a dimension of the array.
       rotate_3 = assertThrowsIn "3" "rotate"
                                 (rotate @0 @1 (-2)
                                         (fromList [3] [1,2,3] :: Array 1 Int))
@@ -478,7 +480,7 @@ test = testGroup "Ranked" $
                                 (rotate @0 @1 (maxBound `quot` 4 + 1)
                                         (fromList [4] [1,2,3,4] :: Array 1 Int))
       -- A negative size or count and too few broadcast dimensions fail at the
-      -- checks of the shape they would make, and an empty outer dimension at
+      -- checks of the shape they would make.  An empty outer dimension fails at
       -- ravelOuter's check of its list.
       laterChecks_1 = mapM_ (\ (m, a) -> assertThrowsWith m m a)
         [ ("stretchOuter: bad shape [-1,2]",
@@ -575,8 +577,8 @@ test = testGroup "Ranked" $
                      RS.toList (convert x :: RS.Array 1 Int))
         where x = index (fromList [2,2] [1,2,undefined,undefined]) 0
                 :: Array 1 Int
-      -- The conversions no other test runs, there and back where there is a way
-      -- back, and convertE's Left where the rank differs.
+      -- The conversions that no other test runs, there and back if there is a
+      -- way back, and convertE's Left if the rank differs.
       convert_2 = do
         let r = fromList [2, 3] [1 .. 6] :: Array 2 Int
             d = D.fromList [2, 3] [1 .. 6 :: Int]
@@ -599,8 +601,8 @@ test = testGroup "Ranked" $
           (convertE ds :: Either String (RS.Array 1 Int))
         assertEqual "convertE DU rank" (Left "convert: rank mismatch ([2,3],1)")
           (convertE du :: Either String (RU.Array 1 Int))
-      -- The Storable arrays to the Unboxed ones and back, by convert and
-      -- by convertE: views that no slice serves, empty ones and scalars.
+      -- The Storable arrays to the Unboxed ones and back, by convert and by
+      -- convertE: views that are not one slice, empty ones and scalars.
       convert_4 = do
         both @2 "transposed"
              (RS.transpose [1, 0] (RS.fromList [2, 3] [1 .. 6]))
@@ -633,9 +635,9 @@ test = testGroup "Ranked" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
-      -- pad and reshape need not know the rank of the array they take.
-      -- Compiling the signatures below is the check; the comparison only uses
-      -- the bindings.
+      -- pad and reshape do not require that the rank of their argument is
+      -- known.  Compiling the signatures below is the check; the comparison
+      -- only uses the bindings.
       constraints_2 = assertEqual "2" (pad [(1,1)] 0 a1,
                                        reshape [6] a1 :: Array 1 Int)
                                       (padN a1, reshapeN a1)

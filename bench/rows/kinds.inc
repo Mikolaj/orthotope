@@ -1,7 +1,7 @@
 -- The boxed, Storable and Unboxed lists of one size, which OPSB, OPSS and OPSU
--- name, each made by the family's ops file, FAMILY_OPS, at its kind, with CD,
--- CR and CS the kind's Dynamic, Ranked and Shaped modules; OPSB, OPSS and OPSU
--- are undefined after them.
+-- name.  Each is made by FAMILY_OPS, the ops file of the family, with CD, CR
+-- and CS the Dynamic, Ranked and Shaped modules of its kind.  OPSB, OPSS and
+-- OPSU are undefined after them.
 
 #define ARR B
 #define IARR IB
