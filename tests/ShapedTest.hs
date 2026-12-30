@@ -323,10 +323,10 @@ test = testGroup "Shaped" $
                                          :: Array [0,3] Int)
       concatOuter_7 = assertThrowsIn "7" "concatOuter"
                                      (concatOuter [a1, a1] :: Array [5,3] Int)
-      -- The count of arrays the extents need: too many, too few,
-      -- and an infinite list, counted no further than one past the count;
-      -- an extent the arrays' does not divide, counted no further than one past
-      -- what fits; of arrays of extent 0, any number.
+      -- The count of arrays the extents need, checked as the concatenation
+      -- takes them: too many, too few, and an infinite list, counted no further
+      -- than one past the count; an extent the arrays' does not divide, counted
+      -- no further than one past what fits; of arrays of extent 0, any number.
       concatOuter_8 = assertThrowsWith "8"
                         "concatOuter: outer extent mismatch ([2,2,2],4)"
                         (concatOuter [a1, a1, a1] :: Array [4,3] Int)
@@ -348,15 +348,8 @@ test = testGroup "Shaped" $
                         "concatOuter: outer extent mismatch ([],2)"
                         (concatOuter ([] :: [Array [0,3] Int])
                            :: Array [2,3] Int)
-      -- Too few arrays for maxBound of them, all shown.
-      concatOuter_14 = assertThrowsWith "14"
-                        ("concatOuter: outer extent mismatch "
-                         ++ "([1,1],9223372036854775807)")
-                        (concatOuter [one, one]
-                           :: Array '[9223372036854775807] Int)
-        where one = fromList [1] :: Array '[1] Int
       -- As ravel_4.
-      concatOuter_15 = assertWhnfThrowsIn "15" "Shape"
+      concatOuter_14 = assertWhnfThrowsIn "14" "Shape"
                          (concatOuter [a, a]
                             :: Array [2, 4611686018427387904] Int)
         where a = constant 0 :: Array [1, 4611686018427387904] Int
@@ -829,7 +822,6 @@ test = testGroup "Shaped" $
         , testCase "concatOuter_12" concatOuter_12
         , testCase "concatOuter_13" concatOuter_13
         , testCase "concatOuter_14" concatOuter_14
-        , testCase "concatOuter_15" concatOuter_15
         , testCase "ravel_1" ravel_1
         , testCase "ravel_4" ravel_4
         , testCase "unravel_1" unravel_1

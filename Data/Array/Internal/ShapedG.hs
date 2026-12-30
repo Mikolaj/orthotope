@@ -56,6 +56,7 @@ import Control.DeepSeq hiding (force)
 import Data.Coerce (Coercible)
 import Data.Data (Data)
 import Data.Proxy (Proxy(..))
+import GHC.Exts (build)
 import GHC.Generics (Generic)
 import GHC.Stack (HasCallStack)
 import GHC.TypeLits (KnownNat, Nat, type (+), type (<=))
@@ -397,24 +398,36 @@ concatOuter :: forall m n sh v a .
                 Shape sh) =>
                [Array (n ': sh) v a] -> Array (m ': sh) v a
 concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
+               | n > 0, (k, 0) <- s `quotRem` n =
+                 -- The vector instances raise the error of a wrong count as
+                 -- they build the vector, and the list instance when the
+                 -- vector's length is forced.
+                 let v = vUnsafeConcatViewsN (sizeT @(m ': sh)) $ counted k as
+                 in  vLength v `seq` unsafeFromVector v
                -- fromVector, because GHC floats it out here as a constant,
                -- while unsafeFromVector's T was built at each call, 32 bytes at
                -- the empty size on GHC HEAD 10.1.20261019 (2026-10-23).
                | n == 0, s == 0 = fromVector vEmpty  -- empty for any count
-               -- The arrays are counted first, no further than one past those
-               -- that fit, because the list may be infinite.
-               | n > 0, (k, 0) <- s `quotRem` n, length front == k, null rest =
-                 unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(m ': sh)) $
-                   map viewOfA as
-               | otherwise =
-                 error $ "concatOuter: outer extent mismatch ("
-                         ++ (if null (drop 1 rest) then show ns
-                             else init (show ns) ++ ",...]")
-                         ++ "," ++ show s ++ ")"
+               | otherwise =  -- no number fits, so count at most one too many
+                 case splitAt (1 + if n > 0 then s `quot` n else 0) as of
+                   (front, rest) -> mismatch (length front) (not (null rest))
   where n = natT @n
         s = natT @m
-        (front, rest) = splitAt (if n > 0 then s `quot` n else 0) as
-        ns = map (const n) (front ++ take 1 rest)
+        -- Shows the extents of c arrays, and "..." if more were not counted.
+        mismatch :: Int -> Bool -> b
+        mismatch c more = error $ "concatOuter: outer extent mismatch ("
+          ++ (if more then init (show (replicate c n)) ++ ",...]"
+              else show (replicate c n)) ++ "," ++ show s ++ ")"
+        -- The k arrays that the extents need, counted as the concatenation
+        -- takes them, under 'build', so that the count fuses with the
+        -- concatenation's foldr.  A walk of the list before the concatenation
+        -- kept it all in memory.
+        counted k xs = build $ \ cons nil ->
+          let go !i (x : rest) | i < k = viewOfA x `cons` go (i + 1) rest
+                               | otherwise = mismatch (i + 1) (not (null rest))
+              go i [] | i == k = nil
+                      | otherwise = mismatch i False
+          in  go 0 xs
 
 -- 'fromVector' without the check, for a vector that the caller built with the
 -- type's size.
