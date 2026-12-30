@@ -140,10 +140,14 @@ instance Vector V.Vector where
   -- allocated 16 fewer bytes where forced, but with -fspec-constr they ran from
   -- 2 fewer to 6 more and allocated the same.
   --
-  -- DynamicU has the same code.  With one function over vector's generic create
-  -- for both, on GHC HEAD 10.1.20261120 (2026-12-10), the Storable modules'
-  -- scalar, compiled unspecialised, bound sizeOf and alignment outside the
-  -- element's lambda and returned a closure after its dictionary.
+  -- DynamicU has the same code, but with a bang.  With the bang here too, on
+  -- GHC HEAD 10.1.20261120 (2026-12-30), rerank of a small array of rank 3 ran
+  -- 48 more instructions a call in the Dynamic and Ranked modules, 0.9%, all of
+  -- them moves to and from the stack, and rerank.one at [3, 3] from 9 fewer to
+  -- 3 more.  With one function over vector's generic create for both, on GHC
+  -- HEAD 10.1.20261120 (2026-12-10), the Storable modules' scalar, compiled
+  -- unspecialised, bound sizeOf and alignment outside the element's lambda and
+  -- returned a closure after its dictionary.
   --
   -- INLINE: with INLINABLE, on GHC HEAD 10.1.20260918 (2026-10-16), the
   -- specialisation benchmark's summed reduce at [3, 3] and constant at [3, 3]

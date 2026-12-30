@@ -13,6 +13,7 @@
 -- limitations under the License.
 
 {-# OPTIONS_GHC -Wno-orphans #-}
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
@@ -84,16 +85,20 @@ instance Vector V.Vector where
   -- SpecConstr that -O1 leaves off: on GHC HEAD 10.1.20261019 (2026-10-24)
   -- with vector patched as issues 570, 571 and 575 propose and -fspec-constr,
   -- scalar and constant ran up to 5 more instructions a call than through
-  -- singleton, and reduce up to 23 more.  The write leaves an element of
-  -- vector's DoNotUnboxLazy unevaluated, while singleton's elemseq forces it
+  -- singleton, and reduce up to 23 more.  The write leaves a DoNotUnboxLazy
+  -- component of a pair unevaluated, while singleton's elemseq forces it
   -- (https://github.com/haskell/vector/issues/575).
+  --
+  -- With the bang, the element is computed before the vector is allocated.  On
+  -- GHC HEAD 10.1.20261120 (2026-12-30), Unboxed scalar then ran 5 fewer
+  -- instructions a call, and rerank at [3, 3] 10 to 18 fewer.
   --
   -- INLINE: with INLINABLE, on GHC HEAD 10.1.20260918 (2026-10-16), the
   -- specialisation benchmark's summed Shaped reduce at [3, 3] and of an empty
   -- array ran 5 more instructions a call, 1 to 3%, and Dynamic and Ranked
   -- rerank at [3, 3] 6 to 8 fewer, 0.2%.
   {-# INLINE vSingleton #-}
-  vSingleton a = V.create $ do
+  vSingleton !a = V.create $ do
     v <- MV.unsafeNew 1
     MV.unsafeWrite v 0 a
     return v
