@@ -92,8 +92,13 @@ instance Vector V.Vector where
     in  go 0
   {-# INLINE vFromList #-}
   vFromList = V.fromList
+  -- vector's singleton fills the vector through a stream loop, which this
+  -- write replaces.  The bang is there for the reason given at DynamicU's.
   {-# INLINE vSingleton #-}
-  vSingleton = V.singleton
+  vSingleton !a = V.create $ do
+    v <- MV.unsafeNew 1
+    MV.unsafeWrite v 0 a
+    return v
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
   -- The map and the zips write their result by a loop over the indices.  It

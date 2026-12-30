@@ -13,6 +13,7 @@
 -- limitations under the License.
 
 {-# OPTIONS_GHC -Wno-orphans #-}
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE ConstraintKinds #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
@@ -50,6 +51,7 @@ import Data.Coerce (coerce)
 import Data.Data (Data)
 import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Unboxed as V
+import qualified Data.Vector.Unboxed.Mutable as MV
 import GHC.Generics (Generic)
 import GHC.Stack (HasCallStack)
 import Test.QuickCheck hiding (generate)
@@ -80,8 +82,17 @@ instance Vector V.Vector where
   vToList = V.toList
   {-# INLINE vFromList #-}
   vFromList = V.fromList
+  -- vector's singleton fills the vector through a stream loop, which this
+  -- write replaces.  With the bang, the element is computed before the vector
+  -- is allocated.  Without it, on GHC HEAD 10.1.20261120 (2026-12-30), rerank
+  -- by a function that sums a subarray into a scalar ran one more instruction
+  -- an element on large strided views, because the loop of the sum then moved
+  -- an index through the stack.
   {-# INLINE vSingleton #-}
-  vSingleton = V.singleton
+  vSingleton !a = V.create $ do
+    v <- MV.unsafeNew 1
+    MV.unsafeWrite v 0 a
+    return v
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
   -- The map and the zips write their result by a loop over the indices,

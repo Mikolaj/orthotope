@@ -94,8 +94,11 @@ instance Vector V.Vector where
   vToList = V.toList
   {-# INLINE vFromList #-}
   vFromList = V.fromList
+  -- vector's singleton fills the vector through a stream loop, which
+  -- MV.replicate replaces.  With MV.unsafeNew and a write, as in DynamicU, the
+  -- slot would be filled twice.
   {-# INLINE vSingleton #-}
-  vSingleton = V.singleton
+  vSingleton a = V.create (MV.replicate 1 a)
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
   -- vector's loop: with one over the indices, as in DynamicU, mapA and fmap
