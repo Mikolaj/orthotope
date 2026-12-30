@@ -775,11 +775,16 @@ test = testGroup "Dynamic" $
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
       allSameA_1 = assertEqual "1" True (allSameA (slice [(2,0)] a1))
-      -- As allSame . toList: a single element is compared with nothing, so a
-      -- NaN gives True.
-      allSameA_2 = assertEqual "2" [True, False, False, False, True]
+      -- As allSame . toList: a single element is compared with nothing, so it
+      -- is not evaluated, and a NaN gives True.
+      allSameA_2 = assertEqual "2" [ True, True, True, True, False, False, False
+                                   , True ]
                                    (map (\ a -> allSameA a)
-                                      [ fromList [1] [nan]
+                                      [ fromList [1] [undefined]
+                                      , slice [(0,1)]
+                                              (fromList [2] [undefined, 1])
+                                      , slice [(1,0)] (fromList [1] [nan])
+                                      , fromList [1] [nan]
                                       , fromList [2] [nan, nan]
                                       , constant [3] nan
                                       , normalize (constant [3] nan)

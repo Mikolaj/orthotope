@@ -188,9 +188,10 @@ class Vector v where
   vUnsafeWithElem v i k = k (vUnsafeIndex v i)
 
   -- | Whether reading an element can evaluate it.  That is so at a boxed
-  -- vector, whose elements can be stored unevaluated.  'reduceT' chooses its
-  -- loops by it.  The other instances have the default, False, even the list
-  -- instance, although the elements of a list can be unevaluated too.
+  -- vector, whose elements can be stored unevaluated.  'reduceT' and
+  -- 'foldCellsT' choose their loops by it.  The other instances have the
+  -- default, False, even the list instance, although the elements of a list can
+  -- be unevaluated too.
   vLazyElems :: v a -> Bool
   {-# INLINE vLazyElems #-}
   vLazyElems _ = False
@@ -431,29 +432,26 @@ instance NFData (v a) => NFData (T v a)
 
 -- Reduce to normal form the strides and the elements of a view of the given
 -- shape, and no element outside it.  If the view reads every element of one
--- part of the vector, that part is reduced.  Otherwise the elements are reduced
--- without the broadcast dimensions, which only repeat them.
+-- part of the vector, that part is reduced.  Otherwise the view is walked along
+-- 'cellAxesT', which leaves out the dimensions that only repeat elements.
 {-# INLINE rnfViewT #-}
 rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
          => ShapeL -> T v a -> ()
 rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
   Range lo n -> vRnfSlice lo n v
   EmptyRange -> ()
-  -- 0 for the count of the elements, which no arm reads.
-  NoRange -> case cellsRouteT sh 0 t of
-    -- No view reaches this: 'readRangeT' returns the range of a slice.
-    RSlice o n -> vRnfSlice o n v
+  NoRange -> case cellAxesT sh t of
     -- A long run is reduced as a slice, by the loop of the instance.  A loop
     -- over its elements inside the walk of the runs reloads what the walk
     -- needs, and with it rnf of boxed runs of 500 elements ran 1.5 times the
     -- instructions.  At runs of 2 or 3 elements the call would cost 7 to 13%
     -- (GHC HEAD 10.1.20261120, 2026-12-28).
-    RRuns axes@(Axes _ n (InnerFirst outer)) o _
+    (axes@(Axes 1 n (InnerFirst outer)), o)
       | n >= 5 ->
         outerOffsetsT outer o (\ p rest -> vRnfSlice p n v `seq` rest) ()
       | otherwise ->
         runSlicesT axes o v (\ s rest -> foldr elemRnf rest (vToList s)) ()
-    RFill axes o _ -> elemsT axes o v elemRnf ()
+    (axes, o) -> elemsT axes o v elemRnf ()
   where elemRnf x z = rnf x `seq` z
 
 -- | The shape of an array is a list of its dimensions.
@@ -1381,7 +1379,7 @@ genericAny mode q v = go 0
 -- The three constructors are: slice the view, walk its runs as slices, or fill
 -- a vector from it.  Each has the offset at which it starts and the count of
 -- elements it reads, so that a consumer needs only the route and the vector.
--- The count is @product sh@, except where 'cellsRouteT' says otherwise.
+-- The count is @product sh@.
 --
 -- Some patterns of shape and strides have a route, and others are told apart
 -- further down, in 'genericUnsafeFillStridedInto'.  It tells runs from strided
@@ -1417,10 +1415,10 @@ data Route
 
 -- By measurement, the axes are a strict field in 'RRuns' and a lazy one in
 -- 'RFill'.  On the specialisation benchmark's small arrays, on GHC HEAD
--- 10.1.20261120 (2026-12-20), the bang in 'RRuns' saves 5 instructions a call
--- of anyA and allA and 8 of allSameA on views of runs.  One in 'RFill' would
--- save at most 4 on a view with that route, and cost boxed allSameA 1 on a view
--- that is one slice.
+-- 10.1.20261120 (2026-12-20), when anyA, allA and allSameA still had a route,
+-- the bang in 'RRuns' saved 5 instructions a call of anyA and allA and 8 of
+-- allSameA on views of runs.  One in 'RFill' would have saved at most 4 on a
+-- view with that route, and cost boxed allSameA 1 on a view that is one slice.
 
 -- | An axis as its stride and extent.
 data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
@@ -1435,12 +1433,13 @@ data Axis = Axis { axisStride :: !Int, axisExtent :: !Int }
 {-# ANN type Axis NoSpecConstr #-}
 
 -- | Axes innermost first, the order in which 'routeT', 'unorderedRouteT' and
--- 'cellsRouteT' return them and every consumer of a canonical view reads them.
+-- 'cellAxesT' return them and every consumer of a canonical view reads them.
 newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
 
 -- | The axes of a non-empty view: the innermost stride and extent, then the
--- axes outside it, innermost first.  With this type, 'vUnsafeFillStrided' need
--- not find the innermost axis in a list.
+-- axes outside it, innermost first.  Of an empty view 'cellAxesT' returns an
+-- innermost extent of 0.  With this type, 'vUnsafeFillStrided' need not find
+-- the innermost axis in a list.
 --
 -- In effect this is a non-empty t'InnerFirst' with a strict head.  The head
 -- is two 'Int' fields, which the type unboxes, while an '!Axis' is unboxed
@@ -1636,10 +1635,10 @@ elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
             | otherwise = nil
       in  rows so d start
 
--- The positions in its vector of the elements of a non-empty canonical view
--- in row-major order, without the first k of them, where k is 0 or 1.  The
--- step receives each position as the walk reaches it.  This is the walk of the
--- order-free reductions.
+-- The positions in its vector of the elements of a non-empty canonical view in
+-- row-major order, without the first k of them, where k is 0 or 1.  The step
+-- receives each position as the walk reaches it.  This is how 'unorderedPartsT'
+-- and 'extremumT' read a view that no slice serves.
 --
 -- It is the walk of 'elemsT' in less code, because each reduction compiles it
 -- at every type of array.  There is one loop over rows for every view: a view
@@ -1676,39 +1675,6 @@ positionsT k (Axes t n (InnerFirst outerAxes)) !start step nil =
                         next@(OdoLevel o _ _ _) -> rows d n o next
             in  go i0 p0
       in  rows (d :: Int) (n - k) (start + k * t) odo0
-
--- The right fold from nil of the elements of a non-empty canonical view.  The
--- step takes the position of an element and may stop there, and op, which
--- is || or &&, joins the results of the rows.  A row of 32 elements or more
--- ('runOutOfLineT'), or one without an outer axis, is folded in a separate call
--- of the walk.  Shorter rows are folded in the loops of 'positionsT'.
---
--- In a loop over one row, a step that calls a function unknown to GHC has fewer
--- variables to save.  In 'positionsT', anyA of large Storable and Unboxed views
--- with such a predicate ran up to 9% more instructions than over the view
--- filled into a vector.  But a call in the loop over rows makes that loop keep
--- its variables on the stack.  With short rows folded in the same loop, anyA of
--- a large view of rows of 2 Storable elements ran 35% more than over the filled
--- vector.
---
--- The walk is a recursive function, so that GHC does not make it a join point.
--- As one, its loops shared the code that returns the result with the caller's
--- loop over short runs, which cost one more jump an element there, up to 8% on
--- runs of 2 elements (GHC HEAD 10.1.20261120, 2026-12-27).  INLINE [0] for the
--- reason given at 'positionsT'.
-{-# INLINE [0] foldRowsT #-}
-foldRowsT :: Axes -> Int -> (Int -> Bool -> Bool) -> (Bool -> Bool -> Bool)
-          -> Bool -> Bool
-foldRowsT axes0 start step op nil = walk axes0 start
-  where
-    walk (Axes t n (InnerFirst [])) !o = go n o
-      where go !i !p | i > 0 = step p (go (i - 1) (p + t))
-                     | otherwise = nil
-    walk axes@(Axes t n (InnerFirst outer)) o
-      | runOutOfLineT axes =
-          outerOffsetsT outer o
-            (\ p r -> walk (Axes t n (InnerFirst [])) p `op` r) nil
-      | otherwise = positionsT 0 axes o step nil
 
 -- The offsets of the positions of a counter axis under the axes outside it,
 -- in row-major order, each passed to the step when the walk reaches it.  The
@@ -1764,7 +1730,8 @@ odometerT start (axis@(Axis _ d) : above) =
 -- The offsets that 'offsetsT' walks under the outer axes, innermost first,
 -- or only the start if there is no outer axis.  'RRuns' always has an outer
 -- axis, because 'routeOfT' returns 'RSlice' for a view of one run.  But
--- 'unorderedPartsT' removes the axis of a broadcast, which can leave none.
+-- 'unorderedPartsT' removes the axis of a broadcast, which can leave none, and
+-- 'foldCellsT' passes only the axes above the innermost outer one.
 {-# INLINE outerOffsetsT #-}
 outerOffsetsT :: [Axis] -> Int -> (Int -> b -> b) -> b -> b
 outerOffsetsT outer start step nil = case outer of
@@ -2031,21 +1998,6 @@ absAxesAndStartT axes !off (st : sts) (n : ns)
   | otherwise = absAxesAndStartT (Axis st n : axes) off sts ns
 absAxesAndStartT axes off _ _ = (axes, off)
 
--- 'absAxesAndStartT' for 'cellsRouteT', which also leaves out the axes of
--- stride 0.  'reachAxesAndStartT' does so too, but forces the strides of extent
--- 1: with it, maximumA of one element ran 6 to 10 more instructions on GHC HEAD
--- 10.1.20261120 (2026-12-27).  The positive strides are tested first, so that
--- only a negative stride or one of 0 pays for a second test.
-cellAxesAndStartT :: [Axis] -> Int -> [Int] -> ShapeL -> ([Axis], Int)
-cellAxesAndStartT axes !off (_ : sts) (1 : ns) =
-  cellAxesAndStartT axes off sts ns
-cellAxesAndStartT axes !off (st : sts) (n : ns)
-  | st > 0 = cellAxesAndStartT (Axis st n : axes) off sts ns
-  | st < 0 =
-      cellAxesAndStartT (Axis (negate st) n : axes) (off + (n - 1) * st) sts ns
-  | otherwise = cellAxesAndStartT axes off sts ns
-cellAxesAndStartT axes off _ _ = (axes, off)
-
 -- 'absAxesAndStartT' for 'readRangeT', which also leaves out the axes of
 -- stride 0.  They reach no other elements, so the range is the same without
 -- them, and the sort has fewer axes.  At an extent of 0 the walk ends and
@@ -2114,20 +2066,65 @@ unorderedRouteT sh !l (T ats ao _) = case axes of
   where
     (axes, !off) = absAxesAndStartT [] ao ats sh
 
--- 'unorderedRouteT' without the copies of a broadcast, for the consumers that
--- may skip an element they have already read: 'extremumT', 'unorderedFoldT' and
--- 'rnfViewT'.  It reads each cell of a broadcast once.  The count of 'RRuns'
--- and 'RFill' is the given one, which none of the three reads.
-{-# INLINE cellsRouteT #-}
-cellsRouteT :: ShapeL -> Int -> T v a -> Route
-cellsRouteT sh !l (T ats ao _) = case axes of
-  a : axs -> case sortAxesT a [] axs of
-    Axes 1 n (InnerFirst []) -> RSlice off n
-    route@(Axes 1 _ _) -> RRuns route off l
-    route -> RFill route off l
-  [] -> RSlice off 1
+-- The canonical axes of a view and its lowest offset, for the consumers
+-- that may skip an element they have already read: 'allSameT', 'maximumT',
+-- 'minimumT', 'anyT', 'allT' and 'rnfViewT'.  They differ from the axes of
+-- 'unorderedRouteT' in that the axes of stride 0 are left out, because they
+-- only repeat what the others reach.  An extent of 0 ends the walk with
+-- 'noCells', so that the callers need not compute the product of the shape.
+--
+-- The first two axes are arguments of one function each, and the result for
+-- a view of two axes that merge is returned before a list of them is built.
+-- Other axes go to 'sortAxesT'.  Compared with the route that this replaced, on
+-- GHC HEAD 10.1.20261120 (2026-12-28), maximumA of a view of one or two axes
+-- that merge ran up to 193 fewer instructions a call and allocated 48 to 120
+-- fewer bytes.
+{-# INLINE cellAxesT #-}
+cellAxesT :: ShapeL -> T v a -> (Axes, Int)
+cellAxesT sh (T ats ao _) = firstAxisT ao ats sh
+
+firstAxisT :: Int -> [Int] -> ShapeL -> (Axes, Int)
+firstAxisT !off (_ : sts) (1 : ns) = firstAxisT off sts ns
+firstAxisT off (st : sts) (n : ns)
+  | n == 0 = noCells
+  | st > 0 = secondAxisT st n off sts ns
+  | st < 0 = secondAxisT (negate st) n (off + (n - 1) * st) sts ns
+  | otherwise = firstAxisT off sts ns
+firstAxisT off _ _ = (Axes 1 1 (InnerFirst []), off)
+
+-- The arguments are the stride, the extent and the offset so far.  The case
+-- matches the end of the shape once.  As a guard of each outcome, that match
+-- cost 13 to 18 instructions a call (GHC HEAD 10.1.20261120, 2026-12-28).
+secondAxisT :: Int -> Int -> Int -> [Int] -> ShapeL -> (Axes, Int)
+secondAxisT !t !m !off (_ : sts) (1 : ns) = secondAxisT t m off sts ns
+secondAxisT t m off (st : sts) (n : ns)
+  | n == 0 = noCells
+  | st > 0 = two st off
+  | st < 0 = two (negate st) (off + (n - 1) * st)
+  | otherwise = secondAxisT t m off sts ns
   where
-    (axes, !off) = cellAxesAndStartT [] ao ats sh
+    two !s !o = case ns of
+      [] | t == n * s -> (Axes s (m * n) (InnerFirst []), o)
+         | s == m * t -> (Axes t (m * n) (InnerFirst []), o)
+         | !sorted <- sortAxesT (Axis s n) [] [Axis t m] -> (sorted, o)
+      _ -> furtherAxesT (Axis s n) [Axis t m] o sts ns
+secondAxisT t m off _ _ = (Axes t m (InnerFirst []), off)
+
+furtherAxesT :: Axis -> [Axis] -> Int -> [Int] -> ShapeL -> (Axes, Int)
+furtherAxesT !a axes !off (_ : sts) (1 : ns) = furtherAxesT a axes off sts ns
+furtherAxesT a axes off (st : sts) (n : ns)
+  | n == 0 = noCells
+  | st > 0 = furtherAxesT (Axis st n) (a : axes) off sts ns
+  | st < 0 =
+      furtherAxesT (Axis (negate st) n) (a : axes) (off + (n - 1) * st) sts ns
+  | otherwise = furtherAxesT a axes off sts ns
+furtherAxesT a axes off _ _ = (sorted, off)
+  where !sorted = sortAxesT a [] axes
+
+-- What 'cellAxesT' returns for a view of no elements, and only for such a view:
+-- an innermost extent of 0.
+noCells :: (Axes, Int)
+noCells = (Axes 1 0 (InnerFirst []), 0)
 
 -- The sort of a view's axes into the order of 'byStrideRank', by insertion.
 -- The outermost axis so far is an argument beside the list of the others.  If
@@ -2273,14 +2270,14 @@ toUnorderedVectorListT sh a@(T _ _ v) = build $ \cons nil ->
   if l == 0 then nil else routeSlicesT v (unorderedRouteT sh l a) cons nil
   where !l = product sh
 
--- Whether a reduction folds each run of a view of runs, and 'foldRowsT' each
--- row of a strided view too, in a function out of line, as 'unorderedPartsT'
--- and 'foldRowsT' say, instead of in the walk.  'extremumT' folds every run in
--- the walk, and by this it chooses how to recognize the first run.  Short runs
--- are folded in the walk, because a call a run costs more than it saves: on GHC
--- HEAD 10.1.20261120 (2026-12-19), with one, anyA of 500 runs of 2 Storable
--- elements ran 1.7 times the instructions.  The threshold is not measured
--- between runs of 3 and of 500.
+-- Whether 'unorderedPartsT' folds each run of a view of runs in a function out
+-- of line, for the reason given there, instead of in the walk.  'extremumT'
+-- folds every run in the walk, and by this it chooses how to recognize the
+-- first run.  Short runs are folded in the walk, because a call a run costs
+-- more than it saves: on GHC HEAD 10.1.20261120 (2026-12-19), with one, anyA of
+-- 500 runs of 2 Storable elements, which was then folded in this way too, ran
+-- 1.7 times the instructions.  The threshold is not measured between runs of 3
+-- and of 500.
 {-# INLINE runOutOfLineT #-}
 runOutOfLineT :: Axes -> Bool
 runOutOfLineT (Axes _ n _) = longRowT n
@@ -2333,40 +2330,6 @@ unorderedPartsT op vop !z sh a@(T _ _ v)
   where !l = product sh
         {-# NOINLINE part #-}
         part acc o n = acc `op` vop (vUnsafeSlice o n v)
-
--- The right fold from nil of the parts of the vector that the route of
--- 'cellsRouteT' reads.  The step outOfLine folds a slice by a function out of
--- line.  On an 'RFill' the elements are walked, without filling a vector first:
--- q tests each, and op, which is || or &&, joins the tests.  short folds the
--- runs that 'runOutOfLineT' leaves in the walk, and its argument is that walk
--- of the elements.  'anyT' and 'allT' use the walk there, because folding such
--- a run as a slice took up to 34 more instructions in a small view, on GHC HEAD
--- 10.1.20261120 (2026-12-27).  The fold is lazy in the rest, so 'anyT', 'allT'
--- and 'allSameT' stop at the first slice or element that decides.  Each route
--- has a separate arm: with one arm for all but the short runs, GHC built the
--- route, 24 to 64 bytes a call.
-{-# INLINE unorderedFoldT #-}
-unorderedFoldT :: (Vector v, VecElem v a)
-               => ((Axes -> Int -> Bool) -> Axes -> Int -> Bool)
-               -> (v a -> Bool -> Bool)
-               -> (Bool -> Bool -> Bool) -> (a -> Bool) -> Bool
-               -> ShapeL -> T v a -> Bool
-unorderedFoldT short outOfLine op q nil sh a@(T _ _ v)
-  | l == 0 = nil
-  | otherwise = case cellsRouteT sh l a of
-      RSlice ao n -> routeSlicesT v (RSlice ao n) outOfLine nil
-      RRuns axes ao _
-        | runOutOfLineT axes -> runSlicesT axes ao v outOfLine nil
-        | otherwise -> short walk axes ao
-      RFill axes ao _ -> walk axes ao
-  where !l = product sh
-        -- A separate join point, so that the heap check for the function that
-        -- 'foldRowsT' makes is not made before the route is known, which cost 3
-        -- to 7 instructions a call on every small view.
-        {-# NOINLINE walk #-}
-        walk axes o =
-          foldRowsT axes o (\ p r -> vUnsafeWithElem v p (\ x -> q x `op` r))
-                    op nil
 
 -- Convert to one vector holding all the elements, not necessarily in the right
 -- order.  It dispatches as 'toUnorderedVectorListT' does and builds the vector
@@ -3016,35 +2979,37 @@ traverseT sh f a = fmap (fromListT sh) (traverse f (toListT sh a))
 {-# INLINABLE allSameT #-}
 allSameT :: (Vector v, VecElem v a, Eq a) => ShapeL -> T v a -> Bool
 allSameT sh t@(T _ ao v)
-  | product sh <= 1 = True
   -- A broadcast compares its element with itself, as allSame of its list does,
-  -- which is False for a NaN.
-  | vLength v == 1 = x == x
-  | otherwise =
-    -- The order does not matter, so this folds the unordered parts, which are
-    -- one slice for a dense view under any transposition.  The element at index
-    -- zero is at the offset, so no slice is held for it.  Only == evaluates it,
-    -- and comparing it with itself first evaluates it before the fold.  Without
-    -- that, it was unboxed again at every comparison, and allSameA of a dense
-    -- array of 60000 equal Doubles ran 2 to 4 times the instructions, at -O1 on
-    -- GHC HEAD 10.1.20261120 (2026-12-12).
-    x == x && unorderedFoldT short
-                             (\ s r -> sameSlice s && r)
-                             (&&) (x ==) True sh t
-  where x = vUnsafeIndex v ao
-        -- Short runs under one outer axis are walked by element.  The walk
-        -- skips the first element if that is x, which it is unless a stride
-        -- is negative.  With a slice a run, as under more axes, allSameA of 3
-        -- runs of 2 Unboxed Bools ran a tenth more instructions on GHC HEAD
-        -- 10.1.20261120 (2026-12-27).  Under more axes, the walk would allocate
-        -- for the axes above before the second element had decided.
-        short _ axes@(Axes _ _ (InnerFirst outer)) o = case outer of
-          [_] -> positionsT (if o == ao then 1 else 0) axes o
-                            (\ p r -> vUnsafeWithElem v p (x ==) && r) True
-          _ -> runSlicesT axes o v (\ s r -> vAll (x ==) s && r) True
-        -- Out of line, for the reason given at 'unorderedPartsT'.
-        {-# NOINLINE sameSlice #-}
-        sameSlice s = vAll (x ==) s
+  -- which is False for a NaN.  The fold gives the same result more slowly:
+  -- without this arm, on GHC HEAD 10.1.20261120 (2026-12-28), allSameA of a
+  -- scalar broadcast to [3, 3] ran 641 instructions a call instead of 539.
+  | vLength v == 1 = product sh <= 1 || vUnsafeWithElem v 0 (\ x -> x == x)
+  -- One element is not compared and so not evaluated.
+  | all (== 1) sh = True
+  | otherwise = case cellAxesT sh t of
+      (Axes _ 0 _, _) -> True
+      -- The element compared with all is the one at index zero, which is at the
+      -- offset.  If elements are stored unevaluated, only == evaluates them,
+      -- and each function of the fold compares the element with itself before
+      -- it loops over the elements.  The element is then evaluated before that
+      -- loop, and the result is the same, because an element unequal to itself
+      -- makes it False.  Without that, on GHC HEAD 10.1.20261120 (2026-12-15),
+      -- allSameA of [400, 500] equal boxed Doubles ran 20 instructions an
+      -- element instead of 15, and on a view of runs 24 instead of 14.
+      --
+      -- At the other vectors each function of the fold reads that element
+      -- again.  When it was passed to them, Unboxed Bools ran up to 3 times the
+      -- instructions, because its tag was read from the heap at every element.
+      -- Reading it again at boxed vectors cost Doubles and Int16s up to 8 and
+      -- 10% more and saved rows of Bools 4%.  These figures are on the same
+      -- compiler (2026-12-28).
+      cells -> vUnsafeWithElem v ao $ \ x ->
+        foldCellsT (&&) vAll True with (==) (ao, x) v cells
+  where -- One call of 'foldCellsT' serves both kinds of vector: with one for
+        -- each, GHC allocated 1% more to compile this module.
+        {-# INLINE with #-}
+        with u (o, x) k | vLazyElems u = x == x && k x
+                        | otherwise = vUnsafeWithElem u o k
 
 newtype Rect = Rect { unRect :: [String] }  -- A rectangle of text
 
@@ -3278,57 +3243,112 @@ minimumT sh t = extremumT "minimumT" min vMinimum sh t
 {-# INLINE extremumT #-}
 extremumT :: (Vector v, VecElem v a) =>
              String -> (a -> a -> a) -> (v a -> a) -> ShapeL -> T v a -> a
-extremumT name op vop sh t@(T _ _ v)
-  | l == 0 = error $ name ++ ": violated contract: empty view"
-  | otherwise = case cellsRouteT sh l t of
-      RSlice o n -> vop (vUnsafeSlice o n v)
-      -- From the second element on.  A fold from the first would apply the
-      -- function to that one and itself, which can evaluate more of it than
-      -- any other call does: maximumA of the pairs (1, undefined) and (2,
-      -- undefined) failed.
-      RFill axes o _ -> let !x0 = vUnsafeIndex v o
-                        in  positionsT 1 axes o
-                              (\ p k !acc ->
-                                 vUnsafeWithElem v p (\ x -> k (op acc x)))
-                              id x0
-      RRuns axes@(Axes _ n (InnerFirst outer)) o _
-        | runOutOfLineT axes -> let !x0 = vUnsafeIndex v o
-                                in  runSlicesT axes o v step (\ _ acc -> acc)
-                                               False x0
-        -- The first run is recognized by its position, because every stride of
-        -- 'cellsRouteT' is positive.  With the flag of step instead, maximumA
-        -- of 500 runs of 2 ran 10% more instructions at boxed elements and
-        -- 24 to 32% at the others, on GHC HEAD 10.1.20261120 (2026-12-27).
-        -- In longer runs the test of the position gains nothing.  With it,
-        -- maximumA of a large Unboxed view ran 20% more, because the loop over
-        -- a run has one more variable live across it.
-        | otherwise -> let !x0 = vUnsafeIndex v o
-                       in  outerOffsetsT outer o
-                             (\ p k !acc ->
-                                let !m = vop (vUnsafeSlice p n v)
-                                in  k (if p == o then m else op acc m))
-                             id x0
-  where !l = product sh
-        {-# INLINE step #-}
+extremumT name op vop sh t@(T _ _ v) = case cellAxesT sh t of
+  (Axes _ 0 _, _) -> error $ name ++ ": violated contract: empty view"
+  (Axes 1 n (InnerFirst []), o) -> vop (vUnsafeSlice o n v)
+  (axes@(Axes 1 n (InnerFirst outer)), o)
+    | runOutOfLineT axes -> let !x0 = vUnsafeIndex v o
+                            in  runSlicesT axes o v step (\ _ acc -> acc)
+                                           False x0
+    -- The first run is recognized by its position, because every stride of
+    -- 'cellAxesT' is positive.  With the flag of step instead, maximumA of 500
+    -- runs of 2 ran 10% more instructions at boxed elements and 24 to 32% at
+    -- the others, on GHC HEAD 10.1.20261120 (2026-12-27).  In longer runs the
+    -- test of the position gains nothing.  With it, maximumA of a large Unboxed
+    -- view ran 20% more, because the loop over a run has one more variable live
+    -- across it.
+    | otherwise -> let !x0 = vUnsafeIndex v o
+                   in  outerOffsetsT outer o
+                         (\ p k !acc ->
+                            let !m = vop (vUnsafeSlice p n v)
+                            in  k (if p == o then m else op acc m))
+                         id x0
+  -- From the second element on.  A fold from the first would apply the function
+  -- to that one and itself, which can evaluate more of it than any other call
+  -- does: maximumA of the pairs (1, undefined) and (2, undefined) failed.
+  (axes, o) -> let !x0 = vUnsafeIndex v o
+               in  positionsT 1 axes o
+                     (\ p k !acc -> vUnsafeWithElem v p (\ x -> k (op acc x)))
+                     id x0
+  where {-# INLINE step #-}
         step s k = \ started !acc -> let !m = vop s
                                      in  k True
                                            (if started then op acc m else m)
 
+-- The fold of 'anyT', 'allT' and 'allSameT' over the axes of 'cellAxesT', which
+-- stops at the first element that decides.  The arguments are || or &&, its
+-- fold of a slice, vAny or vAll, and the result for no elements.  An element is
+-- tested by @test@ against what @with@ makes of the vector and @e@.
+--
+-- The loops are in three functions out of line.  @slice@ folds a view of
+-- one slice and each long boxed run ('longRowT').  @runs@ and @block@
+-- fold the runs and the rows of elements under the innermost outer axis, and
+-- 'outerOffsetsT' gives the offsets of the axes further out.  Inlined beside
+-- the walk of the axes, the loops ran anyA and allA of large views with up to
+-- 17% more instructions, and once 38%, than beside the route they used before.
+-- In @block@ each element advances only an offset, which is compared with the
+-- end of the row.  With a counter too, rows took up to 16% more instructions.
+-- @block@ also folds runs of up to 8 elements.  As slices, those of 2 took up
+-- to 10% more and those of 8 up to 8%, though at some views up to 2% fewer.
+-- The figures are on GHC HEAD 10.1.20261120 (2026-12-28).
+{-# INLINE foldCellsT #-}
+foldCellsT :: forall v a b e. (Vector v, VecElem v a)
+           => (Bool -> Bool -> Bool) -> ((a -> Bool) -> v a -> Bool) -> Bool
+           -> (v a -> e -> (b -> Bool) -> Bool) -> (b -> a -> Bool)
+           -> e -> v a -> (Axes, Int) -> Bool
+foldCellsT op vop z with test e v cells = case cells of
+  (Axes _ 0 _, _) -> z
+  (Axes st n (InnerFirst outer), o) -> case outer of
+    [] | st == 1 -> slice v e o n
+       | otherwise -> block v e st n 0 1 o
+    Axis so d : above
+      | st == 1, n > 8 ->
+        outerOffsetsT above o (\ p r -> runs v e n so d p `op` r) z
+      | otherwise ->
+        outerOffsetsT above o (\ p r -> block v e st n so d p `op` r) z
+  where
+    {-# NOINLINE slice #-}
+    slice :: v a -> e -> Int -> Int -> Bool
+    slice !u c !p !n = with u c $ \ y -> vop (test y) (vUnsafeSlice p n u)
+    {-# NOINLINE runs #-}
+    runs :: v a -> e -> Int -> Int -> Int -> Int -> Bool
+    runs !u c !n !so !d !p0
+      | vLazyElems u && longRowT n =
+        let go !j !p
+              | j > 0 = slice u c p n `op` go (j - 1) (p + so)
+              | otherwise = z
+        in  go d p0
+      | otherwise = with u c $ \ y ->
+        let go !j !p
+              | j > 0 = vop (test y) (vUnsafeSlice p n u)
+                          `op` go (j - 1) (p + so)
+              | otherwise = z
+        in  go d p0
+    {-# NOINLINE block #-}
+    block :: v a -> e -> Int -> Int -> Int -> Int -> Int -> Bool
+    block !u c !st !n !so !d !p0 = with u c $ \ y ->
+      let !len = n * st
+          !skip = so - len
+          rows !j !end = go
+            where go !p
+                    | p < end = vUnsafeWithElem u p $ \ x ->
+                        test y x `op` go (p + st)
+                    | j > 1 = rows (j - 1) (end + so) (p + skip)
+                    | otherwise = z
+      in  rows d (p0 + len) p0
+
 -- Note: assumes || is commutative, which is false if the predicate fails.
 {-# INLINE anyT #-}
 anyT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
-anyT sh p = unorderedFoldT id (\ s r -> anySlice s || r) (||) p False sh
-  where -- Out of line, for the reason given at 'unorderedPartsT'.
-        {-# NOINLINE anySlice #-}
-        anySlice x = vAny p x
+anyT sh p t@(T _ _ v) =
+  foldCellsT (||) vAny False (\ _ c k -> k c) (const p) () v (cellAxesT sh t)
 
--- Note: assumes && is commutative, as 'anyT' assumes of ||.
+-- Note: assumes && is commutative, as 'anyT' assumes of ||.  Folded as 'anyT'
+-- folds.
 {-# INLINE allT #-}
 allT :: (Vector v, VecElem v a) => ShapeL -> (a -> Bool) -> T v a -> Bool
-allT sh p = unorderedFoldT id (\ s r -> allSlice s && r) (&&) p True sh
-  where -- Out of line, for the reason given at 'unorderedPartsT'.
-        {-# NOINLINE allSlice #-}
-        allSlice x = vAll p x
+allT sh p t@(T _ _ v) =
+  foldCellsT (&&) vAll True (\ _ c k -> k c) (const p) () v (cellAxesT sh t)
 
 -- The vector from 'forcedVectorT' is updated in place, which saves a second
 -- copy.  At the vector instances it is never the vector of the array or a slice
