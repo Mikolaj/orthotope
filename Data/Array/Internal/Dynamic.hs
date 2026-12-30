@@ -202,8 +202,8 @@ instance Vector V.Vector where
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoB
   -- The arguments are named so that the out-of-line copy of this inlines the
   -- map instead of calling a copy of it.  On rows of up to 16 elements, the one
-  -- loop is faster, by 34 instructions a row of 2, on GHC HEAD 10.1.20261120
-  -- (2026-12-28).
+  -- loop is faster, by 37 instructions a row of 2, on GHC HEAD 10.1.20261120
+  -- (2026-12-30).
   {-# INLINE vMapStrided #-}
   vMapStrided f sh t =
     genericMapStrided ReadAsStored (\ n _ -> n <= 16) f sh t

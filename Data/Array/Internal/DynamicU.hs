@@ -150,8 +150,9 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 16)
+  -- For the limit of 256 elements, see 'genericMapStrided'.
   {-# INLINE vMapStrided #-}
-  vMapStrided = genericMapStrided ReadAsStored (\ _ _ -> True)
+  vMapStrided = genericMapStrided ReadAsStored (\ n _ -> n < 256)
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 16)
   {-# INLINE vUnsafeConcatN #-}

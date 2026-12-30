@@ -1529,73 +1529,90 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
 -- have that loop at every kind of element, because Unboxed zips took up to 1.47
 -- times the instructions without it.
 --
--- The walk takes the extent and the stride of its dimension as Ints and counts
--- the rows down, as in 'genericZipWithStrided'.
+-- The function rows walks the last two dimensions, whose extents and strides it
+-- takes as Ints, so no list is taken apart to write a row.  A single row has an
+-- outer extent of 1.  The function blocks walks the dimensions outside them,
+-- and a view of one or two dimensions is written without it.  Only rows applies
+-- f: when two functions did, GHC no longer inlined f, and boxed maps ran 6 more
+-- instructions an element (GHC HEAD 10.1.20261120, 2026-12-30).
 --
--- If oneLoop of the extent and the stride of the innermost dimension is True,
--- one loop writes the rows of the last two dimensions, with the element
--- loop inside.  Otherwise each row is a call of the walk, which costs some
--- 35 instructions.  If no element is evaluated or allocated, the one loop
--- is faster at rows of any length, except long rows of stride 1 under
+-- If oneLoop of the extent and the stride of the innermost dimension is
+-- True, one loop writes the rows of the last two dimensions, with the
+-- element loop inside.  Otherwise each row is a call of rows, which costs
+-- 40 to 45 instructions.  If no element is evaluated or allocated, the one
+-- loop is faster at rows of any length, except long rows of stride 1 under
 -- 'ReadForced', which the walk reads as slices.  If the read of an element
--- or its result is a call or an allocation, the one loop takes 2 to 7 more
+-- or its result is a call or an allocation, the one loop takes 2 to 5 more
 -- instructions an element, because GHC then reloads all that the loop keeps,
--- including the rows' variables.  Each kind of vector has a length up to which
--- it is still faster (GHC HEAD 10.1.20261120, 2026-12-28).
+-- including the rows' variables.  It is then faster only up to some length of
+-- the rows, 8 to 22 elements in the maps and conversions of the specialisation
+-- benchmark (GHC HEAD 10.1.20261120, 2026-12-30).
 --
--- The Storable and Unboxed instances pay that when GHC does not know the
--- function, because they cannot tell such a function from a known one.  Writing
--- each row of 150 elements by a call took 0.79 of the instructions with an
--- unknown function, but 1.04 with a known one, and 1.14 at rows of 32.
+-- The Storable and Unboxed instances cannot tell a function that GHC does not
+-- know, whose every application is such a call, from a known one.  They write
+-- rows of 256 or more elements by a call each.  At rows of 500 elements, that
+-- saves 5 to 10% of the instructions with an unknown function and costs 1% with
+-- a known one.
 {-# INLINE genericMapStrided #-}
 genericMapStrided :: (VG.Vector v a, VG.Vector w b)
                   => ReadMode -> (Int -> Int -> Bool) -> (a -> b) -> ShapeL
                   -> T v a -> w b
 genericMapStrided mode oneLoop f sh (T ss1 o1 v1) = VG.create $ do
   out <- VGM.unsafeNew (product sh)
-  let go [] _ !p1 !pos !n !t1
-        | ReadForced <- mode, t1 == 1 =
-            let !s1 = VG.unsafeSlice p1 n v1
-                !so = VGM.unsafeSlice pos n out
-                unit !k | k >= n = return (pos + n)
+  let rows !p1 !pos !n !t1 !m !u1
+        | ReadForced <- mode, n == 1, u1 == 1 =
+            let !s1 = VG.unsafeSlice p1 m v1
+                !so = VGM.unsafeSlice pos m out
+                unit !k | k >= m = return (pos + m)
                         | otherwise = do
                             x1 <- readAtT mode s1 k
                             VGM.unsafeWrite so k (f x1)
                             unit (k + 1)
             in  unit 0
-        | otherwise = inner pos p1
-        where !oEnd = pos + n
-              inner !o !q1
-                | o >= oEnd = return o
-                | otherwise = do
-                    x1 <- readAtT mode v1 q1
-                    VGM.unsafeWrite out o (f x1)
-                    inner (o + 1) (q1 + t1)
-      go [!n2] [!t2] !p1 !pos !n !t1
-        | oneLoop n2 t2, n > 0 = stepRows p1 pos
-        where !end = pos + n * n2
-              !back = t1 - n2 * t2
-              stepRows !q !o
-                | o >= end = return o
-                | otherwise = inner (o + n2) o q
-              inner !oEnd !o !q1
-                | o >= oEnd = stepRows (q1 + back) o
-                | otherwise = do
-                    x1 <- readAtT mode v1 q1
-                    VGM.unsafeWrite out o (f x1)
-                    inner oEnd (o + 1) (q1 + t2)
-      go (!m : ns) (!u1 : ts1) !p1 !pos !n !t1 = outer n p1 pos
+        | n == 1 =
+            let !oEnd = pos + m
+                inner !o !q1
+                  | o >= oEnd = return o
+                  | otherwise = do
+                      x1 <- readAtT mode v1 q1
+                      VGM.unsafeWrite out o (f x1)
+                      inner (o + 1) (q1 + u1)
+            in  inner pos p1
+        | oneLoop m u1 =
+            let !end = pos + n * m
+                !back = t1 - m * u1
+                stepRows !q !o
+                  | o >= end = return o
+                  | otherwise = inner (o + m) o q
+                inner !oEnd !o !q1
+                  | o >= oEnd = stepRows (q1 + back) o
+                  | otherwise = do
+                      x1 <- readAtT mode v1 q1
+                      VGM.unsafeWrite out o (f x1)
+                      inner oEnd (o + 1) (q1 + u1)
+            in  stepRows p1 pos
+        | otherwise = outer n p1 pos
         where outer !k !q1 !o
                 | k <= 0 = return o
                 | otherwise = do
-                    o' <- go ns ts1 q1 o m u1
+                    o' <- rows q1 o 1 0 m u1
                     outer (k - 1) (q1 + t1) o'
-      go _ _ _ _ _ _ =
-        error $ "genericMapStrided: violated contract: "
-                ++ "not one stride per dimension"
-  case (sh, ss1) of
-    (!n : ns, !t1 : ts1) -> () <$ go ns ts1 o1 0 n t1
-    _ -> () <$ go [] [] o1 0 1 0
+      blocks [] _ !p1 !pos !n !t1 !m !u1 = rows p1 pos n t1 m u1
+      blocks (!m2 : ns) (!u2 : ts1) !p1 !pos !n !t1 !m !u1 = outer n p1 pos
+        where outer !k !q1 !o
+                | k <= 0 = return o
+                | otherwise = do
+                    o' <- blocks ns ts1 q1 o m u1 m2 u2
+                    outer (k - 1) (q1 + t1) o'
+      blocks _ _ _ _ _ _ _ _ = badStrides
+      badStrides = error $ "genericMapStrided: violated contract: "
+                           ++ "not one stride per dimension"
+  _ <- case (sh, ss1) of
+    ([], _) -> rows o1 0 1 0 1 0
+    ([!m], !u1 : _) -> rows o1 0 1 0 m u1
+    ([!n, !m], !t1 : (!u1 : _)) -> rows o1 0 n t1 m u1
+    (!n : (!m : ns), !t1 : (!u1 : ts1)) -> blocks ns ts1 o1 0 n t1 m u1
+    _ -> badStrides
   return out
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a foldr, which

@@ -334,6 +334,19 @@ test = testGroup "Dynamic" $
                           (broadcast [1] [1000,2]
                              (stride [2] (fromList [3] [1,2,3 :: Int])))) ]
         where m = fromList [10,100] [1..1000] :: Array Int
+      -- Rows of the lengths up to which one loop writes them in a map or a
+      -- conversion, and rows longer by one.
+      mapA_4 = sequence_
+        [ do assertEqual ("mapA " ++ show n) (map succ l) (toList (mapA succ x))
+             assertEqual ("convert " ++ show n) [l, l, l, l]
+               [ DU.toList (convert x), DS.toList (convert x)
+               , toList (convert u :: Array Int), DS.toList (convert u) ]
+        | n <- [6, 7, 16, 17]
+        , let rows = [(0, 3), (1, n)]
+              a = fromList [3, 19] [1 .. 57 :: Int]
+              x = slice rows a
+              l = toList x
+              u = DU.slice rows (convert a) ]
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       -- An unforced element of a zip holds the elements it is made from, but
@@ -976,6 +989,7 @@ test = testGroup "Dynamic" $
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "mapA_3" mapA_3
+        , testCase "mapA_4" mapA_4
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWithA_5" zipWithA_5

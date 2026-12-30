@@ -74,10 +74,10 @@ walkT = I.genericMapStrided
 --
 -- Convert a view between the boxings of the vector package, reading its
 -- elements as stored.  A view that has a range goes through vector's convert,
--- and any other is walked.  One loop writes the rows up to the length to which
--- that is faster: 6 elements from a boxed vector, 16 from an Unboxed one into
--- a boxed one.  From an Unboxed one into a Storable one it is faster at every
--- length, by 37 instructions a row, but the limit stays 16 for simplicity.
+-- and any other is walked.  One loop writes the rows short enough for it to be
+-- faster: of up to 6 elements from a boxed vector and up to 16 from an Unboxed
+-- one into a boxed one.  From an Unboxed one into a Storable one it is faster
+-- at every length, but the limit stays 16 for simplicity.
 {-# INLINE boxingT #-}
 boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
             I.Vector w, I.VecElem w a)
@@ -91,12 +91,13 @@ boxingT sh t@(I.T _ _ v) =
 -- allocated 32 to 200 more bytes a call at [3, 3] and of an empty array.
 --
 -- Convert a Storable view to a boxed or an Unboxed one, reading each element
--- before it is stored, as 'fromStorable' does.
+-- before it is stored, as 'fromStorable' does.  One loop writes the rows of up
+-- to 16 elements, as it does from an Unboxed vector.
 {-# INLINE fromStorableT #-}
 fromStorableT :: (VS.Storable a, VG.Vector w a, I.Vector w, I.VecElem w a)
               => [Int] -> I.T VS.Vector a -> I.T w a
 fromStorableT sh =
-  I.convertT sh fromStorable (walkT I.ReadForced (\ _ _ -> True) id)
+  I.convertT sh fromStorable (walkT I.ReadForced (\ n _ -> n <= 16) id)
 
 class Convert a b where
   -- | Convert between two array types.

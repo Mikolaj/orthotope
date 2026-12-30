@@ -122,6 +122,11 @@ test = testGroup "DynamicU" $
                                                (fromList [3] [1,2,3 :: Int])))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
+      -- Rows below and from the length at which vMapStrided changes loops.
+      mapA_3 = sequence_
+        [ assertEqual (show n) (map succ (toList x)) (toList (mapA succ x))
+        | n <- [255, 256]
+        , let x = slice [(0, 3), (1, n)] (fromList [3, 258] [1 .. 774 :: Int]) ]
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       -- The zips of empty views over vectors of one element, here 1 and 0, do
@@ -334,6 +339,9 @@ test = testGroup "DynamicU" $
       lazyElems_1 = do
         assertEqual "generate" 2 (length (toList (generate [2] (const bad))))
         assertEqual "mapA" [0, 0] (toList (mapA (\ _ -> 0 :: Int) lz))
+        assertEqual "mapA of a column" [0, 0]
+                    (toList (mapA (\ _ -> 0 :: Int) (index lzT 0)))
+        assertEqual "convert" 2 (length (D.toList (convert (index lzT 0))))
         assertEqual "zipWithA" [5, 6] (toList (zipWithA (\ _ b -> b) lz five))
         assertEqual "zipWith3A" [5, 6]
                                 (toList (zipWith3A (\ _ _ c -> c) lz lz five))
@@ -548,6 +556,7 @@ test = testGroup "DynamicU" $
         , testCase "broadcast_3" broadcast_3
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
+        , testCase "mapA_3" mapA_3
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWithA_4" zipWithA_4
