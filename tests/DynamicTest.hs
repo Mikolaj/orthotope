@@ -1296,6 +1296,7 @@ prop_longRuns =
       raised y = [ if j == i then y + 1 else y | j <- [0 .. r * (n + k) - 1] ]
       check x = let l = toList x
                 in  sumA x === sum l .&&. productA x === product l
+                    .&&. maximumA x === maximum l .&&. minimumA x === minimum l
                     .&&. anyA (> t) x === any (> t) l
                     .&&. allA (> t) x === all (> t) l
                     .&&. allSameA x === and (zipWith (==) l (drop 1 l))
