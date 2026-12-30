@@ -267,6 +267,7 @@ class Vector v where
   -- and Unboxed vector instances all use it.
   vEmpty :: (VecElem v a) => v a
   default vEmpty :: (VecElem v a, VG.Vector v a) => v a
+  {-# INLINE vEmpty #-}
   vEmpty = emptyVector
 
   -- | Concatenate blocks of padding and views.  A Left of k is k copies of
@@ -2781,7 +2782,15 @@ genericMapStrided mode oneLoop f sh (T ss1 o1 v1) = VG.create $ do
     _ -> badStrides
   return out
 
--- The empty vector, which is the class default of 'vEmpty'.
+-- NOINLINE: this is the default of the method 'vEmpty', and an instance
+-- with the default has to get a constant, not VG.empty inlined.  Inlined,
+-- even under INLINABLE, VG.empty was built inside the runRW# that
+-- also took the caller's continuation, and so again at every call
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/28016).  With no pragma
+-- here, on GHC HEAD 10.1.20261120 (2026-12-30), Shaped concatOuter of an empty
+-- boxed array ran 13 more instructions a call, and update of a small boxed one
+-- 3 to 5 more.
+{-# NOINLINE emptyVector #-}
 emptyVector :: VG.Vector v a => v a
 emptyVector = VG.empty
 
