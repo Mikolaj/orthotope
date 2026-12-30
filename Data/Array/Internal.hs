@@ -1328,7 +1328,8 @@ genericZipWithStrided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) = VG.create $ do
                     o' <- go ns ts1 ts2 q1 q2 o m u1 u2
                     outer (k - 1) (q1 + t1) (q2 + t2) o'
       go _ _ _ _ _ _ _ _ _ =
-        error "genericZipWithStrided: not one stride per dimension"
+        error $ "genericZipWithStrided: violated contract: "
+                ++ "not one stride per dimension"
   case (sh, ss1, ss2) of
     (!n : ns, !t1 : ts1, !t2 : ts2) ->
       () <$ go ns ts1 ts2 o1 o2 0 n t1 t2
@@ -1380,7 +1381,8 @@ genericZipWith3Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2)
                     o' <- go ns ts1 ts2 ts3 q1 q2 q3 o m u1 u2 u3
                     outer (k - 1) (q1 + t1) (q2 + t2) (q3 + t3) o'
       go _ _ _ _ _ _ _ _ _ _ _ _ =
-        error "genericZipWith3Strided: not one stride per dimension"
+        error $ "genericZipWith3Strided: violated contract: "
+                ++ "not one stride per dimension"
   case (sh, ss1, ss2, ss3) of
     (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3) ->
       () <$ go ns ts1 ts2 ts3 o1 o2 o3 0 n t1 t2 t3
@@ -1436,7 +1438,8 @@ genericZipWith4Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                     o' <- go ns ts1 ts2 ts3 ts4 q1 q2 q3 q4 o m u1 u2 u3 u4
                     outer (k - 1) (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) o'
       go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
-        error "genericZipWith4Strided: not one stride per dimension"
+        error $ "genericZipWith4Strided: violated contract: "
+                ++ "not one stride per dimension"
   case (sh, ss1, ss2, ss3, ss4) of
     (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3, !t4 : ts4) ->
       () <$ go ns ts1 ts2 ts3 ts4 o1 o2 o3 o4 0 n t1 t2 t3 t4
@@ -1497,7 +1500,8 @@ genericZipWith5Strided mode f sh (T ss1 o1 v1) (T ss2 o2 v2) (T ss3 o3 v3)
                     outer (k - 1)
                         (q1 + t1) (q2 + t2) (q3 + t3) (q4 + t4) (q5 + t5) o'
       go _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =
-        error "genericZipWith5Strided: not one stride per dimension"
+        error $ "genericZipWith5Strided: violated contract: "
+                ++ "not one stride per dimension"
   case (sh, ss1, ss2, ss3, ss4, ss5) of
     (!n : ns, !t1 : ts1, !t2 : ts2, !t3 : ts3, !t4 : ts4, !t5 : ts5) ->
       () <$ go ns ts1 ts2 ts3 ts4 ts5 o1 o2 o3 o4 o5 0 n t1 t2 t3 t4 t5
@@ -1580,7 +1584,8 @@ genericMapStrided mode oneLoop f sh (T ss1 o1 v1) = VG.create $ do
                     o' <- go ns ts1 q1 o m u1
                     outer (k - 1) (q1 + t1) o'
       go _ _ _ _ _ _ =
-        error "genericMapStrided: not one stride per dimension"
+        error $ "genericMapStrided: violated contract: "
+                ++ "not one stride per dimension"
   case (sh, ss1) of
     (!n : ns, !t1 : ts1) -> () <$ go ns ts1 o1 0 n t1
     _ -> () <$ go [] [] o1 0 1 0
