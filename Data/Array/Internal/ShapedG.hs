@@ -92,7 +92,12 @@ instance (Shape sh, Vector v, Read a, VecElem v a) => Read (Array sh v a) where
 
 instance (Vector v, Eq a, VecElem v a, Shape sh)
          => Eq (Array sh v a) where
-  a@(A v) == (A v') = equalT (shapeL a) (shapeL a) v v'
+  -- At a boxed vector equalT is used, although it compares the shape with
+  -- itself.  With equalShapeT, == of large boxed arrays ran up to 67% more
+  -- instructions on GHC HEAD 10.1.20261120 (2026-12-30).
+  a@(A v) == (A v')
+    | vLazyElems (values v) = equalT (shapeL a) (shapeL a) v v'
+    | otherwise = equalShapeT (shapeL a) v v'
   {-# INLINE (==) #-}
 
 instance (Vector v, Ord a, VecElem v a, Shape sh)

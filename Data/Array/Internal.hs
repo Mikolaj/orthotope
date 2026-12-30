@@ -511,11 +511,34 @@ sumOverflows ss = sumExtents ss < 0
 {-# INLINABLE equalT #-}
 equalT :: (Vector v, VecElem v a, Eq a)
        => ShapeL -> ShapeL -> T v a -> T v a -> Bool
-equalT s s' x@(T _ _ vx) y@(T _ _ vy) =
-  shapesRangeT False parts
-               (\lo n -> eqWith vx vy lo (lo + offset y - offset x) n)
-               s s' x y
-  where parts | l == 0 = True
+equalT s s' x y =
+  eqViewsT (\parts range -> shapesRangeT False parts range s s' x y) s x y
+
+-- 'equalT' of two arrays of one shape, which is given once and not compared.
+{-# INLINABLE equalShapeT #-}
+equalShapeT :: (Vector v, VecElem v a, Eq a)
+            => ShapeL -> T v a -> T v a -> Bool
+equalShapeT s x y = eqViewsT search s x y
+  where search parts range = case stridesRangeT s x y of
+          Range lo n -> range lo n
+          _ -> parts
+
+-- The code that 'equalT' and 'equalShapeT' share.  search parts range is range
+-- of the start and the length of the one part that both views read, or parts if
+-- they do not read one.
+--
+-- INLINE, so each of the two has a copy of 'foldPartsT', and GHC HEAD
+-- 10.1.20261120 (2026-12-30) took 10% more instructions to compile this module.
+-- With one function out of line for the parts, == ran up to 20% more, and with
+-- 'readRangeT' out of line in 'stridesRangeT', == of small Shaped arrays ran up
+-- to 6% more.
+{-# INLINE eqViewsT #-}
+eqViewsT :: (Vector v, VecElem v a, Eq a)
+         => (Bool -> (Int -> Int -> Bool) -> Bool)
+         -> ShapeL -> T v a -> T v a -> Bool
+eqViewsT search s x@(T _ _ vx) y@(T _ _ vy) = search parts range
+  where range lo n = eqWith vx vy lo (lo + offset y - offset x) n
+        parts | l == 0 = True
               | otherwise = foldPartsT (&&) True (==) eqWith eqWith
                                        (\_ _ -> False) eqWith s l x y
         l = product s
@@ -801,6 +824,17 @@ shapesRangeT differ none range sh@(n1 : sh1) (m1 : sh1') x y
 -- At rank 0 a view reads one element, at its offset.
 shapesRangeT _ _ range [] [] x _ = range (offset x) 1
 shapesRangeT differ _ _ _ _ _ _ = differ
+
+-- readRangeT of the first view if the second, of the same shape, has the same
+-- strides, and NoRange if not.
+{-# INLINE stridesRangeT #-}
+stridesRangeT :: ShapeL -> T v a -> T v a -> Range
+stridesRangeT [n] (T [s] ao _) (T [t] _ _) =
+  if s == t then range3T n s 1 1 1 1 ao else NoRange
+stridesRangeT [n1, n2] (T [s1, s2] ao _) (T [t1, t2] _ _) =
+  if s1 == t1 && s2 == t2 then range3T n1 s1 n2 s2 1 1 ao else NoRange
+stridesRangeT sh x y | strides x == strides y = readRangeT sh x
+                     | otherwise = NoRange
 
 -- readRangeT at rank 3, and at ranks 1 and 2 given axes of extent 1 and
 -- stride 1.  A view with the canonical strides reads all of one part.  An axis
