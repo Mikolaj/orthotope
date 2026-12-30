@@ -274,6 +274,17 @@ class Vector v where
   vConcatPadN n x =
     vUnsafeConcatN n . map (either (`vReplicate` x) (uncurry toVectorT))
 
+  -- | Concatenate views in row-major order, each given as its size, shape
+  -- and T.  The sizes sum to the count given first, and the contract is that
+  -- of 'vUnsafeConcatN'.  The default concatenates what 'toVectorT' returns
+  -- for each view.  The vector instances write each view into the result by
+  -- 'genericUnsafeConcatViewsN', in the same way as 'vConcatPadN' writes its
+  -- views.
+  vUnsafeConcatViewsN :: (VecElem v a) => Int -> [(Int, ShapeL, T v a)] -> v a
+  {-# INLINE vUnsafeConcatViewsN #-}
+  vUnsafeConcatViewsN n =
+    vUnsafeConcatN n . map (\ (_, sh, t) -> toVectorT sh t)
+
 class None a
 instance None a
 
@@ -811,13 +822,14 @@ checkedT sh t@(T ats ao v)
                            ++ show (sh, ats, ao, vLength v)
 
 -- The fastest fill measured for 'vUnsafeFillStrided', written into a buffer
--- from a position, so that 'vConcatPadN' can fill a view in place.  It walks
--- the outer dimensions as an odometer, by recursion, and adds a stride to the
--- input offset at each step.  The outer levels are a 'Nest', built innermost
--- first, and its innermost level is a separate loop over the innermost runs.
--- The loop that fills an innermost run is unrolled by two.  Its bound is on the
--- output cursor, so it is sound for zero and negative strides.  Runs at stride
--- 1 are copied whole if they are at least as long as the instance requires.
+-- from a position, so that 'vConcatPadN' and 'vUnsafeConcatViewsN' can fill a
+-- view in place.  It walks the outer dimensions as an odometer, by recursion,
+-- and adds a stride to the input offset at each step.  The outer levels are a
+-- 'Nest', built innermost first, and its innermost level is a separate loop
+-- over the innermost runs.  The loop that fills an innermost run is unrolled by
+-- two.  Its bound is on the output cursor, so it is sound for zero and negative
+-- strides.  Runs at stride 1 are copied whole if they are at least as long as
+-- the instance requires.
 --
 -- Stride 0 has two special cases, and neither is decided per element.  An
 -- innermost run at stride 0 reads its element once and stores it repeatedly,
@@ -1079,17 +1091,16 @@ genericUnsafeFillStrided !copyRun axes !ao l !v =
 -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/27894).
 data Nest = Fused !Axis | Level !Axis !Int !Nest
 
--- The concatenation for 'vUnsafeConcatN'.  One foldr copies each vector into a
--- buffer of the given length as the list yields it, so that a vector dies young
--- and a list that a 'build' produces is never built.  vector's concat walks its
--- list twice, for the length and then to copy, so it fuses with no producer
--- and holds every vector before it copies any.  A single vector is copied
--- too.  An equation that returned it would keep every list from fusing, because
--- it matches on the list, and the operations that could pass one, such as
--- concatOuter of one array, return it uncopied instead.  With that equation, on
--- GHC HEAD 10.1.20261120 (2026-12-22), concatOuter, ravel, rerank and rerank2
--- of small arrays ran 1.06 to 1.37 times the instructions at Storable and
--- Unboxed elements.
+-- The concatenation for 'vUnsafeConcatN'.  One foldr copies each vector into
+-- a buffer of the given length as the list yields it, so that a vector dies
+-- young and a list that a 'build' produces is never built.  vector's concat
+-- walks its list twice, for the length and then to copy, so it fuses with
+-- no producer and holds every vector before it copies any.  A single vector
+-- is copied too.  An equation that returned it would keep every list from
+-- fusing, because it matches on the list.  With that equation, on GHC HEAD
+-- 10.1.20261120 (2026-12-22), when concatOuter, ravel, rerank and rerank2 still
+-- called this function, they ran 1.06 to 1.37 times the instructions on small
+-- arrays of Storable and Unboxed elements.
 {-# INLINE genericUnsafeConcatN #-}
 genericUnsafeConcatN :: (VG.Vector w a) => Int -> [w a] -> w a
 genericUnsafeConcatN n vs = VG.create $ do
@@ -1155,6 +1166,20 @@ genericConcatPadN fillInto n x ps = VG.create $ do
       step (Right (sh, t)) k = \ !i ->
         writeViewT fillInto out n (product sh) sh t i >>= k
   foldr step (\ !i -> assert (i == n) $ return ()) ps 0
+  return out
+
+-- The concatenation for 'vUnsafeConcatViewsN': 'genericUnsafeConcatN', but with
+-- each view written at its place in the result by 'writeViewT'.  The fill given
+-- first is the instance's wrapper of 'genericUnsafeFillStridedInto'.
+{-# INLINE genericUnsafeConcatViewsN #-}
+genericUnsafeConcatViewsN :: (VG.Vector w a)
+                          => FillInto w a -> Int -> [(Int, ShapeL, T w a)]
+                          -> w a
+genericUnsafeConcatViewsN fillInto n vs = VG.create $ do
+  out <- VGM.unsafeNew n
+  let {-# INLINE step #-}
+      step (m, sh, t) k = \ !i -> writeViewT fillInto out n m sh t i >>= k
+  foldr step (\ !i -> assert (i == n) $ return ()) vs 0
   return out
 
 -- The vector instances' 'vFromListExactN'.  One foldr, which fuses with
@@ -1877,22 +1902,6 @@ toVectorT sh a@(T _ _ v)
   | l == 0 = vEmpty
   | otherwise = routeVectorT v (routeT sh l a)
   where !l = product sh
-
--- 'toVectorT' given the size.
-{-# INLINE sizedVectorT #-}
-sizedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
-sizedVectorT sh !l a@(T _ _ v)
-  | l == 0 = vEmpty
-  | otherwise = routeVectorT v (routeT sh l a)
-
--- The size of a shape, out of line.  Inlined where the size is passed to
--- 'routeT', the loop of product evaluates the cells and elements of the shape
--- there.  Across those evaluations GHC saves the three fields of the vector
--- instead of the vector, which cost append 5 more instructions an array on GHC
--- HEAD 10.1.20261120 (2026-12-17).
-{-# NOINLINE shapeSizeT #-}
-shapeSizeT :: ShapeL -> Int
-shapeSizeT = product
 
 -- The slice of the vector that 'toVectorT' returns for the view, if it returns
 -- one.  The length given is the size of the view and is above 0.  The slice is

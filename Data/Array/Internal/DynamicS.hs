@@ -63,7 +63,8 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 import Data.Array.Internal (Axes, ReadMode(..), ShapeL, T(..), Vector(..),
                             genericAll, genericAny, genericConcatPadN,
                             genericFoldlFrom, genericMaximum, genericMinimum,
-                            genericUnsafeConcatN, genericUnsafeFillStrided,
+                            genericUnsafeConcatN, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto,
                             genericZipWith3Strided, genericZipWith4Strided,
                             genericZipWith5Strided, genericZipWithStrided)
@@ -183,6 +184,8 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN fillIntoS
+  {-# INLINE vUnsafeConcatViewsN #-}
+  vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoS
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vUnsafeWithElem #-}

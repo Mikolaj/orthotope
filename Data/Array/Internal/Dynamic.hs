@@ -75,7 +75,7 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (Axes, None, ShapeL, Vector(..), genericConcatPadN,
-                            genericUnsafeFillStrided,
+                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, genericZipLoop,
                             genericZipWith, genericZipWith3, genericZipWith4,
                             genericZipWith5, rnfViewT)
@@ -157,12 +157,20 @@ instance Vector V.Vector where
       (arr, off, n) -> assert (off == 0) $ V.unsafeFromArraySlice arr 0 n
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN fillIntoB
-  -- vUnsafeConcatN keeps the default, the vector package's concat.  With
-  -- genericUnsafeConcatN, on GHC HEAD 10.1.20261120 (2026-12-22), rerank of
-  -- small arrays ran 0.79 to 0.92 times the instructions, but at the default
-  -- allocation area, where collections fall between the copies, rerank2 and
-  -- rotate along an inner dimension of large ones ran up to 1.17 and 1.68
-  -- times.
+  -- vUnsafeConcatViewsN writes each view into its place when the list yields
+  -- it.  Compared with filling every view first and then concatenating by
+  -- vector's concat, append, concatOuter, ravel, rerank and rerank2 ran 0.48
+  -- to 0.91 times the instructions at [3, 3], on GHC HEAD 10.1.20261120
+  -- (2026-12-30).  But rerank2 at [400, 500] ran up to 1.05 times the
+  -- instructions with an allocation area of 32 MB, because a collection during
+  -- the call then finds the unfinished result alive.  With an area of 2 GB, it
+  -- ran fewer.
+  {-# INLINE vUnsafeConcatViewsN #-}
+  vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoB
+  -- vUnsafeConcatN keeps the default, the concat of the vector package.  With
+  -- genericUnsafeConcatN, on GHC HEAD 10.1.20261120 (2026-12-22), rotate along
+  -- an inner dimension of large arrays ran up to 1.68 times the instructions.
+  -- At that time rotate went through rerank, which concatenated the rotations.
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
   {-# INLINE vLazyElems #-}
@@ -171,10 +179,10 @@ instance Vector V.Vector where
 -- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
 -- used, because every view is filled in place.  A fill by 'genericFillInto'
 -- would first write a view without runs of 5 consecutive elements into a
--- separate vector and then copy it.  With it, pad ran up to 1.35 times the
--- instructions at [400, 500] and up to 1.3 times at [3, 3], on GHC HEAD
--- 10.1.20261120 (2026-12-30) with an allocation area of 32 MB.  But pad of
--- small Shaped slices ran 21 fewer.
+-- separate vector and then copy it.  With it, pad, ravel and concatOuter.map
+-- ran up to 1.35 times the instructions at [400, 500] and up to 1.5 times at
+-- [3, 3], on GHC HEAD 10.1.20261120 (2026-12-30) with an allocation area of 32
+-- MB.  But pad of small Shaped slices ran 21 fewer.
 {-# INLINE fillIntoB #-}
 fillIntoB :: Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
           -> ST s ()

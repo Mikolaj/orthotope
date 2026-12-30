@@ -376,7 +376,9 @@ append a@(A ta) b@(A tb)
   -- nothing to append to: the other array itself
   | natT @m == 0 = A tb
   | natT @n == 0 = A ta
-  | otherwise = fromVector (vAppend (toVector a) (toVector b))
+  | otherwise =
+    fromVector (vUnsafeConcatViewsN (sizeT @(m+n ': sh))
+                                    [viewOfA a, viewOfA b])
 
 -- | Concatenate a number of arrays into a single array.
 -- Fails if the outer extents of the arrays do not sum to that of the result.
@@ -393,8 +395,8 @@ concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
                -- The arrays are counted first, no further than one past those
                -- that fit, because the list may be infinite.
                | n > 0, (k, 0) <- s `quotRem` n, length front == k, null rest =
-                 fromVector $ vUnsafeConcatN (sizeT @(m ': sh)) $
-                   map toVector as
+                 fromVector $ vUnsafeConcatViewsN (sizeT @(m ': sh)) $
+                   map viewOfA as
                | otherwise =
                  error $ "concatOuter: outer extent mismatch ("
                          ++ (if null (drop 1 rest) then show ns
@@ -404,6 +406,11 @@ concatOuter as | [A t] <- as, n == s = A t  -- one array: the array itself
         s = natT @m
         (front, rest) = splitAt (if n > 0 then s `quot` n else 0) as
         ns = map (const n) (front ++ take 1 rest)
+
+-- An array as its size, shape and T, for 'vUnsafeConcatViewsN'.
+{-# INLINE viewOfA #-}
+viewOfA :: forall sh v a . Shape sh => Array sh v a -> (Int, ShapeL, T v a)
+viewOfA (A t) = (sizeT @sh, shapeT @sh, t)
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array
 -- into the outermost dimension of the result array.  All the arrays have the
@@ -419,8 +426,8 @@ ravel :: forall sh s v v' a .
 ravel aa@(A ta)
   | natT @s == 1, A t <- unScalarT ta =
     A (insertUnitsT 0 1 t)  -- one array: a view of it
-  | otherwise = fromVector $ vUnsafeConcatN (sizeT @(s:sh)) $
-                map toVector $ toList aa
+  | otherwise = fromVector $ vUnsafeConcatViewsN (sizeT @(s:sh)) $
+                map viewOfA $ toList aa
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
@@ -523,8 +530,8 @@ rerank f a@(A t)
       A rt -> A (insertUnitsT 0 (length osh) rt)
   | otherwise =
   fromVector $
-  vUnsafeConcatN (sizeT @(Take n sh ++ o)) $
-  map (toVector . f . A) $
+  vUnsafeConcatViewsN (sizeT @(Take n sh ++ o)) $
+  map (viewOfA . f . A) $
   subArraysT osh t
   where osh = take (valueOf @n) (shapeL a)
 
@@ -548,8 +555,8 @@ rerank2 f aa@(A ta) (A tb)
       A rt -> A (insertUnitsT 0 (length osh) rt)
   | otherwise =
   fromVector $
-  vUnsafeConcatN (sizeT @(r ++ o)) $
-  zipWith (\ a b -> toVector $ f (A a) (A b))
+  vUnsafeConcatViewsN (sizeT @(r ++ o)) $
+  zipWith (\ a b -> viewOfA $ f (A a) (A b))
           (subArraysT osh ta)
           (subArraysT osh tb)
   where osh = take (valueOf @n) (shapeL aa)

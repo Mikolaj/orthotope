@@ -360,11 +360,20 @@ append :: (HasCallStack, Vector v, VecElem v a) => Array v a -> Array v a -> Arr
 append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
   | sh == sh', sb == 0 = a
-  -- An outer extent that sums past maxBound is negative, which badShape finds.
-  | sh == sh', let rsh = sa + sb : sh, not (badShape rsh) =
-      fromVector rsh
-        (vAppend (sizedVectorT (sa:sh) (shapeSizeT (sa:sh)) ta)
-                 (sizedVectorT (sb:sh') (shapeSizeT (sb:sh')) tb))
+  -- An outer extent that sums past maxBound is negative, and badShape rejects
+  -- it.  The sum is forced here, after the empty cases.  Lazy, it was a thunk
+  -- in the shape, 32 bytes a call at [3, 3].  With a bang in a where clause, it
+  -- was forced before the empty cases too, which ran up to 9 more instructions
+  -- a call, on GHC HEAD 10.1.20261019 (2026-10-23).
+  | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
+  , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
+    -- noinline, so that the T of each array is taken apart here and not before
+    -- the empty cases, as in updateT.  Without it, on GHC HEAD 10.1.20261120
+    -- (2026-12-30), append with an empty array ran 18 or 19 instructions a call
+    -- more, and of small arrays 9 to 25.
+    A rsh $ T st 0 $
+      vUnsafeConcatViewsN l [ (sa * m, sa:sh, noinline ta)
+                            , (sb * m, sb:sh', noinline tb) ]
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.
@@ -385,7 +394,10 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
                          ++ show (map head shs)
                | badShape sh' = error $ "concatOuter: bad shape " ++ show sh'
                | otherwise =
-                 fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
+                   -- m: the size of an inner array
+                   let !(l, st@(m : _)) = sizeStridesT sh'
+                   in  A sh' $ T st 0 $ vUnsafeConcatViewsN l $
+                         map (\ (A s t) -> (head s * m, s, t)) as
   where shs@(sh:_) = map shapeL as
         n = sumExtents (map head shs)
         sh' = n : tail sh
@@ -553,10 +565,11 @@ rerank n f (A sh t) | n < 0 || n > length sh =
   where (osh, ish) = splitAt n sh
 
 -- The list has an array for each index of @osh@.  The shape of each is compared
--- with that of the first when its vector is taken.  Comparing them all before
--- that would compute all the arrays, because their fields are strict, and keep
--- them in memory.  If an outer dimension is empty, there is no array to take
--- the inner shape from.  The errors name the given operation, which calls this.
+-- with that of the first when the array is copied.  Comparing them all before
+-- the copy would compute all the arrays, because their fields are strict, and
+-- keep them in memory.  If an outer dimension is empty, there is no array to
+-- take the inner shape from.  The errors name the given operation, which calls
+-- this.
 {-# INLINE ravelOuter #-}
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
@@ -570,10 +583,20 @@ ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
                 String -> ShapeL -> ShapeL -> [Array v a] -> Array v a
 ravelOuterOf name osh sh as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  | otherwise = fromVector sh' $ vUnsafeConcatN (product sh') $ map vec as
+  -- The vector instances raise the error of an array of another shape as they
+  -- build the vector, and the list instance when the vector's length is forced.
+  -- fromVector is not used, because its shape test repeats the guard's and its
+  -- size test cannot fail: the sizes of the views sum to the given size.  With
+  -- it and product, each of which walks the shape, on GHC HEAD 10.1.20261120
+  -- (2026-12-16) the specialisation benchmark's Dynamic and Ranked ravel,
+  -- rerank and rerank2 of [3, 3] arrays ran 49 to 209 more instructions a call.
+  | otherwise = let !m = product sh
+                    v = vUnsafeConcatViewsN l $ map (vec m) as
+                in  vLength v `seq` A sh' (T st 0 v)
   where sh' = osh ++ sh
-        vec x@(A s _)
-          | s == sh = toVector x
+        (l, st) = sizeStridesT sh'
+        vec m (A s t)
+          | s == sh = (m, sh, t)
           | otherwise = error $
               name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
 

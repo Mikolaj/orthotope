@@ -382,11 +382,17 @@ append :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
 append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
   | sh == sh', sb == 0 = a
-  -- An outer extent that sums past maxBound is negative, which badShape finds.
-  | sh == sh', let rsh = sa + sb : sh, not (badShape rsh) =
-      fromVector rsh
-        (vAppend (sizedVectorT (sa:sh) (shapeSizeT (sa:sh)) ta)
-                 (sizedVectorT (sb:sh') (shapeSizeT (sb:sh')) tb))
+  -- An outer extent that sums past maxBound is negative, and badShape rejects
+  -- it.  The sum is forced here, after the empty cases.  Lazy, it was a thunk
+  -- in the shape, 32 bytes a call at [3, 3].  With a bang in a where clause, it
+  -- was forced before the empty cases too, which ran up to 9 more instructions
+  -- a call, on GHC HEAD 10.1.20261019 (2026-10-23).
+  | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
+  , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
+    -- noinline for the reason at DynamicG's append.
+    A rsh $ T st 0 $
+      vUnsafeConcatViewsN l [ (sa * m, sa:sh, noinline ta)
+                            , (sb * m, sb:sh', noinline tb) ]
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.
@@ -409,7 +415,10 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
                          ++ show (map head shs)
                | badShape sh' = error $ "concatOuter: bad shape " ++ show sh'
                | otherwise =
-                 fromVector sh' $ vUnsafeConcatN (product sh') $ map toVector as
+                   -- m: the size of an inner array
+                   let !(l, st@(m : _)) = sizeStridesT sh'
+                   in  A sh' $ T st 0 $ vUnsafeConcatViewsN l $
+                         map (\ (A s t) -> (head s * m, s, t)) as
   where shs@(sh:_) = map shapeL as
         n = sumExtents (map head shs)
         sh' = n : tail sh
@@ -631,14 +640,23 @@ ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) as
 
 -- As DynamicG's ravelOuterOf.
 {-# INLINE ravelOuterOf #-}
-ravelOuterOf :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+ravelOuterOf :: forall m n v a .
+                (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
                 String -> ShapeL -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuterOf name osh sh as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  | otherwise = fromVector sh' $ vUnsafeConcatN (product sh') $ map vec as
+  -- The rank test of fromVector.  An array built by the constructor A with a
+  -- shape of another rank fails it.
+  | length sh' /= natT @m =
+      error $ name ++ ": rank mismatch " ++ show (sh', natT @m)
+  -- The rest is as in DynamicG's ravelOuterOf.
+  | otherwise = let !m = product sh
+                    v = vUnsafeConcatViewsN l $ map (vec m) as
+                in  vLength v `seq` A sh' (T st 0 v)
   where sh' = osh ++ sh
-        vec x@(A s _)
-          | s == sh = toVector x
+        (l, st) = sizeStridesT sh'
+        vec m (A s t)
+          | s == sh = (m, sh, t)
           | otherwise = error $
               name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
 

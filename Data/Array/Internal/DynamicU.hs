@@ -59,9 +59,9 @@ import Data.Array.Internal (ReadMode(..), ShapeL, Vector(..), genericAll,
                             genericAny, genericConcatPadN, genericFillInto,
                             genericFoldlStored, genericMap, genericMaximum,
                             genericMinimum, genericUnsafeConcatN,
-                            genericUnsafeFillStrided, genericZipLoop,
-                            genericZipWith, genericZipWith3, genericZipWith4,
-                            genericZipWith5)
+                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
+                            genericZipLoop, genericZipWith, genericZipWith3,
+                            genericZipWith4, genericZipWith5)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
 
@@ -140,6 +140,8 @@ instance Vector V.Vector where
   vUnsafeFillStrided = genericUnsafeFillStrided 16
   {-# INLINE vConcatPadN #-}
   vConcatPadN = genericConcatPadN (genericFillInto 16)
+  {-# INLINE vUnsafeConcatViewsN #-}
+  vUnsafeConcatViewsN = genericUnsafeConcatViewsN (genericFillInto 16)
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vUnsafeWithElem #-}
