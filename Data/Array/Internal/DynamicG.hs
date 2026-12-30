@@ -32,7 +32,7 @@ module Data.Array.Internal.DynamicG(
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+  mapA, coerceA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
   append, concatOuter,
   ravel, unravel, unravelWith,
   window, stride, rotate,
@@ -46,6 +46,7 @@ module Data.Array.Internal.DynamicG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Data.Coerce (Coercible)
 import Data.Data (Data)
 import GHC.Exts (build)
 #if MIN_VERSION_base(4,15,0)
@@ -265,6 +266,12 @@ constant sh | badShape sh = error $ "constant: bad shape " ++ show sh
 mapA :: (Vector v, VecElem v a, VecElem v b) => (a -> b) -> Array v a -> Array v b
 mapA f (A s t) = A s (mapT s f t)
 
+-- 'coerceT' for an array.  The boxed, Storable and Unboxed modules give 'ravel'
+-- its outer array by it, because mapA would build an array of generic arrays.
+{-# INLINE coerceA #-}
+coerceA :: Coercible (v a) (v b) => Array v a -> Array v b
+coerceA (A s t) = A s (coerceT t)
+
 -- | Combine the elements of two arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
@@ -412,11 +419,11 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
 {-# INLINE ravel #-}
 ravel :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' (Array v a)) =>
          Array v' (Array v a) -> Array v a
-ravel aa = case shapeL aa of
-  [1] | A sh t <- unScalar (index aa 0) ->
+ravel aa@(A _ ta) = case shapeL aa of
+  [1] | A sh t <- unScalarT ta ->
           A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
-  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalar (index aa 0)))
-                              (toList aa)
+  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalarT ta))
+                              (toList1T k ta)
       | otherwise -> error "ravel: empty array"
   sh -> error $ "ravel: outermost array does not have rank 1 " ++ show sh
 

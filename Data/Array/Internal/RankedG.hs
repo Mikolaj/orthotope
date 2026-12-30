@@ -39,7 +39,7 @@ module Data.Array.Internal.RankedG(
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+  mapA, coerceA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
   append, concatOuter,
   ravel, unravel, unravelWith,
   window, stride, rotate,
@@ -53,6 +53,7 @@ module Data.Array.Internal.RankedG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Data.Coerce (Coercible)
 import Data.Data (Data)
 #if MIN_VERSION_base(4,15,0)
 import GHC.Exts (noinline)
@@ -277,6 +278,11 @@ mapA :: forall n v a b . (Vector v, VecElem v a, VecElem v b) =>
         (a -> b) -> Array n v a -> Array n v b
 mapA f (A s t) = A s (mapT s f t)
 
+-- 'coerceT' for an array: see DynamicG.
+{-# INLINE coerceA #-}
+coerceA :: Coercible (v a) (v b) => Array n v a -> Array n v b
+coerceA (A s t) = A s (coerceT t)
+
 -- | Combine the elements of two arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
@@ -434,11 +440,11 @@ ravel :: forall n v v' a .
          (HasCallStack, Vector v, Vector v', VecElem v a,
           VecElem v' (Array n v a), KnownNat (1+n)) =>
          Array 1 v' (Array n v a) -> Array (1+n) v a
-ravel aa = case shapeL aa of
-  [1] | A sh t <- unScalar (index aa 0) ->
+ravel aa@(A _ ta) = case shapeL aa of
+  [1] | A sh t <- unScalarT ta ->
           A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
-  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalar (index aa 0)))
-                              (toList aa)
+  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalarT ta))
+                              (toList1T k ta)
   _ -> error "ravel: empty array"
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
@@ -633,23 +639,18 @@ rerank f (A sh t)
 
 -- As DynamicG's ravelOuter.
 {-# INLINE ravelOuter #-}
-ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
 ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) as
 
 -- As DynamicG's ravelOuterOf.
 {-# INLINE ravelOuterOf #-}
-ravelOuterOf :: forall m n v a .
-                (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
+ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
                 String -> ShapeL -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuterOf name osh sh as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
-  -- The rank test of fromVector.  An array built by the constructor A with a
-  -- shape of another rank fails it.
-  | length sh' /= natT @m =
-      error $ name ++ ": rank mismatch " ++ show (sh', natT @m)
-  -- The rest is as in DynamicG's ravelOuterOf.
+  -- For the rest, see DynamicG's ravelOuterOf.
   | otherwise = let !m = product sh
                     v = vUnsafeConcatViewsN l $ map (vec m) as
                 in  vLength v `seq` A sh' (T st 0 v)

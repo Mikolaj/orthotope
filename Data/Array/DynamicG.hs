@@ -14,5 +14,5 @@
 
 module Data.Array.DynamicG(module A) where
 import Data.Array.Internal.DynamicG as A hiding (Array(..), checkedUpdatesT,
-                                          unravelWith)
+                                          coerceA, unravelWith)
 import Data.Array.Internal.DynamicG as A (Array)

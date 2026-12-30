@@ -306,7 +306,7 @@ concatOuter = A . G.concatOuter . coerce
 {-# INLINABLE ravel #-}
 ravel :: (HasCallStack, KnownNat (1+n)) =>
          Array 1 (Array n a) -> Array (1+n) a
-ravel = A . G.ravel . G.mapA unA . unA
+ravel = A . G.ravel . G.coerceA . unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.

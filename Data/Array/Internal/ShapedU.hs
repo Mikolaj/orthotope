@@ -309,7 +309,7 @@ concatOuter = A . G.concatOuter @m @n . coerce
 {-# INLINABLE ravel #-}
 ravel :: forall sh s a . (Unbox a, Shape sh, KnownNat s) =>
          S.Array '[s] (Array sh a) -> Array (s:sh) a
-ravel = A . G.ravel . G.mapA unA . S.unA
+ravel = A . G.ravel . G.coerceA . S.unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.

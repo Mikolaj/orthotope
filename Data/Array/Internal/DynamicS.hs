@@ -440,7 +440,7 @@ concatOuter = A . G.concatOuter . coerce
 -- copies it out.
 {-# INLINABLE ravel #-}
 ravel :: (HasCallStack, Unbox a) => D.Array (Array a) -> Array a
-ravel = A . G.ravel . G.mapA unA . D.unA
+ravel = A . G.ravel . G.coerceA . D.unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
