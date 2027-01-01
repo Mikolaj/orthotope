@@ -3824,10 +3824,10 @@ applyN n f = go n
                  | otherwise = go (j - 1) (f x)
 
 -- Whether a run of a view of runs is folded out of line in the order-free
--- reductions, by a local NOINLINE function: @foldSlice@ in 'foldNumT' and
--- @slice@ in 'foldCellsT'.  'foldNumT' also decides by this for a view that is
--- one slice of its vector but not all of it, while 'foldCellsT' folds such a
--- view by @slice@ at any length.
+-- reductions, by a local NOINLINE function: @foldSlice@ in 'foldNumT',
+-- @foldRun@ in 'extremumT' and @slice@ in 'foldCellsT'.  In 'foldNumT' it also
+-- decides for a view that is one slice of its vector but not all of it, while
+-- 'foldCellsT' folds such a view by @slice@ at any length.
 --
 -- Inline, the element loop of a boxed run shares registers with the walk of
 -- the runs and spills.  Out of line, on GHC HEAD 10.1.20261120 (2026-12-17),
@@ -3954,16 +3954,30 @@ minimumT sh t = extremumT "minimumT" min vMinimum sh t
 -- 'cellAxesT' leaves to be read again is still compared with itself.  The start
 -- is read forced, because Storable's read is a thunk that holds the vector
 -- (https://github.com/haskell/vector/issues/570).
+--
+-- Each long boxed run is folded out of line, as 'runOutOfLineT' says.
+-- Inline, maximumA and minimumA of large boxed views of runs ran 7 to
+-- 8% more instructions.  Long boxed runs have a separate walk.  With
+-- the choice made in one walk for all runs, GHC no longer returned the
+-- result unboxed, and maximumA of large boxed slices ran 1.4 times the
+-- instructions, because their loop then checked the heap at every element
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25642).  The figures are on
+-- GHC HEAD 10.1.20261120 (2026-12-30).
 {-# INLINE extremumT #-}
-extremumT :: (Vector v, VecElem v a) =>
+extremumT :: forall v a. (Vector v, VecElem v a) =>
              String -> (a -> a -> a) -> (v a -> a) -> ShapeL -> T v a -> a
 extremumT name op vop sh t@(T _ _ v) = case cellAxesT sh t of
   (Axes _ 0 _, _) -> error $ name ++ ": violated contract: empty view"
   (Axes 1 n (InnerFirst []), o) -> vop (wholeOrSliceT o n v)
-  (axes@(Axes 1 _ _), o) ->
-    foldRows1T (\ !i !p !acc k ->
-                  let !r = vFold op acc (vUnsafeSlice p i v) in k (p + i) r)
-               axes o (vUnsafeIndex v o)
+  (axes@(Axes 1 n _), o)
+    | runOutOfLineT v n ->
+      foldRows1T (\ !i !p !acc k ->
+                    let !r = foldRun acc (vUnsafeSlice p i v) in k (p + i) r)
+                 axes o (vUnsafeIndex v o)
+    | otherwise ->
+      foldRows1T (\ !i !p !acc k ->
+                    let !r = vFold op acc (vUnsafeSlice p i v) in k (p + i) r)
+                 axes o (vUnsafeIndex v o)
   (axes@(Axes st _ _), o) ->
     foldRows1T (\ i0 p0 acc0 k ->
                   let go !i !p !acc
@@ -3972,6 +3986,10 @@ extremumT name op vop sh t@(T _ _ v) = case cellAxesT sh t of
                         | otherwise = k p acc
                   in  go i0 p0 acc0)
                axes o (vUnsafeIndex v o)
+  where -- Out of line, for the reasons given at 'runOutOfLineT'.
+        {-# NOINLINE foldRun #-}
+        foldRun :: a -> v a -> a
+        foldRun !acc s = vFold op acc s
 
 -- The fold of a non-empty canonical view row by row after its first element,
 -- which starts the accumulator.  The row function folds a count of elements
