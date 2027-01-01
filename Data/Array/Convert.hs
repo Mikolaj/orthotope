@@ -12,6 +12,7 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -131,34 +132,45 @@ sameShape (x : xs) (y : ys) = toInteger x == y && sameShape xs ys
 sameShape [] [] = True
 sameShape _ _ = False
 
+-- As 'sameShape', for two shapes of Ints.
+sameInts :: [Int] -> [Int] -> Bool
+sameInts (x : xs) (y : ys) = x == y && sameInts xs ys
+sameInts [] [] = True
+sameInts _ _ = False
+
 -- INLINE: with INLINABLE, on GHC HEAD 10.1.20261019 (2026-10-22), it stayed out
 -- of line and returned the Either built, which its caller takes apart.  The
 -- specialisation benchmark's convert of a small or empty array to a Shaped one
 -- then allocated 16 more bytes a call, 48 if summed, and convertE to one of
 -- another shape 32 more, 72 if summed from a Ranked array.
 --
--- The checks of a conversion to a Shaped array: the shape against that of
--- the type, then the latter by the check of 'shapeP', made once for each
--- dictionary.
+-- The checks of a conversion to a Shaped array: the check of 'shapeP' of the
+-- type's shape, made once for each dictionary, and the array's shape against
+-- that of the type.  They are compared as Ints, and by 'sameShape' only if the
+-- type's shape is bad, because 'shapeP' fails for it.
 {-# INLINE shapedE #-}
 shapedE :: Shape sh => Proxy sh -> [Int] -> r -> Either String r
-shapedE p sh r | not (sameShape sh ns) = Left $ "convert: shape mismatch "
-                 ++ show (sh, ns)
-               | not (validP p) = Left $ "convert: bad shape " ++ show ns
-               | otherwise = Right r
+shapedE p sh r
+  | validP p, sameInts sh (shapeP p) = Right r
+  | validP p || not (sameShape sh ns) =
+      Left $ "convert: shape mismatch " ++ show (sh, ns)
+  | otherwise = Left $ "convert: bad shape " ++ show ns
   where ns = natsP p
 
 -- INLINE: see shapedE.
 --
 -- The check of a conversion to a Ranked array: the rank against that of the
--- type.
+-- type.  The dimensions are counted by a local loop, which GHC compiles in
+-- place.  A call of 'length' would have the fields of the array stored on the
+-- stack and loaded again for the result.
 {-# INLINE rankedE #-}
 rankedE :: KnownNat n => Proxy n -> [Int] -> r -> Either String r
-rankedE p sh r
-  | toInteger (length sh) /= n =
-      Left $ "convert: rank mismatch " ++ show (sh, n)
-  | otherwise = Right r
-  where n = natVal p
+rankedE p sh0 r = count 0 sh0
+  where count !k (_ : sh) = count (k + 1) sh
+        count k [] | toInteger (k :: Int) == n = Right r
+                   | otherwise = Left $ "convert: rank mismatch "
+                                        ++ show (sh0, n)
+        n = natVal p
 
 -- We write these instances like "instance (a ~ b) => Convert (X a) (Y b)" so
 -- that instance resolution will commit to them as soon as it knows the array
