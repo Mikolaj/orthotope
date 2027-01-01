@@ -1062,12 +1062,9 @@ shapesRangeT differ none range sh@(n1 : sh1) (m1 : sh1') x y
         {-# INLINE fromRange #-}
         fromRange (Range lo n) = range lo n
         fromRange _ = none
-shapesRangeT differ none range sh sh' x y
-  | sh /= sh' = differ
-  | strides x == strides y = case readRangeT sh x of
-      Range lo n -> range lo n
-      _ -> none
-  | otherwise = none
+-- At rank 0 a view reads one element, at its offset.
+shapesRangeT _ _ range [] [] x _ = range (offset x) 1
+shapesRangeT differ _ _ _ _ _ _ = differ
 
 -- INLINE: Range, A3: it returns the Range its callers take apart.
 --
