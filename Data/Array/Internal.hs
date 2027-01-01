@@ -3928,7 +3928,13 @@ foldNumT op vop z sh t@(T _ _ v)
         -- loop over a boxed slice of 32 to 150 elements ran 5 to 13% more
         -- instructions than out of line, and that of productA over one of
         -- Word8s up to 25% more (GHC HEAD 10.1.20261120, 2026-12-28).
-        | o == 0 && vLength v == l' -> vop v
+        --
+        -- Only a boxed vector has an arm for the whole of it.  Without that
+        -- arm, the walk of the runs in Dynamic and Ranked sumA had a larger
+        -- stack frame, and small boxed views of short runs ran up to 1.7% more
+        -- instructions.  At other vectors the test cost up to 9 instructions a
+        -- call (GHC HEAD 10.1.20261120, 2027-01-01).
+        | vLazyElems v, o == 0 && vLength v == l' -> vop v
         | runOutOfLineT v l' -> foldSlice z (vUnsafeSlice o l' v)
         | otherwise -> vop (vUnsafeSlice o l' v)
       RFill axes o _ ->
@@ -3980,6 +3986,9 @@ minimumT sh t = extremumT "minimumT" min vMinimum sh t
 -- is read forced, because Storable's read is a thunk that holds the vector
 -- (https://github.com/haskell/vector/issues/570).
 --
+-- A slice is reduced as a slice even if it is the whole vector.  A test for
+-- that cost 4 to 9 instructions a call, on GHC HEAD 10.1.20261120 (2027-01-01).
+--
 -- Each long boxed run is folded out of line, as 'runOutOfLineT' says.
 -- Inline, maximumA and minimumA of large boxed views of runs ran 7 to
 -- 8% more instructions.  Long boxed runs have a separate walk.  With
@@ -3993,7 +4002,7 @@ extremumT :: forall v a. (Vector v, VecElem v a) =>
              String -> (a -> a -> a) -> (v a -> a) -> ShapeL -> T v a -> a
 extremumT name op vop sh t@(T _ _ v) = case cellAxesT sh t of
   (Axes _ 0 _, _) -> error $ name ++ ": violated contract: empty view"
-  (Axes 1 n (InnerFirst []), o) -> vop (wholeOrSliceT o n v)
+  (Axes 1 n (InnerFirst []), o) -> vop (vUnsafeSlice o n v)
   (axes@(Axes 1 n _), o)
     | runOutOfLineT v n ->
       foldRows1T (\ !i !p !acc k ->
