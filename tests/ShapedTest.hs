@@ -23,6 +23,7 @@
 -- stride_3.
 module ShapedTest(test) where
 
+import qualified Control.Applicative as App
 import Control.DeepSeq (rnf)
 import Data.Array.Convert (convert, convertE)
 import qualified Data.Array.Dynamic as D
@@ -74,6 +75,11 @@ test = testGroup "Shaped" $
         assertEqual "lazy" () (((undefined :: Int) <$ a2) `seq` ())
         assertWhnfThrowsIn "forced" "fromList"
                            (() <$ (fromList [1] :: Array [2,3] Int))
+      -- liftA2 combines the elements of two views in the order of the indices.
+      applicative_1 = do
+        let zs = App.liftA2 (,) a2 (fromList [7 .. 12] :: Array [3,2] Int)
+        assertEqual "liftA2" (zip [1,4,2,5,3,6] [7 .. 12]) (toList zs)
+        assertEqual "zipWithA" zs (zipWithA (,) a2 (fromList [7 .. 12]))
       -- Foldable's length and null.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -762,6 +768,7 @@ test = testGroup "Shaped" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "functor_1" functor_1
+        , testCase "applicative_1" applicative_1
         , testCase "foldable_1" foldable_1
         , testCase "foldable_2" foldable_2
         , testCase "index_1" index_1

@@ -54,6 +54,9 @@ module Data.Array.Internal.Shaped(
   update,
   generate, iterateN, iota,
   ) where
+#if !MIN_VERSION_base(4,18,0)
+import Control.Applicative (liftA2)
+#endif
 import Control.DeepSeq hiding (force)
 import Data.Coerce (coerce)
 import Data.Data (Data)
@@ -237,6 +240,10 @@ instance (Shape sh) => Traversable (Array sh) where
 instance (Shape sh) => Applicative (Array sh) where
   pure = constant
   (<*>) = zipWithA ($)
+  -- One zip.  The default, fmap f x <*> y, first builds an array of the partial
+  -- applications.
+  {-# INLINE liftA2 #-}
+  liftA2 = zipWithA
 
 -- | Combine the elements of two arrays.
 -- O(n) time.
