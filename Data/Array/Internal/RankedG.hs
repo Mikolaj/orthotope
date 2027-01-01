@@ -221,7 +221,7 @@ reshape sh (A sh' t@(T ost oo v))
   | length sh /= natT @n' =
       error $ "reshape: rank mismatch " ++ show (sh, natT @n')
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
-  | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
+  | vLength v == 1 = A sh $ T (zeroStridesT sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
   | otherwise = A sh $ T st 0 $ toVectorT sh' t
   where (n, st) = sizeStridesT sh

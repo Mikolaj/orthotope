@@ -219,7 +219,7 @@ reshape :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> Array v a -> Array
 reshape sh (A sh' t@(T ost oo v))
   | badShape sh = error $ "reshape: bad shape " ++ show sh
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
-  | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
+  | vLength v == 1 = A sh $ T (zeroStridesT sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
   | otherwise = A sh $ T st 0 $ toVectorT sh' t
   where (n, st) = sizeStridesT sh

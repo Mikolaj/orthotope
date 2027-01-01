@@ -233,7 +233,7 @@ reshape a = reshape' (shapeP (Proxy :: Proxy sh')) (shapeL a) a
 reshape' :: (Vector v, VecElem v a) =>
             ShapeL -> ShapeL -> Array sh v a -> Array sh' v a
 reshape' sh sh' (A t@(T ost oo v))
-  | vLength v == 1 = A $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
+  | vLength v == 1 = A $ T (zeroStridesT sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A $ T nst oo v
   | otherwise = A $ fromVectorT sh $ toVectorT sh' t
 
