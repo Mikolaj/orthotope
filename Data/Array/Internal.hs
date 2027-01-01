@@ -2442,8 +2442,12 @@ elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
 -- (2027-01-01).  The step between the rows is computed only for a view that has
 -- an outer axis.
 --
--- INLINE [0] instead of INLINE, for the reason at 'foldRows1T'.
-{-# INLINE [0] positionsT #-}
+-- INLINE, where 'foldRows1T' has INLINE [0].  Inlined only in the last phase,
+-- the loop returned a function of the accumulator for each element in the
+-- build with vector's bounds checks (cabal.project.checks).  There sumA of a
+-- large view of stride 5 allocated 112 to 128 bytes an element on GHC HEAD
+-- 10.1.20261120 (2027-01-01), instead of none.
+{-# INLINE positionsT #-}
 positionsT :: Axes -> Int -> (Int -> b -> b) -> b -> b
 positionsT (Axes t n (InnerFirst outerAxes)) !start step nil =
   case outerAxes of
