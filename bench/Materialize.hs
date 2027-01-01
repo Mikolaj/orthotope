@@ -78,8 +78,8 @@ calls unwrap =
                               , route I.routeT vector built)
     , ("Route", "routeSlicesT", route I.routeT slices id
                               , route I.routeT slices built)
-    , ("Route", "routePartsT", route I.routeT parts id
-                             , route I.routeT parts built)
+    , ("Route", "routeLongPartsT", route I.routeT parts id
+                                 , route I.routeT parts built)
     , ("Range", "readRangeT", readRange id, readRange built)
     , ("Range", "stridesRangeT", sameStrides id, sameStrides built)
     , ("Range", "range3T", range3 id, range3 built)
@@ -136,7 +136,8 @@ slices v r = I.routeSlicesT v r (\ s k -> I.vLength s + k) 0
 -- INLINE: Route, A3: see route.
 {-# INLINE parts #-}
 parts :: v Double -> I.Route -> Int
-parts _ r = I.routePartsT r (\ o l k -> o + l + k) (\ o k -> o + 1 + k) 0
+parts _ r = I.routeLongPartsT r I.longRowT (\ o l k -> o * l + k)
+                              (\ o l k -> o + l + k) (\ o k -> o + 1 + k) 0
 
 -- INLINE: Range, A3: see route.
 {-# INLINE readRange #-}

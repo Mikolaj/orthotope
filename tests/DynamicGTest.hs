@@ -435,10 +435,11 @@ prop_reduceRows =
   in  check x .&&. check (rev [k] x) .&&. check (rev [0] x)
       .&&. check (broadcast [1 .. k + 1] (2 : shapeL x) x)
 
--- reduce and compare at views of runs, with lengths about those from which they
--- fold each run separately (16 at one boxed slice, elsewhere 'I.longRowT').  A
--- view of one run is a slice.  compare is of two views of the same strides and
--- other offsets, equal or different in the first or the last element of a run.
+-- reduce, == and compare at views of runs, with lengths about those from which
+-- they fold each run separately (16 for reduce at one boxed slice, elsewhere
+-- 'I.longRowT').  A view of one run is a slice.  == and compare are of two
+-- views of the same strides and other offsets, equal or different in the first
+-- or the last element of a run, and of such a view and a dense array.
 prop_longRuns :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
 prop_longRuns =
   forAll (elements [15, 16, 31, 32, 33]) $ \ n ->
@@ -454,12 +455,14 @@ prop_longRuns =
       y = runs 1 xs
       z = runs 1 [ if k == i * (n + 2) + j then c else b
                  | (k, b) <- zip [0 ..] xs, c <- e ]
+      w = fromList [d, n] (toList z)
       f = [flip (-), \ a b -> 2 * a - b] !! (i `mod` 2)
+      agree a b = (a == b) === (toList a == toList b)
+                  .&&. compare a b === compare (toList a) (toList b)
   in  reduce (flip (-)) 1 y === scalar (foldl (flip (-)) 1 (toList y))
       .&&. reduce f 1 y === scalar (foldl f 1 (toList y))
-      .&&. compare x y === EQ
-      .&&. compare x z === compare (toList x) (toList z)
-      .&&. compare z x === compare (toList z) (toList x)
+      .&&. agree x y .&&. agree x z .&&. agree z x
+      .&&. agree x w .&&. agree w x
 
 -- toVector and normalize of a non-empty view share its vector exactly if the
 -- elements lie in it one after another in order, whatever the strides of the
