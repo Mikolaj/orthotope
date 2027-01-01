@@ -19,7 +19,8 @@
 -- toList, the two lists of vectors and sumA return, what toVector and sumA
 -- allocate, what building the head of a list of vectors allocates, and what the
 -- lists have for an empty view.  They also check what == and mapA allocate on a
--- broadcast of a view that skips elements and on an empty view.
+-- broadcast of a view that skips elements and on an empty view, and what toList
+-- allocates on an empty view.
 --
 -- And they check that a client specialises every operation that the boxed and
 -- the Storable array modules share, at Double and, on some rows, at other
@@ -107,6 +108,9 @@ test = testGroup "BenchViews"
          | (n, l) <- mainViews, n == "cnn-L2-24x24-c32" ]
       ++ [ testCase n (allocUnder (scaled sumAFactor l) (\ a -> sumA a) l)
          | (n, l) <- otherViews ]
+      ++ [ testCase (n ++ ", long runs")
+             (allocUnder (scaled runsSumAFactor l) (\ a -> sumA a) l)
+         | (n, l) <- otherViews, longRuns l ]
       ++ [ testCase "transposed runs, element by element"
              (allocOver (scaled sumAFactor transposedBlock)
                         (headOf elementwise) transposedBlock) ]
@@ -161,6 +165,11 @@ test = testGroup "BenchViews"
           (allocOver 32768 (\ a -> VS.map (+ 1) (toVector a)) scaledBcastmid)
       , testCase "empty view"
           (allocUnder 32768 (\ a -> mapA (+ 1) a) emptyView) ]
+    -- toList of an empty view returns at once too, while walking its outer
+    -- dimension allocates over 32768 bytes.
+  , testGroup "toList allocation"
+      [ testCase "empty view"
+          (allocUnder 32768 (\ a -> length (toList a)) emptyView) ]
     -- The lists of vectors of an empty view hold no vector.
   , testGroup "empty lists"
       [ testCase (vn ++ ", " ++ n) (assertBool "a vector" (null (f sh t)))
@@ -410,6 +419,21 @@ sumAFactor = 4
 -- 1.0.  The control, which lists it element by element, exceeds it.
 orderedHeadFactor :: Double
 orderedHeadFactor = 4
+
+-- A bound on what sumA allocates, over the view's size, on a view of runs
+-- that 'longRuns' selects.  The control, which lists the transposed runs
+-- element by element, exceeds the bound.  So would sumA if it boxed each
+-- element, except on the two views smaller than the bytes that 'scaled' adds.
+runsSumAFactor :: Double
+runsSumAFactor = 1
+
+-- Whether the view's innermost dimension has stride 1 and an extent of 64
+-- or more.  sumA builds no list of vectors but folds each run when its walk
+-- reaches it.  On such a view it allocates little for each run, compared with
+-- the size of the run.
+longRuns :: Layout -> Bool
+longRuns (sh, ts, _, _) =
+  not (null ts) && last ts == 1 && last sh >= 64
 
 -- A factor times the size of a view of Doubles, plus 32768 bytes for the
 -- costs of a call, which a small view's size does not cover.

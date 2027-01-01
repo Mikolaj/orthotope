@@ -57,7 +57,7 @@ import GHC.ForeignPtr (Finalizers, ForeignPtr(..), ForeignPtrContents(..))
 import System.Mem.Weak (Weak)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual, assertFailure)
+import Test.HUnit (Assertion, assertEqual, assertFailure)
 import Test.QuickCheck (Property, (.&&.), (===))
 import Views (Elem, Owns(..), View, assertOrdAsG, assertThrowsIn,
               assertThrowsWith, failsWith, forAllView, heldAfterGC,
@@ -117,6 +117,20 @@ test = testGroup "DynamicS" $
               indexN a i = index a i
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
+      -- toList of a view reads an element when it makes the cell, so the byte
+      -- 5, which E does not decode, fails there and no earlier, although
+      -- nothing uses the element.  The views are one that is its whole vector,
+      -- one of runs and two that skip elements, of one dimension and of three.
+      toList_4 = do
+        check "whole" (bytesE [2] [0, 5])
+        check "runs" (slice [(0, 2), (0, 2)] (bytesE [2, 3] [0, 1, 0, 5, 0, 1]))
+        check "skips" (stride [2] (bytesE [4] [0, 1, 5, 1]))
+        check "skips, rank 3"
+              (stride [2, 2, 2] (bytesE [3, 3, 3] (0 : replicate 26 5)))
+        where
+          check name v = do
+            assertEqual name [E0] (take 1 (toList v))
+            assertThrowsIn name "E" (length (toList v))
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
       -- toVector of a transposed view uses the strided fill, here at elements
@@ -474,6 +488,26 @@ test = testGroup "DynamicS" $
                        (zipWithA (\ _ _ -> E0) eOne eOne)
         assertThrowsIn "zipWith3A of one element" "E"
                        (zipWith3A (\ _ _ _ -> E0) eOne eOne eOne)
+      -- mapA and the zips decode each element before their function is applied
+      -- to it.  So a byte that E does not decode, 5 here, fails in any of their
+      -- arrays, although the function uses no element.
+      decode_3 = do
+        assertThrowsIn "mapA" "E" (mapA (const E0) bad)
+        fails "zipWithA" 2 $ \ a ->
+          zipWithA (\ _ _ -> E0) (a 0) (a 1)
+        fails "zipWith3A" 3 $ \ a ->
+          zipWith3A (\ _ _ _ -> E0) (a 0) (a 1) (a 2)
+        fails "zipWith4A" 4 $ \ a ->
+          zipWith4A (\ _ _ _ _ -> E0) (a 0) (a 1) (a 2) (a 3)
+        fails "zipWith5A" 5 $ \ a ->
+          zipWith5A (\ _ _ _ _ _ -> E0) (a 0) (a 1) (a 2) (a 3) (a 4)
+        where
+          bad = bytesE [2] [0, 5]
+          fails :: String -> Int -> ((Int -> Array E) -> Array E) -> Assertion
+          fails name n zipOf = sequence_
+            [ assertThrowsIn (name ++ ", array " ++ show k) "E"
+                (zipOf (\ j -> if j == k then bad else bytesE [2] [0, 1]))
+            | k <- [0 .. n - 1] ]
 
       -- fillStrided fills a view of a Storable vector, and fails on each part
       -- of the contract its unchecked method relies on.
@@ -638,6 +672,7 @@ test = testGroup "DynamicS" $
         , testCase "constraints_1" constraints_1
         , testCase "toList_1" toList_1
         , testCase "toList_2" toList_2
+        , testCase "toList_4" toList_4
         , testCase "toVector_1" toVector_1
         , testCase "toVector_2" toVector_2
         , testCase "toVector_9" toVector_9
@@ -714,6 +749,7 @@ test = testGroup "DynamicS" $
         , testCase "unit_1" unit_1
         , testCase "decode_1" decode_1
         , testCase "decode_2" decode_2
+        , testCase "decode_3" decode_3
         , testCase "fillStrided_1" fillStrided_1
         , testCase "checkedT_1" checkedT_1
         , testCase "wholeRuns_1" wholeRuns_1

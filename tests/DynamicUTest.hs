@@ -366,8 +366,12 @@ test = testGroup "DynamicU" $
                                      V.DoNotUnboxLazy (r `seq` 0)) a)
         z <- retains (\ a -> zipWithA (\ (V.DoNotUnboxLazy r) _ ->
                                          V.DoNotUnboxLazy (r `seq` 0)) a a)
-        assertEqual "the second source element held, after mapA and zipWithA"
-                    (False, False) (m, z)
+        -- Reversed views, whose zip reads them element by element.
+        r <- retains (\ a -> rev [0] (zipWithA (\ (V.DoNotUnboxLazy s) _ ->
+                                                  V.DoNotUnboxLazy (s `seq` 0))
+                                               (rev [0] a) (rev [0] a)))
+        assertEqual "the second source element held, after mapA and two zips"
+                    (False, False, False) (m, z, r)
         where
           retains :: (Array (V.DoNotUnboxLazy (IORef Int))
                       -> Array (V.DoNotUnboxLazy Int))
@@ -386,15 +390,14 @@ test = testGroup "DynamicU" $
               [_, V.DoNotUnboxLazy y] -> () <$ evaluate y
               _ -> assertFailure "two elements"
             return (b, w)
-
-      -- So does one of a zip of views whose vectors have one element each, here
-      -- a row of a longer vector: with the result unforced, nothing holds the
+      -- So does one of a zip with a view whose vector has one element, here a
+      -- row of a longer vector: with the result unforced, nothing holds the
       -- source's first element, which is outside the row.  Nor does the result
       -- of reduce, whose element is evaluated.
       lazyElems_3 = do
         held <- mapM (heldAfterGC . make)
-                     [ \ a -> zipWithA const a a
-                     , \ a -> reduce const (unScalar (index a 0)) a ]
+                     [ \ a -> zipWithA const (stretch [2] a)
+                     , \ a r -> reduce const (unScalar (index r 0)) a ]
         assertEqual "the first source element held, after zipWithA and reduce"
                     [False, False] held
         where
@@ -402,6 +405,7 @@ test = testGroup "DynamicU" $
           -- through what it returns.
           {-# NOINLINE make #-}
           make :: (Array (V.DoNotUnboxLazy (IORef Int))
+                   -> Array (V.DoNotUnboxLazy (IORef Int))
                    -> Array (V.DoNotUnboxLazy (IORef Int)))
                -> IO (Array (V.DoNotUnboxLazy (IORef Int)), Weak (IORef Int))
           make op = do
@@ -410,7 +414,8 @@ test = testGroup "DynamicU" $
             w <- mkWeakIORef r0 (return ())
             let a = normalize (index (fromList [2, 1] [V.DoNotUnboxLazy r0,
                                                        V.DoNotUnboxLazy r1]) 1)
-            b <- evaluate (op a)
+                two = fromList [2] [V.DoNotUnboxLazy r1, V.DoNotUnboxLazy r1]
+            b <- evaluate (op a two)
             return (b, w)
       -- A copy of a view broadcast along its innermost dimension forces its
       -- element, as README's Evaluation section says.  Here force, append,

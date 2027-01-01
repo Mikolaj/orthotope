@@ -88,9 +88,9 @@ test = testGroup "Dynamic" $
               shapes = concatMap (mapM (const [0 .. 2]) . enumFromTo 1)
                                  [0 .. 4 :: Int]
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
-      -- compare orders by the shapes first: the elements are alike.
+      -- compare orders by the shapes first: the elements order the other way.
       ord_3 = assertEqual "3" LT
-                              (compare (fromList [2,3] (replicate 6 1))
+                              (compare (fromList [2,3] (replicate 6 2))
                                  (fromList [3,2] (replicate 6 1) :: Array Int))
       ord_4 = assertOrdAsG DI.unA (fromList [2])
       -- compare orders the shapes as lists do: by the first dimension that
@@ -135,6 +135,9 @@ test = testGroup "Dynamic" $
       fromList_3 = assertThrowsWith "3"
                                     "fromList: size mismatch ([3],more than 3)"
                                     (fromList [3] [1 :: Int ..])
+      -- A list one element too short fails, and the error has its length.
+      fromList_7 = assertThrowsWith "7" "fromList: size mismatch ([3],2)"
+                                    (fromList [3] [1, 2 :: Int])
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
@@ -187,6 +190,12 @@ test = testGroup "Dynamic" $
               row1 = reshape [1,1000] row
               col = reshape [4000,1] (reshape [4000] big)
               shares a = sameStorage (toVector a) (toVector big)
+      -- An empty view whose stride wrapped to 0, which is also the stride of a
+      -- dense view of its shape.  Its offset lies past the end of its vector.
+      normalize_3 = assertEqual "3" [e, e] [normalize v, force v]
+        where v = stride [2^(62 :: Int)] (slice [(4,0), (4,0)] a4x4)
+              a4x4 = fromList [4,4] [0 .. 15] :: Array Int
+              e = fromList [0,0] []
       -- force of a view that skips elements copies the elements it reads, and
       -- not thunks of the reads.  With the elements unforced, nothing holds the
       -- first element of the source, which is outside the view, while the view
@@ -823,19 +832,27 @@ test = testGroup "Dynamic" $
       -- A window over a vector has two axes of stride 1, and 'runRank' picks
       -- one as the run of the unordered route.  On the shelf and on the climb
       -- it is the shorter of the two, and on the plateau the longer, whichever
-      -- is the outer axis.
+      -- is the outer axis.  It picks a run on the plateau over one on the
+      -- climb.
       runRank_1 = assertEqual "1" [Just 40, Just 41, Just 100, Just 101,
-                                   Just 21, Just 20]
+                                   Just 21, Just 20, Just 20]
                     [ runOf (window [40] (fromList [80] [1 .. 80 :: Int]))
                     , runOf (window [50] (fromList [90] [1 .. 90 :: Int]))
                     , runOf (window [100] (fromList [200] [1 .. 200 :: Int]))
                     , runOf (window [150] (fromList [250] [1 .. 250 :: Int]))
                     , runOf (window [10] (fromList [30] [1 .. 30 :: Int]))
-                    , runOf (window [20] (fromList [30] [1 .. 30 :: Int])) ]
+                    , runOf (window [20] (fromList [30] [1 .. 30 :: Int]))
+                    , runOf (window [20] (fromList [130] [1 .. 130 :: Int])) ]
         where runOf (DI.A (DG.A sh t)) =
                 case I.unorderedRouteT sh (product sh) t of
                 I.RRuns (I.Axes _ n _) _ _ -> Just n
                 _ -> Nothing
+      -- The unordered route of a transposed dense array is one slice.
+      unorderedRoute_1 = assertEqual "1" True
+        (case transpose [1, 0] (fromList [2, 3] [1 .. 6 :: Int]) of
+           DI.A (DG.A sh t) -> case I.unorderedRouteT sh (product sh) t of
+             I.RSlice _ _ -> True
+             _ -> False)
 
       -- Calls of every wrapper the module under test exports, in the order of
       -- its export list, each against its value.
@@ -952,6 +969,7 @@ test = testGroup "Dynamic" $
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
         , testCase "fromList_3" fromList_3
+        , testCase "fromList_7" fromList_7
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "vFromListN_1" vFromListN_1
@@ -960,6 +978,7 @@ test = testGroup "Dynamic" $
         , testCase "vSlice_2" vSlice_2
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
+        , testCase "normalize_3" normalize_3
         , testCase "force_1" force_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
@@ -1091,6 +1110,7 @@ test = testGroup "Dynamic" $
         , testCase "toVector_7" toVector_7
         , testCase "toVector_8" toVector_8
         , testCase "runRank_1" runRank_1
+        , testCase "unorderedRoute_1" unorderedRoute_1
         , testCase "wrappers_1" wrappers_1
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
@@ -1099,6 +1119,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_toListLazy" prop_toListLazy
         , testPropertyN "prop_lazy" prop_lazy
         , testPropertyN "prop_longRuns" prop_longRuns
+        , testPropertyN "prop_reduceRows" prop_reduceRows
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_extremaPartial" prop_extremaPartial
         , testPropertyN "prop_sameElems" prop_sameElems
@@ -1254,11 +1275,12 @@ prop_lazy v@(View sh _) =
         , ("anyA", anyA (const True) x == (n > 0))
         , ("allA", allA (const False) x == (n == 0)) ]
 
--- The reductions of views of runs of 32 elements or more, which the boxed
--- instance folds out of line a run at a time, agree with the list's.  The
--- views are a slice of columns, whose runs lie apart, and a window, whose runs
--- overlap.  The elements are random, or zeros or ones with at most one changed.
--- The ones give products other than 0 and an allA that holds.
+-- The reductions of views of runs of 32 elements or more agree with the list's.
+-- The views are a slice of columns, whose runs lie apart, and a window, whose
+-- runs overlap.  A view of such rows of every second element, with larger
+-- elements between them, is tested too.  The elements are random, or zeros or
+-- ones with at most one changed.  The ones give products other than 0 and an
+-- allA that holds.
 prop_longRuns :: Property
 prop_longRuns =
   forAll (choose (1, 4)) $ \ r ->
@@ -1268,14 +1290,40 @@ prop_longRuns =
   forAll (choose (0, r * (n + k))) $ \ i ->
   forAll (choose (0, 3)) $ \ t ->
   let views ys = let a = fromList [r, n + k] ys :: Array Int
-                 in  [slice [(0, r), (k, n)] a, window [n] (index a (r - 1))]
+                     b = fromList [r, n + k, 2] (concatMap (: [4]) ys)
+                 in  [ slice [(0, r), (k, n)] a, window [n] (index a (r - 1))
+                     , slice [(0, r), (k, n)] (index (transpose [2, 0, 1] b) 0)
+                     ]
       raised y = [ if j == i then y + 1 else y | j <- [0 .. r * (n + k) - 1] ]
       check x = let l = toList x
                 in  sumA x === sum l .&&. productA x === product l
+                    .&&. maximumA x === maximum l .&&. minimumA x === minimum l
                     .&&. anyA (> t) x === any (> t) l
                     .&&. allA (> t) x === all (> t) l
                     .&&. allSameA x === and (zipWith (==) l (drop 1 l))
   in  conjoin (map check (concatMap views [xs, raised 0, raised 1]))
+
+-- reduce of views that are not one slice of their vector folds the elements in
+-- the order of the list.  Some rows have fewer than 32 elements and some at
+-- least 32, under up to three axes of an extent other than 1.  Some views are
+-- backwards along some axes or repeat each element.
+prop_reduceRows :: Property
+prop_reduceRows =
+  forAll (choose (0, 1)) $ \ long ->
+  forAll (choose (1, 4)) $ \ short ->
+  forAll (vectorOf 3 (choose (1, 3))) $ \ ds ->
+  let n = 30 * long + short
+      m = n * product ds
+  in  forAll (vectorOf m (choose (0, 9))) $ \ xs ->
+      let a = transpose [3, 2, 1, 0] (fromList (n : ds) xs) :: Array Int
+          check x = reduce (flip (-)) 1 x
+                    === scalar (foldl (flip (-)) 1 (toList x))
+      in  conjoin (map check
+                       [ a, rev [0, 3] a, rev [1] a
+                       , stretch (2 : shapeL a)
+                                 (reshape (1 : shapeL a) (rev [0] a))
+                       , stretch (shapeL a ++ [2])
+                                 (reshape (shapeL a ++ [1]) a) ])
 
 -- allSameA evaluates no element of the view except by ==, to which it passes
 -- each as stored, and reads none of an empty view.
