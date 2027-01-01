@@ -58,6 +58,7 @@ module Data.Array.Internal(module Data.Array.Internal) where
 import Control.DeepSeq
 import Control.Exception (assert)
 import Control.Monad.ST (ST)
+import Data.Coerce (Coercible, coerce)
 import Data.Data (Data)
 import Data.Kind (Type)
 #if !MIN_VERSION_base(4,20,0)
@@ -979,6 +980,12 @@ toListT sh a@(T _ _ v)
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
       RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
   where !l = product sh
+
+-- The view with its vector coerced, as where the elements are of a newtype and
+-- the result has the elements that it wraps.
+{-# INLINE coerceT #-}
+coerceT :: Coercible (v a) (v b) => T v a -> T v b
+coerceT (T ss o v) = T ss o (coerce v)
 
 -- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
 -- with a consumer's foldr where it is inlined.

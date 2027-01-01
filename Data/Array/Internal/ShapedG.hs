@@ -45,9 +45,9 @@ module Data.Array.Internal.ShapedG(
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+  mapA, coerceA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
   append, concatOuter,
-  ravel, ravelWith, unravel, unravelWith,
+  ravel, unravel, unravelWith,
   window, stride, rotate,
   slice, rerank, rerank2, rev,
   reduce, foldrA, traverseA,
@@ -59,6 +59,7 @@ module Data.Array.Internal.ShapedG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Data.Coerce (Coercible)
 import Data.Data (Data)
 import Data.Proxy (Proxy(..))
 import GHC.Exts (build)
@@ -296,6 +297,11 @@ mapA :: forall sh v a b . (Vector v, VecElem v a, VecElem v b, Shape sh) =>
         (a -> b) -> Array sh v a -> Array sh v b
 mapA f a@(A t) = A $ mapT (shapeL a) f t
 
+-- 'coerceT' for an array: see DynamicG.
+{-# INLINE coerceA #-}
+coerceA :: Coercible (v a) (v b) => Array sh v a -> Array sh v b
+coerceA (A t) = A (coerceT t)
+
 -- | Combine the elements of two arrays.
 -- O(n) time.
 {-# INLINE zipWithA #-}
@@ -475,23 +481,14 @@ ravel :: forall sh s v v' a .
          (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
          , Shape sh, KnownNat s) =>
          Array '[s] v' (Array sh v a) -> Array (s:sh) v a
-ravel = ravelWith id
-
--- 'ravel' with a function applied to each element of the outer array: see
--- DynamicG.
-{-# INLINE ravelWith #-}
-ravelWith :: forall sh s v v' a b .
-             (Vector v, Vector v', VecElem v a, VecElem v' b, Shape sh,
-              KnownNat s) =>
-             (b -> Array sh v a) -> Array '[s] v' b -> Array (s:sh) v a
-ravelWith w (A ta)
-  | natT @s == 1, A t <- w (unScalarT ta) =
+ravel (A ta)
+  | natT @s == 1, A t <- unScalarT ta =
     A (insertUnitsT 0 1 t)  -- one array: a view of it
   -- No elements.  The type decides this, and GHC floats the array out as a
   -- constant, as in concatOuter.
   | sizeT @(s:sh) == 0 = ta `seq` fromVector vEmpty
   | otherwise = unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(s:sh)) $
-                map (viewOfA . w) $ toList1T (natT @s) ta
+                map viewOfA $ toList1T (natT @s) ta
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.

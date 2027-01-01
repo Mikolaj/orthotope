@@ -351,7 +351,7 @@ concatOuter = A . G.concatOuter @m @n . coerce
 {-# INLINE ravel #-}
 ravel :: (Shape sh, KnownNat s) =>
          Array '[s] (Array sh a) -> Array (s:sh) a
-ravel = A . G.ravelWith unA . unA
+ravel = A . G.ravel . G.coerceA . unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.

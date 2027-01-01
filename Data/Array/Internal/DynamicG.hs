@@ -46,9 +46,9 @@ module Data.Array.Internal.DynamicG(
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+  mapA, coerceA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
   append, concatOuter,
-  ravel, ravelWith, unravel, unravelWith,
+  ravel, unravel, unravelWith,
   window, stride, rotate,
   slice, rerank, rerank2, rev,
   reduce, foldrA, traverseA,
@@ -60,6 +60,7 @@ module Data.Array.Internal.DynamicG(
   generate, iterateN, iota,
   ) where
 import Control.DeepSeq hiding (force)
+import Data.Coerce (Coercible)
 import Data.Data (Data)
 #if MIN_VERSION_base(4,15,0)
 import GHC.Exts (noinline)
@@ -315,6 +316,12 @@ constant sh | badShape sh = error $ "constant: bad shape " ++ show sh
 mapA :: (Vector v, VecElem v a, VecElem v b) => (a -> b) -> Array v a -> Array v b
 mapA f (A s t) = A s (mapT s f t)
 
+-- 'coerceT' for an array.  The boxed, Storable and Unboxed modules give 'ravel'
+-- its outer array by it, because mapA would build an array of generic arrays.
+{-# INLINE coerceA #-}
+coerceA :: Coercible (v a) (v b) => Array v a -> Array v b
+coerceA (A s t) = A s (coerceT t)
+
 -- | Combine the elements of two arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
@@ -457,19 +464,11 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
 {-# INLINE ravel #-}
 ravel :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' (Array v a)) =>
          Array v' (Array v a) -> Array v a
-ravel = ravelWith id
-
--- 'ravel' with a function applied to each element of the outer array.  The
--- boxed, Storable and Unboxed modules pass their unA, so that their ravel
--- builds no array of generic arrays.
-{-# INLINE ravelWith #-}
-ravelWith :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
-             (b -> Array v a) -> Array v' b -> Array v a
-ravelWith w aa@(A _ ta) = case shapeL aa of
-  [1] -> case w (unScalarT ta) of  -- one array: a view of it
-    A sh t -> A (1 : sh) (insertUnitsT 0 1 t)
-  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (w (unScalarT ta))) w
-                                (toList1T k ta)
+ravel aa@(A _ ta) = case shapeL aa of
+  [1] | A sh t <- unScalarT ta ->
+          A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
+  [k] | k > 0 -> ravelOuterOf "ravel" [k] (shapeL (unScalarT ta))
+                              (toList1T k ta)
       | otherwise -> error "ravel: empty array"
   sh -> error $ "ravel: outermost array does not have rank 1 " ++ show sh
 
@@ -641,23 +640,17 @@ rerank n f (A sh t) | n < 0 || n > length sh =
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
-ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) id as
+ravelOuter name osh as@(a : _) = ravelOuterOf name osh (shapeL a) as
 
 -- INLINE: F1, directly fusing: it consumes its list once, by a map, which
 -- fold/build fuses with a producer's build where it is inlined.
 --
--- 'ravelOuter' given the shape that every array must have and a function from
--- each element of the list to its array.  'ravel' gets the shape without taking
--- the head of the list, so that the list fuses with the copy.  The function is
--- applied here, because mapping ravelWith's unA over the list from toList left
--- that list built.  That cost ravel 144 bytes a call at [3, 3] and 45 to 50 a
--- subarray at [400, 500], on GHC HEAD 10.1.20261019 (2026-10-23), and 200 and
--- 56 with -fspec-constr (2026-10-24).
+-- 'ravelOuter' given the shape that every array must have.  'ravel' gets it
+-- without taking the head of the list, so that the list fuses with the copy.
 {-# INLINE ravelOuterOf #-}
 ravelOuterOf :: (HasCallStack, Vector v, VecElem v a) =>
-                String -> ShapeL -> ShapeL -> (b -> Array v a) -> [b]
-                -> Array v a
-ravelOuterOf name osh sh w as
+                String -> ShapeL -> ShapeL -> [Array v a] -> Array v a
+ravelOuterOf name osh sh as
   | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
   -- The vector instances raise the error of an array of another shape as they
   -- build the vector, and the list instance when the vector's length is forced.
@@ -671,11 +664,10 @@ ravelOuterOf name osh sh w as
                 in  vLength v `seq` A sh' (T st 0 v)
   where sh' = osh ++ sh
         (l, st) = sizeStridesT sh'
-        vec m x = case w x of
-          A s t | s == sh -> (m, sh, t)
-                | otherwise ->
-                    error $ name ++ ": non-conforming inner dimensions: "
-                      ++ show [sh, s]
+        vec m (A s t)
+          | s == sh = (m, sh, t)
+          | otherwise = error $
+              name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
