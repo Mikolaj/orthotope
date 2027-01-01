@@ -379,7 +379,7 @@ test = testGroup "Ranked" $
                                       fromList [3] [1,2,3] :: Array 1 Int])
       concatOuter_4 = assertThrowsWith "4" "concatOuter: empty list"
                                        (concatOuter ([] :: [Array 2 Int]))
-      concatOuter_5 = assertThrowsIn "5" "concatOuter"
+      concatOuter_5 = assertThrowsWith "5" "concatOuter: rank 0 array [[],[]]"
                         (concatOuter [scalar 1, scalar 2 :: Array 0 Int])
       ravel_1 = assertEqual  "1" (fromList [3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                  (ravel $ fromList [3] [a1,a1,a1])

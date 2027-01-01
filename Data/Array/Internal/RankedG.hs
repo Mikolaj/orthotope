@@ -415,7 +415,7 @@ concatOuter :: forall n v a .
                (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
                [Array n v a] -> Array n v a
 concatOuter [] = error "concatOuter: empty list"
-concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
+concatOuter as | natT @n == 0 = error $ "concatOuter: rank 0 array " ++ show shs
                | [a] <- as = a  -- one array: the array itself
                | not $ allSame $ map tail shs =
                  error $ "concatOuter: non-conforming inner dimensions: " ++ show shs
