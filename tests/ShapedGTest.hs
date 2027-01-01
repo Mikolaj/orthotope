@@ -242,8 +242,8 @@ ops =
     , \ a -> obs (SG.ravel (uS a))
     , \ x -> obsD (DG.ravel (uD x)) )
   -- Outer arrays of other layouts than unravel's: at stride -1, at stride 1
-  -- from offset 1 to short of its end, and at stride 2.  Also outer and inner
-  -- arrays of none.
+  -- from offset 1 to short of its end, and at stride 2.  Also the smallest
+  -- result that is copied, and outer and inner arrays of none.
   , ( "ravel of rev [0] of unravel"
     , \ a -> obs (SG.ravel (SG.rev @'[0] (uS a)))
     , \ x -> obsD (DG.rev [0] x) )
@@ -256,6 +256,9 @@ ops =
   , ( "ravel of stride [2] of unravel of reshape [4,3,2]"
     , \ a -> obs (SG.ravel (SG.stride @'[2] (u432 a)))
     , \ x -> obsD (DG.stride [2] (DG.reshape [4,3,2] x)) )
+  , ( "ravel of unravel of [2,1]"
+    , const (obs (SG.ravel u21))
+    , const (obsD (DG.fromList [2,1] (upTo 2) :: DG.Array v a)) )
   , ( "ravel of unravel of [0,3]"
     , const (obs (SG.ravel u03))
     , const (obsD (DG.fromList [0,3] [] :: DG.Array v a)) )
@@ -324,7 +327,10 @@ ops =
         s0 = SG.fromList [] :: SG.Array '[0,3,4] v a
         d1 = DG.fromList [1,3,4] (upTo 12) :: DG.Array v a
         d0 = DG.fromList [0,3,4] [] :: DG.Array v a
-        -- Outer and inner arrays of no elements for ravel.
+        -- For ravel, two arrays of one element, and outer and inner arrays of
+        -- no elements.
+        u21 = SG.unravel (SG.fromList (upTo 2) :: SG.Array '[2,1] v a)
+                :: SG.Array '[2] V.Vector (SG.Array '[1] v a)
         u03 = SG.unravel (SG.fromList [] :: SG.Array '[0,3] v a)
                 :: SG.Array '[0] V.Vector (SG.Array '[3] v a)
         u30 = SG.unravel (SG.fromList [] :: SG.Array '[3,0] v a)

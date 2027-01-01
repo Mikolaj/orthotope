@@ -88,10 +88,10 @@ data LengthMismatch = TooShort Int  -- ^ The list is shorter and has this
 -- constraint that the vector type needs on its elements, such as 'Unbox' for
 -- unboxed vectors, or a class with an instance for every type if it needs none.
 -- 'vConcat' of the empty list must be the empty vector, because concatOuter,
--- ravel, rerank and rerank2 of Shaped arrays may concatenate no vectors when an
--- outer extent is 0.  'vIndex' and 'vUnsafeIndex' should take constant time,
--- because operations such as '==' read every element with them.  'vFold' must
--- be a strict left fold from the first element, because reduce has to be one.
+-- rerank and rerank2 of Shaped arrays may concatenate no vectors when an outer
+-- extent is 0.  'vIndex' and 'vUnsafeIndex' should take constant time, because
+-- operations such as '==' read every element with them.  'vFold' must be a
+-- strict left fold from the first element, because reduce has to be one.
 class Vector v where
   type VecElem v :: Type -> Constraint
   vIndex    :: (VecElem v a) => v a -> Int -> a
@@ -978,29 +978,25 @@ toListT sh a@(T _ _ v)
 -- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
 -- with a consumer's foldr where it is inlined.
 --
--- The elements of a view of rank 1 and extent k.  At stride 1 it is the list
--- of a slice, as in 'toListT', and at any other stride one loop over the
--- axis.  ravel walks its outer array with it.  With 'toListT' instead, the
+-- The elements of a view of rank 1 and positive extent k.  At stride 1 it is
+-- the list of a slice, as in 'toListT', and at any other stride one loop over
+-- the axis.  ravel walks its outer array with it.  With 'toListT' instead, the
 -- code of 'elemsT' is compiled into ravel, which never runs it on the outer
 -- array that unravel returns.  In a client that only calls ravel, on GHC HEAD
 -- 10.1.20261120 (2026-12-18), Dynamic and Ranked ravel then allocated 16 more
 -- bytes a call for each dimension of the inner arrays, and ravel of [400, 500]
 -- Storable Doubles ran 1.3% more instructions.  With the loop at stride 1 too,
--- ravel of large arrays ran up to 8% more.  Without the test for an empty view,
--- ravel of the specialisation benchmark's empty Shaped arrays ran 14 to 19%
--- more a call, on the same compiler and date.
+-- ravel of large arrays ran up to 8% more.
 {-# INLINE toList1T #-}
 toList1T :: (Vector v, VecElem v a) => Int -> T v a -> [a]
-toList1T k (T ss o v)
-  | k == 0 = []
-  | otherwise = case ss of
-      1 : _ -> vToList (wholeOrSliceT o k v)
-      s : _ -> build $ \cons nil ->
-        let go !i !p
-              | i > 0 = vUnsafeWithElem v p (`cons` go (i - 1) (p + s))
-              | otherwise = nil
-        in  go k o
-      [] -> error "toList1T: violated contract: rank 0"
+toList1T k (T ss o v) = case ss of
+  1 : _ -> vToList (wholeOrSliceT o k v)
+  s : _ -> build $ \cons nil ->
+    let go !i !p
+          | i > 0 = vUnsafeWithElem v p (`cons` go (i - 1) (p + s))
+          | otherwise = nil
+    in  go k o
+  [] -> error "toList1T: violated contract: rank 0"
 
 -- Unmaterialized: for the reason given at 'Route'.
 -- | The start and the length of the contiguous slice of its vector that has

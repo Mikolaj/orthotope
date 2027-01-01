@@ -487,6 +487,9 @@ ravelWith :: forall sh s v v' a b .
 ravelWith w (A ta)
   | natT @s == 1, A t <- w (unScalarT ta) =
     A (insertUnitsT 0 1 t)  -- one array: a view of it
+  -- No elements.  The type decides this, and GHC floats the array out as a
+  -- constant, as in concatOuter.
+  | sizeT @(s:sh) == 0 = ta `seq` fromVector vEmpty
   | otherwise = unsafeFromVector $ vUnsafeConcatViewsN (sizeT @(s:sh)) $
                 map (viewOfA . w) $ toList1T (natT @s) ta
 
