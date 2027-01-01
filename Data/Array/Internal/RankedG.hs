@@ -106,7 +106,9 @@ instance (Vector v, Ord a, VecElem v a) => Ord (Array n v a) where
   {-# INLINABLE compare #-}
   -- noinline id s: see DynamicG.
   (A s v) `compare` (A s' v') =
-    compareShapesT s s' <> compareT (noinline id s) v v'
+    compareShapesT s s' <> compareT sh v v'
+    where sh | vLazyElems (values v) = noinline id s
+             | otherwise = s
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array n v a) where
   {-# INLINE pPrintPrec #-}

@@ -117,13 +117,14 @@ instance (Vector v, Ord a, VecElem v a) => Ord (Array v a) where
   -- [400, 500] views took 21% longer, in the benchmark's summing loop
   -- (https://gitlab.haskell.org/ghc/ghc/-/work_items/25349).
   {-# INLINABLE compare #-}
-  -- noinline id s is a call before the walk of the elements.  With no call
-  -- there, the walk's element loop reloaded its bound from the stack at every
-  -- element, and compare of the [400, 500] views runs, window and bcastmid ran
-  -- 10.0% more instructions at Storable elements and 6.3% more at Unboxed ones
-  -- on GHC HEAD 10.1.20261120 (2026-12-21), but not with -fregs-graph.
+  -- At a boxed vector, noinline id s is a call before the walk of the elements.
+  -- Without it, compare of large boxed views that are walked element by element
+  -- ran up to 13.6% more instructions on GHC HEAD 10.1.20261120 (2027-01-01).
+  -- At the other vectors it gained nothing and cost up to 32 instructions.
   (A s v) `compare` (A s' v') =
-    compareShapesT s s' <> compareT (noinline id s) v v'
+    compareShapesT s s' <> compareT sh v v'
+    where sh | vLazyElems (values v) = noinline id s
+             | otherwise = s
 
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
   {-# INLINE pPrintPrec #-}
