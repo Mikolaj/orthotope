@@ -191,6 +191,10 @@ class (Typeable s) => Shape (s :: [Nat]) where
   natsP  :: Proxy s -> [Integer]
   -- | Whether the shape passes the check of 'shapeP'.  It does not fail.
   validP :: Proxy s -> Bool
+  -- | Whether some extent is 0.  It does not fail.  A method that the instances
+  -- unroll, so that GHC decides it if the shape is known.  It cannot decide
+  -- 'elem' over the list of 'shapeP', which is a loop.
+  emptyP :: Proxy s -> Bool
 
 instance Shape '[] where
   {-# INLINE shapeP #-}
@@ -199,9 +203,11 @@ instance Shape '[] where
   sizeP  _ = 1
   natsP  _ = []
   validP _ = True
+  {-# INLINE emptyP #-}
+  emptyP _ = False
 
--- The methods are bound outside the lambda over the proxy, so that a dictionary
--- computes its checked shape, size and validity once.
+-- The methods but 'emptyP' are bound outside the lambda over the proxy, so that
+-- a dictionary computes its checked shape, size and validity once.
 instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
   {-# INLINE shapeP #-}
   shapeP = const sh
@@ -225,6 +231,8 @@ instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
                && not (mulOverflows (fromInteger n) m)
           n = natVal (Proxy :: Proxy n)
           m = sizeP (Proxy :: Proxy s)
+  {-# INLINE emptyP #-}
+  emptyP _ = natVal (Proxy :: Proxy n) == 0 || emptyP (Proxy :: Proxy s)
 
 -- The failure of sizeP.
 sizeError :: Shape s => Integer -> Proxy s -> Int

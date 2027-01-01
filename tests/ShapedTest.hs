@@ -80,6 +80,16 @@ test = testGroup "Shaped" $
         let zs = App.liftA2 (,) a2 (fromList [7 .. 12] :: Array [3,2] Int)
         assertEqual "liftA2" (zip [1,4,2,5,3,6] [7 .. 12]) (toList zs)
         assertEqual "zipWithA" zs (zipWithA (,) a2 (fromList [7 .. 12]))
+      -- An array whose type is empty is still forced by convert and by rnf,
+      -- and rnf forces its strides too.
+      empty_1 = do
+        let bad = fromList [1] :: Array [0,3] Int
+            t = I.T [error "stride: bad", 0] 0 V.empty
+        assertWhnfThrowsIn "convert" "fromList"
+                           (convert bad :: SU.Array [0,3] Int)
+        assertWhnfThrowsIn "rnf" "fromList" (rnf bad)
+        assertWhnfThrowsIn "strides" "stride"
+                           (rnf (SI.A (SG.A t) :: Array [0,3] Int))
       -- Foldable's length and null.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -769,6 +779,7 @@ test = testGroup "Shaped" $
         , testCase "rank_1" rank_1
         , testCase "functor_1" functor_1
         , testCase "applicative_1" applicative_1
+        , testCase "empty_1" empty_1
         , testCase "foldable_1" foldable_1
         , testCase "foldable_2" foldable_2
         , testCase "index_1" index_1
