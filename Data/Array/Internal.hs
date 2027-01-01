@@ -68,6 +68,11 @@ import Data.Proxy
 import Data.Vector.Fusion.Util (Box(..))
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Generic.Mutable as VGM
+#if MIN_VERSION_base(4,15,0)
+import GHC.Exts (noinline)
+#else
+import GHC.Base (noinline)
+#endif
 import GHC.Exts (Constraint, SpecConstrAnnotation(..), build, inline, lazy)
 import GHC.Generics (Generic)
 import GHC.TypeLits (KnownNat, natVal)
@@ -2774,6 +2779,59 @@ normalizeT sh t = let !(l, s) = sizeStridesT sh
 {-# INLINE insertUnitsT #-}
 insertUnitsT :: Int -> Int -> T v a -> T v a
 insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
+
+-- The k rotations, 2 or more, of each subarray of an array of shape sh along
+-- its first dimension.  ish is the shape of the subarrays and sh' that of the
+-- result, which has elements.
+--
+-- Each rotation is two slices of its subarray, and all the slices are copied
+-- once, into the result.  With rerank and ravel of windows instead, a
+-- subarray's elements were copied three times along any dimension but the
+-- first.  On GHC HEAD 10.1.20261019 (2026-10-21), rotate 1 2 of [400, 500]
+-- Doubles then allocated 61 bytes an element, of which the result takes 16, and
+-- ran 11.1 to 11.6 instructions an element at Storable and Unboxed elements.
+{-# INLINE rotateT #-}
+rotateT :: (Vector v, VecElem v a)
+        => Int -> ShapeL -> ShapeL -> ShapeL -> T v a -> T v a
+rotateT _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
+rotateT !k sh (h : t) sh' at@(T _ _ v) =
+  fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 []
+ where
+  l = product sh
+  -- The bang on m is measured.  In Shaped, where the shape is a constant, m is
+  -- one too, and when it was lazy every slice took it apart: rotate 1 2 of
+  -- [400, 500] Doubles ran up to 6% more instructions on GHC HEAD
+  -- 10.1.20261019 (2026-10-23).
+  !m = product t
+  !n = h * m
+  -- noinline, a workaround for an unidentified issue, keeps the case on the
+  -- vector in this path.  Without it, the worker of rotate bound the vector's
+  -- fields at its start and kept them across the rank check's call on every
+  -- path.  On GHC HEAD 10.1.20261019 (2026-10-22), rotate of an empty array,
+  -- and rotate with k = 1, then ran 8 more instructions a call, and rotate
+  -- copying [3, 3] Doubles allocated 24 more bytes a call and ran 30 to 75 more
+  -- instructions.  Applied to (values at) instead of v, noinline made this path
+  -- build the T again to select the vector from it, 32 bytes a call.
+  !w = toVectorT sh (at { values = noinline v })
+  -- Puts the slices of subarray b's rotations in front of acc, from the last
+  -- rotation down to r, and those of every subarray before b in front of them.
+  -- The list is built from its end, and each slice is forced as it is consed.
+  -- The second slice of a rotation is left out if it is empty, and the first
+  -- never is.  Built lazily by a list comprehension, the list cost about 110
+  -- to 140 more bytes a slice, and rotate 1 2 of [3, 3] Doubles 984 to 1240
+  -- more a call, on GHC HEAD 10.1.20261019 (2026-10-22).  There, leaving each
+  -- slice as a thunk cost rotate 1 2 of [400, 3] Doubles 23 to 30% more.  With
+  -- -fspec-constr (2026-10-24), the comprehension cost rotate 1 2 of [3, 3]
+  -- Doubles 992 to 1080 more bytes a call and 13 to 43% more instructions, as
+  -- at -O1.
+  slices !b !r !acc
+    | b < 0 = acc
+    | r == k = slices (b - n) 0 acc
+    | otherwise =
+        let !j = (r `rem` h) * m
+            !s = vUnsafeSlice (b + j) (n - j) w
+        in  if j == 0 then slices b (r + 1) (s : acc)
+            else let !s' = vUnsafeSlice b j w in slices b (r + 1) (s : s' : acc)
 
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the

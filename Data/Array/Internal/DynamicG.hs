@@ -559,7 +559,7 @@ stride ats (A ash at) = length rsh `seq` A rsh (strideT ats at)  -- check now
 -- a view of the array and shares its vector; 'force' copies it out.
 {-# INLINE rotate #-}
 rotate :: (HasCallStack, Vector v, VecElem v a) => Int -> Int -> Array v a -> Array v a
-rotate d k a@(A sh at@T{values = v})
+rotate d k a@(A sh at)
   | d < 0 || d >= rank a =
       error $ "rotate: dimension out of range " ++ show (d, sh)
   | badShape sh' = error $ "rotate: bad shape " ++ show sh'
@@ -571,42 +571,14 @@ rotate d k a@(A sh at@T{values = v})
   -- on GHC HEAD 10.1.20261019 (2026-10-22).
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
   | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
-  -- Each rotation is two slices of its subarray, and all the slices are
-  -- copied once, into the result.  With rerank and ravel of windows instead,
-  -- a subarray's elements were copied three times along any dimension but the
-  -- first.  On GHC HEAD 10.1.20261019 (2026-10-21), rotate 1 2 of [400, 500]
-  -- Doubles then allocated 61 bytes an element, of which the result takes
-  -- 16, and ran 11.1 to 11.6 instructions an element at Storable and Unboxed
-  -- elements.
-  --
-  -- m is forced first.  In Shaped, where the shape is a constant, m is
-  -- one too, and without the seq every slice took it apart: rotate 1 2 of
-  -- [400, 500] Doubles ran up to 6% more instructions on GHC HEAD 10.1.20261019
-  -- (2026-10-23).
-  | otherwise = m `seq` A sh' (fromVectorT sh' $ vUnsafeConcatN (product sh') $
-      slices (product sh - n) 0 [])
+  | otherwise = A sh' $ rotateT k sh ish sh' at
  where
-  -- sh', h and m share one split.  With take d sh and drop d sh instead, the
-  -- call built a thunk of drop d sh and the cons of k before it checked sh',
-  -- and rotate 0 2 of an empty array allocated 32 more bytes a call on GHC HEAD
-  -- 10.1.20261019 (2026-10-22).
+  -- sh' and the arguments of rotateT share one split.  With take d sh and drop
+  -- d sh instead, the call built a thunk of drop d sh and the cons of k before
+  -- it checked sh', and rotate 0 2 of an empty array allocated 32 more bytes a
+  -- call on GHC HEAD 10.1.20261019 (2026-10-22).
   (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
-  h = case ish of
-        e : _ -> e
-        [] -> error "rotate: violated contract: d past the rank"
-  m = product (drop 1 ish)
-  n = h * m
-  -- noinline, a workaround for an unidentified issue, keeps the case on the
-  -- vector in the path that copies.  Without it, the worker bound the vector's
-  -- fields at its start and kept them across the rank check's call on every
-  -- path.  On GHC HEAD 10.1.20261019 (2026-10-22), rotate of an empty array,
-  -- and rotate with k = 1, then ran 8 more instructions a call, and rotate
-  -- copying [3, 3] Doubles allocated 24 more bytes a call and ran 30 to 75 more
-  -- instructions.  Applied to (values at) instead of v, noinline made the path
-  -- that copies build the T again to select the vector from it, 32 bytes a
-  -- call.
-  w = toVectorT sh (at { values = noinline v })
   -- Whether (k + (k + h - 2) `quot` h) * n is past maxBound.  An earlier
   -- version of rotate copied a subarray until it had that many elements, and
   -- with the same limit rotate still fails where that version did.  The number
@@ -614,27 +586,10 @@ rotate d k a@(A sh at@T{values = v})
   -- maxBound only if that is more than half of maxBound, as the documentation
   -- says.  The test cannot overflow: here k >= 2 and h, n >= 1, so (k + h - 2)
   -- `quot` h is (k - 2) `quot` h + 1.
-  tooMany = let q = (k - 2) `quot` h
+  tooMany = let h = head ish
+                n = product ish
+                q = (k - 2) `quot` h
             in  k > maxBound - 1 - q || k + 1 + q > maxBound `quot` n
-  -- Puts the slices of subarray b's rotations in front of acc, from the last
-  -- rotation down to r, and those of every subarray before b in front of them.
-  -- The list is built from its end, and each slice is forced as it is consed.
-  -- The second slice of a rotation is left out if it is empty, and the first
-  -- never is.  Built lazily by a list comprehension, the list cost about 110
-  -- to 140 more bytes a slice, and rotate 1 2 of [3, 3] Doubles 984 to 1240
-  -- more a call, on GHC HEAD 10.1.20261019 (2026-10-22).  There, leaving each
-  -- slice as a thunk cost rotate 1 2 of [400, 3] Doubles 23 to 30% more.  With
-  -- -fspec-constr (2026-10-24), the comprehension cost rotate 1 2 of [3, 3]
-  -- Doubles 992 to 1080 more bytes a call and 13 to 43% more instructions, as
-  -- at -O1.
-  slices !b !r !acc
-    | b < 0 = acc
-    | r == k = slices (b - n) 0 acc
-    | otherwise =
-        let !j = (r `rem` h) * m
-            !s = vUnsafeSlice (b + j) (n - j) w
-        in  if j == 0 then slices b (r + 1) (s : acc)
-            else let !s' = vUnsafeSlice b j w in slices b (r + 1) (s : s' : acc)
 
 -- | Extract a slice of an array.
 -- The first argument is a list of (offset, length) pairs.
