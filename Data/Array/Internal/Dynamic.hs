@@ -77,8 +77,8 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (Axes, None, ReadMode(..), ShapeL, Vector(..),
                             constantT, genericConcatPadN, genericFoldlFrom,
-                            genericMapStrided, genericUnsafeConcatViewsN,
-                            genericUnsafeFillStrided,
+                            genericMapStrided, genericUnsafeConcatN,
+                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, genericZipLoop,
                             genericZipWith, genericZipWith3, genericZipWith4,
                             genericZipWith5, rnfViewT)
@@ -186,10 +186,12 @@ instance Vector V.Vector where
   -- ran fewer.
   {-# INLINE vUnsafeConcatViewsN #-}
   vUnsafeConcatViewsN = genericUnsafeConcatViewsN fillIntoB
-  -- vUnsafeConcatN keeps the default, the concat of the vector package.  With
-  -- genericUnsafeConcatN, on GHC HEAD 10.1.20261120 (2026-12-22), rotate along
-  -- an inner dimension of large arrays ran up to 1.68 times the instructions.
-  -- At that time rotate went through rerank, which concatenated the rotations.
+  -- Here only rotate calls vUnsafeConcatN, with slices of one vector.  With
+  -- the concat of the vector package instead, which traverses the list twice,
+  -- rotate of boxed arrays ran up to 1.10 times the instructions, on GHC HEAD
+  -- 10.1.20261120 (2027-01-01).
+  {-# INLINE vUnsafeConcatN #-}
+  vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = case V.unsafeIndexM v i of Box x -> k x
   {-# INLINE vLazyElems #-}

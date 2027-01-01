@@ -147,13 +147,12 @@ class Vector v where
 
   -- | Concatenate vectors.  The contract is that the count given first, which
   -- every caller already has, is the sum of their lengths.  The default is
-  -- 'vConcat', which needs no count.  The Storable and Unboxed instances
-  -- override it with 'genericUnsafeConcatN', which allocates a buffer of that
-  -- length and copies each vector into it as the list yields it.  That function
-  -- checks the count only by assertions, which an optimised build drops unless
-  -- asserts are kept.  A call that breaks the contract then writes outside the
-  -- result or leaves part of it unwritten, which can corrupt memory.  The boxed
-  -- instance has the default, and its comment says why.
+  -- 'vConcat', which needs no count.  The vector instances override it with
+  -- 'genericUnsafeConcatN', which allocates a buffer of that length and copies
+  -- each vector into it as the list yields it.  That function checks the count
+  -- only by assertions, which an optimised build drops unless asserts are kept.
+  -- A call that breaks the contract then writes outside the result or leaves
+  -- part of it unwritten, which can corrupt memory.
   vUnsafeConcatN :: (VecElem v a) => Int -> [v a] -> v a
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN _ = vConcat
@@ -2073,8 +2072,9 @@ rotateT :: (Vector v, VecElem v a)
         => Int -> ShapeL -> ShapeL -> ShapeL -> T v a -> T v a
 rotateT _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
 rotateT !k sh (h : t) sh' at@(T _ _ v) =
-  fromVectorT sh' $ vUnsafeConcatN (product sh') $ slices (product sh - n) 0 []
+  fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 0 []
  where
+  l = product sh
   !m = product t
   !n = h * m
   -- noinline, so that the case on the vector stays in this path.  Without it,
@@ -2086,14 +2086,19 @@ rotateT !k sh (h : t) sh' at@(T _ _ v) =
   -- The list is built from its end, and each slice is forced as it is consed.
   -- The second slice of a rotation is left out if it is empty, and the first
   -- never is.
-  slices !b !r !acc
+  --
+  -- Rotation r starts at element j of its subarray, and j is n instead of 0
+  -- after a whole turn.  It is stepped, which saves a division for each
+  -- rotation.
+  slices !b !r !j !acc
     | b < 0 = acc
-    | r == k = slices (b - n) 0 acc
+    | r == k = slices (b - n) 0 0 acc
+    | j == n = slices b r 0 acc
+    | j == 0 = let !s = vUnsafeSlice b n w in slices b (r + 1) m (s : acc)
     | otherwise =
-        let !j = (r `rem` h) * m
-            !s = vUnsafeSlice (b + j) (n - j) w
-        in  if j == 0 then slices b (r + 1) (s : acc)
-            else let !s' = vUnsafeSlice b j w in slices b (r + 1) (s : s' : acc)
+        let !s = vUnsafeSlice (b + j) (n - j) w
+            !s' = vUnsafeSlice b j w
+        in  slices b (r + 1) (j + m) (s : s' : acc)
 
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
