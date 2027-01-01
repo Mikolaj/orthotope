@@ -646,7 +646,7 @@ rev a@(A t) | allDistinct rs = A (reverseT rs sh t)
 {-# INLINE reduce #-}
 reduce :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
           (a -> a -> a) -> a -> Array sh v a -> Array '[] v a
-reduce f z a@(A t) = A $ reduceT (shapeL a) f z t
+reduce f z a@(A t) = reduceT A (shapeL a) f z t
 
 -- | Right fold across all elements of an array.
 {-# INLINE foldrA #-}
