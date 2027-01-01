@@ -1161,7 +1161,16 @@ unScalarT (T _ o v) = vUnsafeIndex v o
 -- Make a constant array.
 {-# INLINE constantT #-}
 constantT :: (Vector v, VecElem v a) => ShapeL -> a -> T v a
-constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
+constantT sh x = T (zeroStridesT sh) 0 (vSingleton x)
+
+-- A stride of 0 for each dimension, all evaluated.  'map' would leave a thunk
+-- after the first.  Like map, foldl' fuses with a literal shape.  With a
+-- recursive function, which does not, reshape of a small Dynamic or Ranked view
+-- of one repeated element ran 14 more instructions a call on GHC HEAD
+-- 10.1.20261120 (2027-01-01).
+{-# INLINE zeroStridesT #-}
+zeroStridesT :: ShapeL -> [Int]
+zeroStridesT = foldl' (\ ss _ -> 0 : ss) []
 
 -- | Materialize a strided view in row-major order, with checks.  The arguments
 -- are the axes of the view (a t'Axes', as 'canonicalizeT' returns them), the
@@ -3875,7 +3884,7 @@ badPadding aps ash = error $
 reshapeT :: (Vector v, VecElem v a)
          => ShapeL -> [Int] -> ShapeL -> T v a -> T v a
 reshapeT sh st sh' t@(T ost oo v)
-  | vLength v == 1 = T (map (const 0) sh) 0 v  -- a singleton vector
+  | vLength v == 1 = T (zeroStridesT sh) 0 v  -- a singleton vector
   | Just nst <- simpleReshape ost sh' sh = T nst oo v
   | otherwise = T st 0 $ toVectorT sh' t
 
