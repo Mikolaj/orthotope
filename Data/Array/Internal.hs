@@ -2637,7 +2637,9 @@ toVectorListT sh a@(T _ _ v) = build $ \cons nil ->
 
 -- The slice of the vector at an offset and of a length, or the vector if the
 -- slice is all of it, so that the conversion of a dense array allocates no new
--- header.
+-- header.  A slice as long as the vector starts at 0, but with the test of the
+-- length alone, normalize and reshape of Dynamic and Ranked arrays ran 4 to 6
+-- more instructions a call on GHC HEAD 10.1.20261120 (2027-01-01).
 {-# INLINE wholeOrSliceT #-}
 wholeOrSliceT :: (Vector v, VecElem v a) => Int -> Int -> v a -> v a
 wholeOrSliceT ao l v
@@ -2665,13 +2667,14 @@ routeSliceT sh l t@(T _ _ v) = case routeT sh l t of
 -- The whole vector has a separate arm, so that the consumer is inlined into
 -- both.  With 'wholeOrSliceT' in their place, the two cases would join before
 -- the consumer, and toUnorderedVectorListT of a view of one slice allocated 64
--- more bytes a call, on GHC HEAD 10.1.20261120 (2026-12-17).
+-- more bytes a call, on GHC HEAD 10.1.20261120 (2026-12-17).  A slice as long
+-- as its vector starts at 0, so the length is enough to recognize it.
 {-# INLINE routeSlicesT #-}
 routeSlicesT :: (Vector v, VecElem v a)
              => v a -> Route -> (v a -> b -> b) -> b -> b
 routeSlicesT v route cons nil = case route of
   RSlice ao l
-    | ao == 0 && vLength v == l -> cons v nil
+    | vLength v == l -> cons v nil
     | otherwise -> cons (vUnsafeSlice ao l v) nil
   RRuns axes ao _ -> runSlicesT axes ao v cons nil
   RFill axes ao l ->
