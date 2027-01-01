@@ -216,6 +216,15 @@ fillIntoB !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 5 ax ao v out p
 -- more call.
 {-# SPECIALISE genericUnsafeFillStridedInto
   :: Int -> Axes -> Int -> V.Vector a -> MV.MVector s a -> Int -> ST s () #-}
+-- The same for the fill into a new vector, in a client of an INLINABLE
+-- operation.  GHC follows the calls of such an operation only if it can
+-- specialise them by a dictionary that has methods, and that of an element of a
+-- boxed vector ('None') has none.  Without this rule, on GHC HEAD
+-- 10.1.20261120 (2027-01-01), reshape of a small boxed Shaped array that is
+-- filled ran 1.9 to 2.4 times the instructions in a module that fills no boxed
+-- vector otherwise.
+{-# SPECIALISE genericUnsafeFillStrided
+  :: Int -> Axes -> Int -> Int -> V.Vector a -> V.Vector a #-}
 
 -- Reduce the elements of an array at the indices [i .. hi - 1] to normal form.
 -- The function is recursive, so that its loop is compiled separately.
