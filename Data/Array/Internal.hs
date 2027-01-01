@@ -2561,11 +2561,15 @@ wholeOrSliceT ao l v
   | otherwise = vUnsafeSlice ao l v
 
 -- The slice of the vector that 'toVectorT' returns for the view, if it returns
--- one.  The length given is the size of the view and is above 0.
-{-# INLINE sliceOfT #-}
-sliceOfT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> Maybe (v a)
-sliceOfT sh l t@(T _ _ v) = case routeT sh l t of
-  RSlice ao n -> Just (wholeOrSliceT ao n v)
+-- one.  The length given is the size of the view and is above 0.  The slice is
+-- taken even where it is the whole vector.  With 'wholeOrSliceT' here, the two
+-- cases join before the loop of the zip, and the zips of two to five dense
+-- arrays [3, 3] ran 2 to 11% more instructions, on GHC HEAD 10.1.20261120
+-- (2027-01-01).
+{-# INLINE routeSliceT #-}
+routeSliceT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> Maybe (v a)
+routeSliceT sh l t@(T _ _ v) = case routeT sh l t of
+  RSlice ao n -> Just (vUnsafeSlice ao n v)
   _ -> Nothing
 
 -- INLINE: Route, A3: it takes apart the Route its callers build.
@@ -3276,7 +3280,7 @@ zipWithT sh f t@(T ss _ v) t'@(T _ _ v') =
            | otherwise -> emptyT sh
     (_, _)
       | l <= 0 -> emptyT sh
-      | Just cv <- sliceOfT sh l t, Just cv' <- sliceOfT sh l t' ->
+      | Just cv <- routeSliceT sh l t, Just cv' <- routeSliceT sh l t' ->
           T (snd $ sizeStridesT sh) 0 $ vZipWith f cv cv'
       | otherwise -> T (snd $ sizeStridesT sh) 0 $ vZipWithStrided f sh t t'
   where l = product sh
@@ -3293,9 +3297,9 @@ zipWith3T sh f (T ss _ v) (T _ _ v') (T _ _ v'') |
     vUnsafeWithElem v 0 $ \ x -> vUnsafeWithElem v' 0 $ \ y ->
       vUnsafeWithElem v'' 0 $ \ z -> T ss 0 $ vSingleton $ f x y z
 zipWith3T sh f t t' t''
-  | l > 0, Just v <- sliceOfT sh l t
-  , Just v' <- sliceOfT sh l t'
-  , Just v'' <- sliceOfT sh l t'' =
+  | l > 0, Just v <- routeSliceT sh l t
+  , Just v' <- routeSliceT sh l t'
+  , Just v'' <- routeSliceT sh l t'' =
       fromVectorT sh $ vZipWith3 f v v' v''
   | l > 0 = fromVectorT sh $ vZipWith3Strided f sh t t' t''
   | otherwise = emptyT sh
@@ -3308,10 +3312,10 @@ zipWith4T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d,
              ShapeL -> (a -> b -> c -> d -> e)
              -> T v a -> T v b -> T v c -> T v d -> T v e
 zipWith4T sh f t t' t'' t'''
-  | l > 0, Just v <- sliceOfT sh l t
-  , Just v' <- sliceOfT sh l t'
-  , Just v'' <- sliceOfT sh l t''
-  , Just v''' <- sliceOfT sh l t''' =
+  | l > 0, Just v <- routeSliceT sh l t
+  , Just v' <- routeSliceT sh l t'
+  , Just v'' <- routeSliceT sh l t''
+  , Just v''' <- routeSliceT sh l t''' =
       T (snd $ sizeStridesT sh) 0 $ vZipWith4 f v v' v'' v'''
   | l > 0 = T (snd $ sizeStridesT sh) 0 $ vZipWith4Strided f sh t t' t'' t'''
   | otherwise = emptyT sh
@@ -3324,11 +3328,11 @@ zipWith5T :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d,
              ShapeL -> (a -> b -> c -> d -> e -> f)
              -> T v a -> T v b -> T v c -> T v d -> T v e -> T v f
 zipWith5T sh f t t' t'' t''' t''''
-  | l > 0, Just v <- sliceOfT sh l t
-  , Just v' <- sliceOfT sh l t'
-  , Just v'' <- sliceOfT sh l t''
-  , Just v''' <- sliceOfT sh l t'''
-  , Just v'''' <- sliceOfT sh l t'''' =
+  | l > 0, Just v <- routeSliceT sh l t
+  , Just v' <- routeSliceT sh l t'
+  , Just v'' <- routeSliceT sh l t''
+  , Just v''' <- routeSliceT sh l t'''
+  , Just v'''' <- routeSliceT sh l t'''' =
       T (snd $ sizeStridesT sh) 0 $ vZipWith5 f v v' v'' v''' v''''
   | l > 0 =
       T (snd $ sizeStridesT sh) 0 $ vZipWith5Strided f sh t t' t'' t''' t''''
