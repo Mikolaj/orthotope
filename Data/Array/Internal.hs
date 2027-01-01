@@ -481,11 +481,14 @@ badShape = go 1
 
 -- The sum of non-negative extents, or -1 if it is past 'maxBound' and would
 -- wrap.
+-- INLINE: its foldr fuses with the list that the caller builds.
+{-# INLINE sumExtents #-}
 sumExtents :: [Int] -> Int
 sumExtents ss =
   foldr (\ s k !n -> if n > maxBound - s then -1 else k (n + s)) id ss 0
 
 -- Whether non-negative extents sum past 'maxBound'.
+{-# INLINE sumOverflows #-}
 sumOverflows :: [Int] -> Bool
 sumOverflows ss = sumExtents ss < 0
 
