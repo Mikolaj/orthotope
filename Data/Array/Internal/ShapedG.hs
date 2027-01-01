@@ -706,13 +706,8 @@ broadcast :: forall ds sh' sh v a .
               Broadcast ds sh sh',
               Vector v, VecElem v a) =>
              Array sh v a -> Array sh' v a
-broadcast a = sizeT @sh' `seq`  -- the result's size checked now; see natT
-              stretch' bc $
-              reshape' rsh sh a
-  where sh' = shapeP (Proxy :: Proxy sh')
-        sh = shapeP (Proxy :: Proxy sh)
-        rsh = [ if b then 1 else s | (s, b) <- zip sh' bc ]
-        bc = broadcasting @ds @sh @sh'
+broadcast (A t) = sizeT @sh' `seq`  -- the result's size checked now; see natT
+                 A (broadcastT (broadcasting @ds @sh @sh') t)
 
 -- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or does not have the array's rank.  With
