@@ -558,7 +558,6 @@ rotate :: forall d k sh v a .
            Vector v, VecElem v a, Shape sh,
            d + 1 <= Rank sh, Shape (Take d sh ++ (k ': Drop d sh))) =>
           Array sh v a -> Array (Take d sh ++ (k ': Drop d sh)) v a
--- Through DynamicG's rotate, like RankedG's.
 rotate a@(A t) =
   -- the result's size checked now; see natT
   sizeT @(Take d sh ++ (k ': Drop d sh)) `seq`

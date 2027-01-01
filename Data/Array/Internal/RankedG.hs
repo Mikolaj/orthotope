@@ -556,24 +556,41 @@ rotate :: forall d p v a.
           1 <= p  -- d is a dimension of the array
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
--- Through DynamicG's rotate, as a workaround: see the original
--- definition below.
-rotate k (A sh t) = case DG.rotate (natT @d) k (DG.A sh t) of
-  DG.A sh' t' -> A sh' t'
+-- This repeats the guards of DynamicG's rotate, but for the test of the
+-- dimension, which the types check.  When it called that rotate instead, rotate
+-- of a small Ranked array ran 35 to 40 more instructions a call on GHC HEAD
+-- 10.1.20261120 (2027-01-01).
+rotate k (A sh at)
+  | badShape sh' = error $ "rotate: bad shape " ++ show sh'
+  | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
+  | k == 1 = A sh' (insertUnitsT d 1 at)  -- one rotation: a view of the array
+  -- Along a dimension of stride 0 every rotation equals the array, so the
+  -- result is a view, as with k = 1.
+  | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
+  | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
+  | otherwise = A sh' $ rotateT k sh ish sh' at
+ where
+  d = natT @d
+  (osh, ish) = splitAt d sh
+  sh' = osh ++ k : ish
+  -- The limit of DynamicG's rotate; see there.
+  tooMany = let h = head ish
+                n = product ish
+                q = (k - 2) `quot` h
+            in  k > maxBound - 1 - q || k + 1 + q > maxBound `quot` n
 
--- The original definition of 'rotate' is an example of how to use the type
--- safety of the ranked operations:
--- the types check the ranks of every step but the view of the windows,
--- built by hand.  The 'rotate' above calls DynamicG's instead, as a
--- workaround.  GHC specialises a function on every type argument that
--- occurs in its constraints, and the constraints of this definition mention
--- the ranks.  When it was INLINABLE and called from code polymorphic in
--- the vector type, GHC specialised it once per rank pair and left the
--- vector operations as dictionary calls.  That specialisation has no
--- unfolding (https://gitlab.haskell.org/ghc/ghc/-/work_items/23050), so
--- callers specialised later on the vector type could not specialise it
--- further.  'DG.rotate' takes the dimension as an 'Int', so no rank occurs in
--- its constraints.
+-- The original definition of 'rotate' is an example of how to use the
+-- type safety of the ranked operations: the types check the ranks of
+-- every step but the view of the windows, built by hand.  It is not
+-- used.  GHC specialises a function on every type argument that occurs
+-- in its constraints, and the constraints of this definition mention the
+-- ranks.  When it was INLINABLE and called from code polymorphic in the
+-- vector type, GHC specialised it once per rank pair and left the vector
+-- operations as dictionary calls.  That specialisation has no unfolding
+-- (https://gitlab.haskell.org/ghc/ghc/-/work_items/23050), so callers
+-- specialised later on the vector type could not specialise it further.  Of the
+-- ranks, only the dimension has a KnownNat constraint in the 'rotate' above,
+-- which is INLINE.
 --
 -- rotate :: forall d p v a.
 --           (HasCallStack, KnownNat p, KnownNat d,
