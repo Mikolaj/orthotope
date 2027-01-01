@@ -78,7 +78,6 @@ calls unwrap =
                               , route I.routeT vector built)
     , ("Route", "routeSlicesT", route I.routeT slices id
                               , route I.routeT slices built)
-    , ("Route", "routeFoldT", route I.routeT fold id, route I.routeT fold built)
     , ("Route", "routePartsT", route I.routeT parts id
                              , route I.routeT parts built)
     , ("Range", "readRangeT", readRange id, readRange built)
@@ -92,6 +91,7 @@ calls unwrap =
     , ("Axes", "routeOfT", axesRouteOf id, axesRouteOf built)
     , ("Axes", "runSlicesT", runSlices id, runSlices built)
     , ("Axes", "elemsT", elems id, elems built)
+    , ("Axes", "positionsT", positions id, positions built)
     , ("Axes", "fillStrided", fill I.fillStrided id
                             , fill I.fillStrided built)
     , ("Axes", "vUnsafeFillStrided", fill I.vUnsafeFillStrided id
@@ -132,11 +132,6 @@ vector v r = I.vLength (I.routeVectorT v r)
 {-# INLINE slices #-}
 slices :: (I.Vector v, I.VecElem v Double) => v Double -> I.Route -> Int
 slices v r = I.routeSlicesT v r (\ s k -> I.vLength s + k) 0
-
--- INLINE: Route, A3: see route.
-{-# INLINE fold #-}
-fold :: (I.Vector v, I.VecElem v Double) => v Double -> I.Route -> Int
-fold v r = I.routeFoldT v r (\ s k -> I.vLength s + k) (\ _ k -> k + 1) 0
 
 -- INLINE: Route, A3: see route.
 {-# INLINE parts #-}
@@ -225,6 +220,12 @@ elems :: (I.Vector v, I.VecElem v Double)
       => (I.Axes -> I.Axes) -> DG.Array v Double -> Int
 elems b (DG.A sh t@(I.T _ o v)) =
   I.elemsT True (b $! axesOf sh t) o v (\ _ k -> k + 1) 0
+
+-- INLINE: Axes, A3: see route.
+{-# INLINE positions #-}
+positions :: (I.Axes -> I.Axes) -> DG.Array v Double -> Int
+positions b (DG.A sh t@(I.T _ o _)) =
+  I.positionsT (b $! axesOf sh t) o (\ p k -> p + k) 0
 
 -- INLINE: Axes, A3: see route.
 {-# INLINE fill #-}

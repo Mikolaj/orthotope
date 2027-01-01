@@ -2369,10 +2369,11 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 -- the odometer would be stepped at the end of every row, out of line, and
 -- would allocate one of its levels each time.  On GHC HEAD 10.1.20261120
 -- (2026-12-17), Storable sumA of the specialisation benchmark's large view of
--- rows of 2 elements at stride 2 (sumA.stride2) then ran 30398 instructions a
--- call and allocated 20256 bytes, instead of 10483 and 256.  Storable toList of
--- its large view in windows of two (toList.stride2.rank3), with two outer axes,
--- ran 81960 and allocated 60064, instead of 47171 and 20144 (2026-12-20).
+-- rows of 2 elements at stride 2 (sumA.stride2), which used this walk at the
+-- time, then ran 30398 instructions a call and allocated 20256 bytes, instead
+-- of 10483 and 256.  Storable toList of its large view in windows of two
+-- (toList.stride2.rank3), with two outer axes, ran 81960 and allocated 60064,
+-- instead of 47171 and 20144 (2026-12-20).
 --
 -- The arms of one outer axis and of none both call 'rowsUnder', a join
 -- point with the one loop.  Bound above the case, the loop was a function
@@ -2384,10 +2385,9 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 -- outer axes is matched before the axis at its head.  It is True for most
 -- callers: with the axis first, toList and reduce of small views of one
 -- outer axis ran up to 4 more instructions a call, on GHC HEAD 10.1.20261120
--- (2026-12-20).  It is False for 'routeFoldT', because with the tail first,
--- productA of one long row of boxed elements ran 3 more instructions an
--- element, and for 'rnfViewT'.  The flag is tested before the tail is matched,
--- so that the tail is evaluated first only if the flag is True.
+-- (2026-12-20).  It is False for 'rnfViewT'.  The flag is tested before the
+-- tail is matched, so that the tail is evaluated first only if the flag is
+-- True.
 --
 -- The odometer deliberately has no bang in 'rows'.  With one, allSameA, which
 -- used this walk then, ran 3 more instructions an element on one long row of
@@ -2396,14 +2396,15 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 --
 -- Four other forms were measured on the same compiler (2026-12-20) and not
 -- kept.  One loop for every view sums one long row in up to 1.5 times the
--- instructions.  Without a separate arm for one outer axis, small views of
--- one ran up to 12% more.  With the odometer held by a closure made for each
--- block of rows instead of passed to 'rows', traverseA allocated 72 more bytes
--- a block.  Computing the start of the next row from the cursor at the end of
--- the last one leaves one value less live in the loop over elements, but a
--- fold strict in its second argument then no longer folds the later rows first
--- ('foldrT').  With that, foldrA of a transposed [400, 500] Storable array ran
--- 2.2 times the instructions and allocated 16 more bytes an element.
+-- instructions.  Without a separate arm for one outer axis, small views of one
+-- ran up to 12% more.  With the odometer held by a closure made for each block
+-- of rows instead of passed to 'rows', traverseA allocated 72 more bytes a
+-- block.  Computing the start of the next row from the cursor at the end of the
+-- last one, as 'positionsT' does, leaves one value less live in the loop over
+-- elements, but a fold strict in its second argument then no longer folds the
+-- later rows first ('foldrT').  With that, foldrA of a transposed [400, 500]
+-- Storable array ran 2.2 times the instructions and allocated 16 more bytes an
+-- element.
 {-# INLINE elemsT #-}
 elemsT :: forall v a b. (Vector v, VecElem v a)
        => Bool -> Axes -> Int -> v a -> (a -> b -> b) -> b -> b
@@ -2433,6 +2434,46 @@ elemsT tailFirst (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
                 in  go n o
             | otherwise = nil
       in  rows so d start
+
+-- The positions in its vector of the elements of a non-empty canonical view in
+-- row-major order.  The step receives each position as the walk reaches it.
+-- This is how 'foldNumT' reads a view that no slice serves.
+--
+-- It is the walk of 'elemsT' but for the start of a row, which is computed
+-- from the position at which the row before it ends.  So the loop over the
+-- elements keeps one variable less.  With 'elemsT' instead, sumA of large views
+-- of rows of two elements at stride 2 ran 5% more instructions, and sumA and
+-- productA of small views up to 6% more, on GHC HEAD 10.1.20261120
+-- (2027-01-01).  The step between the rows is computed only for a view that has
+-- an outer axis.
+--
+-- INLINE [0] instead of INLINE, for the reason at 'foldRows1T'.
+{-# INLINE [0] positionsT #-}
+positionsT :: Axes -> Int -> (Int -> b -> b) -> b -> b
+positionsT (Axes t n (InnerFirst outerAxes)) !start step nil =
+  case outerAxes of
+    [] -> rowsUnder 0 1
+    [Axis so d] -> rowsUnder (so - n * t) d
+    Axis so d : above ->
+      let !skip = so - n * t
+          rows !j !p0 outer =
+            let go !i !p
+                  | i > 0 = step p (go (i - 1) (p + t))
+                  | j > 1 = rows (j - 1) (p + skip) outer
+                  | otherwise = case stepOdometer outer of
+                      OdoDone -> nil
+                      next@(OdoLevel o _ _ _) -> rows d o next
+            in  go n p0
+      in  rows d start (odometerT start above)
+  where
+    rowsUnder !skip !d =
+      let rows !j !p0 =
+            let go !i !p
+                  | i > 0 = step p (go (i - 1) (p + t))
+                  | j > 1 = rows (j - 1) (p + skip)
+                  | otherwise = nil
+            in  go n p0
+      in  rows (d :: Int) start
 
 -- The offsets of the positions of a counter axis under the axes outside it,
 -- in row-major order, each passed to the step when the walk reaches it.  The
@@ -3077,23 +3118,6 @@ toUnorderedVectorListT sh a@(T _ _ v) = build $ \cons nil ->
   -- 'toVectorListT'.
   if l == 0 then nil else routeSlicesT v (unorderedRouteT sh l a) cons nil
   where !l = product sh
-
--- INLINE: Route, A3: it takes apart the Route its callers build.
---
--- The parts of the vector that a route reads, folded right by a cons for a
--- slice and a cons for an element.  On 'RFill' the elements are walked one by
--- one ('elemsT') instead of filled, so that the view is not allocated.  The
--- folds of 'sumT' and 'productT' use this.  On stride 2 of 200000 Doubles,
--- on GHC HEAD, the folds through this took 0.48 to 0.63 of the fill's time.
--- 'toListT', 'reduceT' and 'rnfViewT' dispatch separately.  With this function
--- the first two took the same time and allocated 64 and 40 more bytes a call,
--- and 'rnfViewT' took 1.10 of its time.
-{-# INLINE routeFoldT #-}
-routeFoldT :: (Vector v, VecElem v a)
-           => v a -> Route -> (v a -> b -> b) -> (a -> b -> b) -> b -> b
-routeFoldT v route onSlice onElem nil = case route of
-  RFill axes ao _ -> elemsT False axes ao v onElem nil
-  _ -> routeSlicesT v route onSlice nil
 
 -- Convert to one vector holding all the elements, not necessarily in the right
 -- order.  It dispatches as 'toUnorderedVectorListT' does and builds the vector
@@ -3894,10 +3918,11 @@ foldNumT op vop z sh t@(T _ _ v)
       RRuns (Axes 1 m (InnerFirst (Axis 0 n : outer))) o _ ->
         runSlicesT (Axes 1 m (InnerFirst outer)) o v
           (\ s k !acc -> let !y = vop s in k (applyN n (`op` y) acc)) id z
-      RRuns axes@(Axes _ n _) o l'
+      RRuns axes@(Axes _ n _) o _
         | runOutOfLineT v n ->
           runSlicesT axes o v (\ s k !acc -> k (foldSlice acc s)) id z
-        | otherwise -> fold (RRuns axes o l')
+        | otherwise ->
+          runSlicesT axes o v (\ s k !acc -> k (acc `op` vop s)) id z
       RSlice o l'
         -- A slice has a separate arm, as in 'routeSlicesT'.  Inline, the
         -- loop over a boxed slice of 32 to 150 elements ran 5 to 13% more
@@ -3906,15 +3931,15 @@ foldNumT op vop z sh t@(T _ _ v)
         | o == 0 && vLength v == l' -> vop v
         | runOutOfLineT v l' -> foldSlice z (vUnsafeSlice o l' v)
         | otherwise -> vop (vUnsafeSlice o l' v)
-      RFill axes o l' -> fold (RFill axes o l')
+      RFill axes o _ ->
+        positionsT axes o
+                   (\ p k !acc -> vUnsafeWithElem v p (\ x -> k (acc `op` x)))
+                   id z
   where !l = product sh
         -- Out of line, for the reason given at 'runOutOfLineT'.
         {-# NOINLINE foldSlice #-}
         foldSlice :: a -> v a -> a
         foldSlice !acc s = acc `op` vop s
-        {-# INLINE fold #-}
-        fold route = routeFoldT v route
-          (\ s k !acc -> k (acc `op` vop s)) (\ x k !acc -> k (acc `op` x)) id z
 
 -- Note: assumes max is commutative&associative.  A view that is not one slice
 -- is folded by max from its first element, which starts the accumulator, a
