@@ -2705,11 +2705,16 @@ routeLongPartsT route long stepLong step stepElem nil = case route of
 -- ('genericUnsafeFillStrided').  On 200000 boxed Doubles that took 0.36 to 0.46
 -- of the slice list's time in runs of 5 to 16, and the same time from runs of
 -- 1000 on.
+--
+-- The T is taken apart after the test for an empty array.  With its pattern in
+-- the function's head, a client took the array apart first, and toVector of an
+-- empty Shaped array ran 58 more instructions a call on GHC HEAD 10.1.20261120
+-- (2027-01-01).
 {-# INLINE toVectorT #-}
 toVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
-toVectorT sh a@(T _ _ v)
+toVectorT sh a
   | l == 0 = vEmpty
-  | otherwise = routeVectorT v (routeT sh l a)
+  | T _ _ v <- a = routeVectorT v (routeT sh l a)
   where !l = product sh
 
 -- 'toVectorT' given the size of the array, which 'normalizeT' computes together
@@ -2717,6 +2722,11 @@ toVectorT sh a@(T _ _ v)
 -- HEAD 10.1.20261120 (2026-12-16), the specialisation benchmark's Shaped iota
 -- of strided boxed arrays, empty and [3, 3], ran 1 to 2.2 more instructions a
 -- call.
+--
+-- The T is taken apart in the function's head, unlike in toVectorT.  With the
+-- order of toVectorT, Shaped normalize of small Storable and Unboxed arrays ran
+-- 1 or 2 more instructions a call, though 53 fewer if they were empty
+-- (2027-01-01).
 {-# INLINE sizedVectorT #-}
 sizedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
 sizedVectorT sh !l a@(T _ _ v)
@@ -2777,12 +2787,13 @@ forceT sh t = let !(l, s) = sizeStridesT sh
               in  T s 0 v
 
 -- The vector of 'forceT', given the shape and the size of the array, which
--- 'updateT' updates in place.
+-- 'updateT' updates in place.  The T is taken apart after the test for an empty
+-- array, as in 'toVectorT'.
 {-# INLINE forcedVectorT #-}
 forcedVectorT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> v a
-forcedVectorT sh !l t@(T _ _ v)
+forcedVectorT sh !l t
   | l == 0 = vEmpty
-  | otherwise = case routeT sh l t of
+  | T _ _ v <- t = case routeT sh l t of
       RSlice ao n -> vForce (wholeOrSliceT ao n v)
       route -> routeVectorT v route
 
@@ -4183,9 +4194,13 @@ allT sh p t@(T _ _ v) =
 -- names the list twice, dense views ran up to 1.43 times the instructions
 -- and allocated about 220 more bytes an update on GHC HEAD 10.1.20261019
 -- (2026-10-23).
+--
+-- The T is matched here, before 'forcedVectorT' tests for an empty array.
+-- Without the pattern, 2000 updates of a large Shaped array ran one more
+-- instruction an update on GHC HEAD 10.1.20261120 (2027-01-01).
 {-# INLINE updateT #-}
 updateT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [([Int], a)] -> T v a
-updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
+updateT sh t@(T _ _ _) us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
   where -- With the size and strides left lazy, on GHC HEAD 10.1.20261120
         -- (2026-12-30) the specialisation benchmark's update of one element of
         -- a small Shaped array ran 11 to 22% more instructions a call.
