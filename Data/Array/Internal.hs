@@ -297,7 +297,7 @@ class Vector v where
   -- its vector type is in 'Data.Vector.Generic.Vector'.
   vUnsafeFillStrided :: (VecElem v a) => Axes -> Int -> Int -> v a -> v a
   {-# INLINABLE vUnsafeFillStrided #-}
-  vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT True axes ao v (:) [])
+  vUnsafeFillStrided axes !ao l !v = vFromListN l (elemsT axes ao v (:) [])
 
   -- | Concatenate vectors.  The contract is that the count given first, which
   -- every caller already has, is the sum of their lengths.  The default is
@@ -624,7 +624,7 @@ rnfViewT sh t@(T _ _ v) = case readRangeT sh t of
         outerOffsetsT outer o (\ p rest -> vRnfSlice p n v `seq` rest) ()
       | otherwise ->
         runSlicesT axes o v (\ s rest -> foldr elemRnf rest (vToList s)) ()
-    (axes, o) -> elemsT False axes o v elemRnf ()
+    (axes, o) -> elemsT axes o v elemRnf ()
   where elemRnf x z = rnf x `seq` z
 
 -- | The shape of an array is a list of its dimensions.
@@ -925,7 +925,7 @@ toListT sh a@(T _ _ v)
         | otherwise -> vToList (vUnsafeSlice ao l v)
       RRuns axes ao _ -> build $ \cons nil ->
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
-      RFill axes ao _ -> build $ \cons nil -> elemsT True axes ao v cons nil
+      RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
   where !l = product sh
 
 -- INLINE: F1, directly fusing: its list is a build, which fold/build fuses
@@ -2381,13 +2381,9 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 -- 'reduceT'.  A loop in each arm compiled the walk again in every polymorphic
 -- consumer.
 --
--- The flag, a constant at every caller, says whether the tail of the list of
--- outer axes is matched before the axis at its head.  It is True for most
--- callers: with the axis first, toList and reduce of small views of one
--- outer axis ran up to 4 more instructions a call, on GHC HEAD 10.1.20261120
--- (2026-12-20).  It is False for 'rnfViewT'.  The flag is tested before the
--- tail is matched, so that the tail is evaluated first only if the flag is
--- True.
+-- The tail of the list of outer axes is matched before the axis at its head.
+-- With the axis first, toList and reduce of small views of one outer axis ran
+-- up to 4 more instructions a call, on GHC HEAD 10.1.20261120 (2026-12-20).
 --
 -- The odometer deliberately has no bang in 'rows'.  With one, allSameA, which
 -- used this walk then, ran 3 more instructions an element on one long row of
@@ -2407,13 +2403,12 @@ runSlicesT (Axes _ n (InnerFirst outerAxes)) !start !v cons nil =
 -- element.
 {-# INLINE elemsT #-}
 elemsT :: forall v a b. (Vector v, VecElem v a)
-       => Bool -> Axes -> Int -> v a -> (a -> b -> b) -> b -> b
-elemsT tailFirst (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
+       => Axes -> Int -> v a -> (a -> b -> b) -> b -> b
+elemsT (Axes t n (InnerFirst outerAxes)) !start !v cons nil =
   case outerAxes of
     [] -> rowsUnder 0 1
-    axis : above | tailFirst, [] <- above, Axis so d <- axis -> rowsUnder so d
-    [Axis so d] -> rowsUnder so d
-    Axis so d : above ->
+    [axis] | Axis so d <- axis -> rowsUnder so d
+    axis : above | Axis so d <- axis ->
       let rows !j !o outer
             | j > 0 =
                 let go !i !p
@@ -3487,7 +3482,7 @@ reduceT sh f !z a@(T _ _ v)
               [axis]
                 | not (longRowT n) ->
                   foldl' f z (build $ \cons nil ->
-                    elemsT True (Axes t n (InnerFirst [axis])) ao v cons nil)
+                    elemsT (Axes t n (InnerFirst [axis])) ao v cons nil)
                 | not (vLazyElems v), Axis s d <- axis ->
                   let rowsIn !j !o !acc
                         | j > (0 :: Int) =
