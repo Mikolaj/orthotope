@@ -748,9 +748,9 @@ foldPartsT c e elemWith goWith long goLong s x@(T _ _ vx) y@(T _ _ vy)
   | l == 0 = e
   | strides x == strides y =
       if 0 `notElem` strides x
-      then routeLongPartsT (routeT s l x) (long vx) partLong part elemPart e
+      then parts (long vx) (routeT s l x)
       else let (_, rs, x') = dropBroadcastT s x
-           in  routePartsT (routeT rs (product rs) x') part elemPart e
+           in  parts (const False) (routeT rs (product rs) x')
   | otherwise = case (routeT s l x, routeT s l y) of
       (RSlice ox _, RSlice oy _) -> go ox oy l
       (RSlice ox _, ry) ->
@@ -772,9 +772,27 @@ foldPartsT c e elemWith goWith long goLong s x@(T _ _ vx) y@(T _ _ vy)
     !l = product s
     !d = offset y - offset x
     go = goWith vx vy
-    part p n rest = go p (p + d) n `c` rest
-    partLong p n rest = goLong vx vy p (p + d) n `c` rest
-    elemPart p rest = elemAt vx vy p (p + d) `c` rest
+    {-# INLINE parts #-}
+    parts isLong route = case route of
+      RSlice p n -> go p (p + d) n
+      RRuns axes ao n -> walk isLong (RRuns axes) ao n
+      RFill axes ao n -> walk isLong (RFill axes) ao n
+    -- Both views are read by one index, from slices of their vectors in which
+    -- they start at the lesser of the two offsets.  With an index for each, on
+    -- GHC HEAD 10.1.20261120 (2027-01-01), == and compare of large views that
+    -- are walked element by element ran 8 to 22% more instructions.  Two views
+    -- that are one slice do not come here, because slicing the vectors first
+    -- cost a call on them up to 30 instructions.
+    {-# INLINE walk #-}
+    walk isLong route ao n =
+      let m = min 0 d
+          u = from (- m) vx
+          w = from (d - m) vy
+      in  routeLongPartsT (route (ao + m) n) isLong
+                          (\p k rest -> goLong u w p p k `c` rest)
+                          (\p k rest -> goWith u w p p k `c` rest)
+                          (\p rest -> elemAt u w p p `c` rest) e
+    from k v = vUnsafeSlice k (vLength v - k) v
     elemAt u w p q = elemWith (vUnsafeIndex u p) (vUnsafeIndex w q)
 
 -- INLINE: on GHC HEAD 10.1.20261120 (2026-12-20), INLINABLE like 'equalT',
