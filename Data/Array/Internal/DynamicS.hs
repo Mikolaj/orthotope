@@ -53,6 +53,7 @@ import Data.Coerce (coerce)
 import Data.Data (Data)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as MV
+import Foreign.ForeignPtr (castForeignPtr)
 import Foreign.Storable (sizeOf)
 import GHC.Exts (build)
 import GHC.Generics (Generic)
@@ -226,6 +227,13 @@ fillIntoS :: Unbox a
           => Axes -> Int -> Int -> V.Vector a -> MV.MVector s a -> Int
           -> ST s ()
 fillIntoS !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 16 ax ao v out p
+
+-- 'V.unsafeCast' between element types of one size, which keeps the
+-- length.  'V.unsafeCast' computes it as (n * size) `div` size, which no
+-- compiler may cancel, because the product wraps at a large n.
+sameSize :: V.Vector a -> V.Vector b
+sameSize v = case V.unsafeToForeignPtr0 v of
+  (fp, n) -> V.unsafeFromForeignPtr0 (castForeignPtr fp) n
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
@@ -653,6 +661,6 @@ bitcastT (T ss o v)
   | sza /= szb || sza == 0
   = error $ "bitcast: the types must have the same, nonzero size. "
             ++ show (sza, szb)
-  | otherwise = T ss o (V.unsafeCast v)
+  | otherwise = T ss o (sameSize v)
   where sza = sizeOf (undefined :: a)
         szb = sizeOf (undefined :: b)
