@@ -953,15 +953,22 @@ sizeStridesT = foldr step (1, [])
 -- A slice is taken even of the whole vector.  With 'wholeOrSliceT', a
 -- consumer's loop is compiled for each of its two outcomes, and on the same
 -- compiler (2026-12-28) toList and foldrA of small arrays ran up to 14 more
--- instructions a call.  A whole boxed vector has a separate arm, because the
--- sum of the list of its slice ran one more instruction an element.
+-- instructions a call.
+--
+-- A boxed slice from 0 on has a separate arm.  In Dynamic and Ranked, the sum
+-- of the list of another slice runs one more instruction an element, because
+-- its loop stores the start of the slice on the stack at each element, and a
+-- slice from 0 starts where the vector does, which is on the stack already.
+-- When the arm was for the whole vector, the walks of the other views had to
+-- keep its length, and lists of small boxed arrays ran 1 to 7 more instructions
+-- a call (2027-01-01).
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
 toListT sh a@(T _ _ v)
   | l == 0 = []
   | otherwise = case routeT sh l a of
       RSlice ao _
-        | vLazyElems v, vLength v == l -> vToList v
+        | vLazyElems v, ao == 0 -> vToList (vUnsafeSlice 0 l v)
         | otherwise -> vToList (vUnsafeSlice ao l v)
       RRuns axes ao _ -> build $ \cons nil ->
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
