@@ -895,7 +895,12 @@ unScalarT (T _ o v) = vUnsafeIndex v o
 -- Make a constant array.
 {-# INLINE constantT #-}
 constantT :: (Vector v, VecElem v a) => ShapeL -> a -> T v a
-constantT sh x = T (map (const 0) sh) 0 (vSingleton x)
+constantT sh x = T (zeroStridesT sh) 0 (vSingleton x)
+
+-- A stride of 0 for each dimension, evaluated.
+zeroStridesT :: ShapeL -> [Int]
+zeroStridesT [] = []
+zeroStridesT (_ : sh) = let !ss = zeroStridesT sh in 0 : ss
 
 -- | Materialize a strided view in row-major order, with checks.  The arguments
 -- are the axes of the view (a t'Axes', as 'canonicalizeT' returns them), the

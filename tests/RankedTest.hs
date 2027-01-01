@@ -41,7 +41,7 @@ import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (Assertion, assertEqual)
 import Text.Read (readMaybe)
 import Views (Owns(..), assertCalledFrom, assertOrdAsG, assertThrowsIn,
-              assertThrowsWith)
+              assertThrowsWith, assertWhnfThrowsIn)
 
 test :: Test
 test = testGroup "Ranked" $
@@ -64,6 +64,15 @@ test = testGroup "Ranked" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
+      -- x <$ replaces every element by x, which it does not evaluate, and it
+      -- forces the array.
+      functor_1 = do
+        assertEqual "view" (fromList [3,2] (replicate 6 'x')) ('x' <$ a2)
+        assertEqual "empty" (fromList [0,3] "")
+                    ('x' <$ (fromList [0,3] [] :: Array 2 Int))
+        assertEqual "lazy" () (((undefined :: Int) <$ a2) `seq` ())
+        assertWhnfThrowsIn "forced" "reshape"
+                           (() <$ (reshape [5] a1 :: Array 1 Int))
       -- Foldable's length and null.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -750,6 +759,7 @@ test = testGroup "Ranked" $
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
+        , testCase "functor_1" functor_1
         , testCase "foldable_1" foldable_1
         , testCase "foldable_2" foldable_2
         , testCase "rank_3" rank_3

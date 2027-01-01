@@ -76,7 +76,7 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (Axes, None, ReadMode(..), ShapeL, Vector(..),
-                            genericConcatPadN, genericFoldlFrom,
+                            constantT, genericConcatPadN, genericFoldlFrom,
                             genericMapStrided, genericUnsafeConcatViewsN,
                             genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, genericZipLoop,
@@ -374,6 +374,10 @@ mapA f = A . G.mapA f . unA
 
 instance Functor Array where
   fmap = mapA
+  -- A view that repeats one element, as constant builds it, while the default
+  -- maps over every element.  The array is forced, as by the default.
+  {-# INLINE (<$) #-}
+  x <$ A (G.A sh _) = A (G.A sh (constantT sh x))
 
 instance Foldable Array where
   foldr = foldrA

@@ -60,7 +60,7 @@ import GHC.Stack (HasCallStack)
 import GHC.TypeLits (KnownNat, type (+), type (<=))
 import Test.QuickCheck hiding (generate)
 
-import Data.Array.Internal (ShapeL, Vector(..), rnfViewT)
+import Data.Array.Internal (ShapeL, Vector(..), constantT, rnfViewT)
 -- Vector instance
 import Data.Array.Internal.Dynamic ()
 import qualified Data.Array.Internal.RankedG as G
@@ -212,6 +212,10 @@ mapA f = A . G.mapA f . unA
 
 instance Functor (Array n) where
   fmap = mapA
+  -- A view that repeats one element, as constant builds it, while the default
+  -- maps over every element.  The array is forced, as by the default.
+  {-# INLINE (<$) #-}
+  x <$ A (G.A sh _) = A (G.A sh (constantT sh x))
 
 instance Foldable (Array n) where
   foldr = foldrA

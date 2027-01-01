@@ -65,6 +65,15 @@ test = testGroup "Shaped" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
+      -- x <$ replaces every element by x, which it does not evaluate, and it
+      -- forces the array.
+      functor_1 = do
+        assertEqual "view" (fromList (replicate 6 'x')) ('x' <$ a2)
+        assertEqual "empty" (fromList "")
+                    ('x' <$ (fromList [] :: Array [0,3] Int))
+        assertEqual "lazy" () (((undefined :: Int) <$ a2) `seq` ())
+        assertWhnfThrowsIn "forced" "fromList"
+                           (() <$ (fromList [1] :: Array [2,3] Int))
       -- Foldable's length and null.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -752,6 +761,7 @@ test = testGroup "Shaped" $
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
+        , testCase "functor_1" functor_1
         , testCase "foldable_1" foldable_1
         , testCase "foldable_2" foldable_2
         , testCase "index_1" index_1

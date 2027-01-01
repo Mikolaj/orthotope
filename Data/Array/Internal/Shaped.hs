@@ -220,6 +220,10 @@ mapA f = A . G.mapA f . unA
 
 instance (Shape sh) => Functor (Array sh) where
   fmap = mapA
+  -- A view that repeats one element, as constant builds it, while the default
+  -- maps over every element.  The array is forced, as by the default.
+  {-# INLINE (<$) #-}
+  x <$ a = a `seq` constant x
 
 instance (Shape sh) => Foldable (Array sh) where
   foldr = foldrA
