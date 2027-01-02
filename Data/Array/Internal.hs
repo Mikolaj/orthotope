@@ -1950,8 +1950,9 @@ stepOdometer (OdoLevel o c axis@(Axis s d) outer)
 -- this list fuses with it whichever case the view takes.
 {-# INLINE toVectorListT #-}
 toVectorListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [v a]
-toVectorListT sh a@(T _ _ v) = build $ \cons nil ->
-  if l == 0 then nil else routeSlicesT v (routeT sh l a) cons nil
+toVectorListT sh a = build $ \cons nil ->
+  if l == 0 then nil
+  else case a of T _ _ v -> routeSlicesT v (routeT sh l a) cons nil
   where !l = product sh
 
 -- The slice of the vector for an 'RSlice' route, at an offset and of a length,
@@ -2026,7 +2027,8 @@ routeLongPartsT route long stepLong step stepElem nil = case route of
 -- The T is taken apart after the test for an empty array.  With its pattern in
 -- the function's head, a client took the array apart first, and toVector of an
 -- empty Shaped array ran 58 more instructions a call on GHC HEAD 10.1.20261120
--- (2026-12-30).
+-- (2026-12-30).  'toUnorderedVectorT' and the functions that return the vectors
+-- of an array in a list have the same order.
 {-# INLINE toVectorT #-}
 toVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
 toVectorT sh a
@@ -2491,10 +2493,11 @@ mergeCellsT [] axes = axes
 -- array is empty.  The list is produced lazily, like that of 'toVectorListT'.
 {-# INLINE toUnorderedVectorListT #-}
 toUnorderedVectorListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [v a]
-toUnorderedVectorListT sh a@(T _ _ v) = build $ \cons nil ->
+toUnorderedVectorListT sh a = build $ \cons nil ->
   -- Under one 'build' with the dispatch inside it, for the same reason as
   -- 'toVectorListT'.
-  if l == 0 then nil else routeSlicesT v (unorderedRouteT sh l a) cons nil
+  if l == 0 then nil
+  else case a of T _ _ v -> routeSlicesT v (unorderedRouteT sh l a) cons nil
   where !l = product sh
 
 -- Convert to one vector holding all the elements, not necessarily in the right
@@ -2504,9 +2507,9 @@ toUnorderedVectorListT sh a@(T _ _ v) = build $ \cons nil ->
 -- concatenation.
 {-# INLINE toUnorderedVectorT #-}
 toUnorderedVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
-toUnorderedVectorT sh a@(T _ _ v)
+toUnorderedVectorT sh a
   | l == 0 = vEmpty
-  | otherwise = routeVectorT v (unorderedRouteT sh l a)
+  | T _ _ v <- a = routeVectorT v (unorderedRouteT sh l a)
   where !l = product sh
 
 -- Convert from a vector.  The vector is evaluated before the strides are
