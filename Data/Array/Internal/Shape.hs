@@ -256,7 +256,7 @@ mulOverflows n m = m /= 0 && n > maxBound `quot` m
 -- permutation, strides or dimension indices, as 'Int's.  Each fails past
 -- 'maxBound'.  Unlike a shape's, their products are not checked, because they
 -- mean nothing here.
-listP :: (HasCallStack, Shape s) => Proxy s -> [Int]
+listP :: (Shape s) => Proxy s -> [Int]
 listP p = map toInt (natsP p)
   where toInt n | n > toInteger (maxBound :: Int) =
                     error $ "Shape: a number past maxBound in "
@@ -272,7 +272,7 @@ listP p = map toInt (natsP p)
 -- or be expensive, such as building a result, goes in the branch after the
 -- checks and not in a binding above them.
 -- | A type-level number as an 'Int'.  It fails past 'maxBound'.
-natT :: forall n . (HasCallStack, KnownNat n) => Int
+natT :: forall n . (KnownNat n) => Int
 natT | n > toInteger (maxBound :: Int) =
          error $ "Shape: a number past maxBound: " ++ show n
      | otherwise = fromInteger n
