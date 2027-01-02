@@ -531,11 +531,32 @@ rotate :: forall d k sh v a .
            Vector v, VecElem v a, Shape sh,
            d + 1 <= Rank sh, Shape (Take d sh ++ (k ': Drop d sh))) =>
           Array sh v a -> Array (Take d sh ++ (k ': Drop d sh)) v a
-rotate a@(A t) =
-  -- the result's size checked now; see natT
-  sizeT @(Take d sh ++ (k ': Drop d sh)) `seq`
-  case DG.rotate (natT @d) (natT @k) (DG.A (shapeL a) t) of
-    DG.A _ t' -> A t'
+-- This repeats the guards of DynamicG's rotate that the types do not decide.
+-- When it called that rotate instead, rotate of a small Shaped array ran 38 to
+-- 47 more instructions a call on GHC HEAD 10.1.20261120 (2027-01-02).
+rotate (A at)
+  -- No elements.  This test also checks the size of the result; see natT.
+  | sizeT @(Take d sh ++ (k ': Drop d sh)) == 0 = at `seq` fromVector vEmpty
+  | k == 1 = A (insertUnitsT d 1 at)  -- one rotation: a view of the array
+  -- Along a dimension of stride 0 every rotation equals the array, so the
+  -- result is a view, as with k = 1.
+  | 0 : _ <- drop d (strides at) = A (insertUnitsT d 1 at)
+  | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
+  | otherwise = A $
+      rotateT k sh (sizeT @sh) ish (shapeT @(Take d sh ++ (k ': Drop d sh))) at
+ where
+  d = natT @d
+  k = natT @k
+  sh = shapeT @sh
+  -- splitAt instead of drop, because GHC evaluates it as it compiles if the
+  -- shape is known and d is at most 1.  With drop, small rotations along the
+  -- inner dimension ran up to 8% more instructions (2027-01-02).
+  (_, ish) = splitAt d sh
+  -- The limit of DynamicG's rotate; see there.
+  tooMany = let h = head ish
+                n = product ish
+                q = (k - 2) `quot` h
+            in  k > maxBound - 1 - q || k + 1 + q > maxBound `quot` n
 
 -- | Extract a slice of an array.
 -- The first type argument is a list of (offset, length) pairs.

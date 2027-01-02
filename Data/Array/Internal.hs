@@ -2034,11 +2034,10 @@ toVectorT sh a
   | T _ _ v <- a = routeVectorT v (routeT sh l a)
   where !l = product sh
 
--- 'toVectorT' given the size of the array, which 'normalizeT' computes together
--- with the strides.  toVectorT is not defined by this: when it was, on GHC
--- HEAD 10.1.20261120 (2026-12-16), the specialisation benchmark's Shaped iota
--- of strided boxed arrays, empty and [3, 3], ran 1 to 2.2 more instructions a
--- call.
+-- 'toVectorT' given the size of the array, which its callers have.  toVectorT
+-- is not defined by this: when it was, on GHC HEAD 10.1.20261120 (2026-12-16),
+-- the specialisation benchmark's Shaped iota of strided boxed arrays, empty and
+-- [3, 3], ran 1 to 2.2 more instructions a call.
 --
 -- The T is taken apart after the test for an empty array, here and in
 -- 'forcedVectorT', for the reason at 'toVectorT'.  In normalize and force of an
@@ -2090,23 +2089,22 @@ insertUnitsT :: Int -> Int -> T v a -> T v a
 insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 
 -- The k rotations, 2 or more, of each subarray of an array of shape sh along
--- its first dimension.  ish is the shape of the subarrays and sh' that of the
--- result, which has elements.  Each rotation is two slices of its subarray.
--- All are copied once into the result.
+-- its first dimension.  l is the size of the array, ish is the shape of the
+-- subarrays and sh' that of the result, which has elements.  Each rotation is
+-- two slices of its subarray.  All are copied once into the result.
 {-# INLINE rotateT #-}
 rotateT :: (Vector v, VecElem v a)
-        => Int -> ShapeL -> ShapeL -> ShapeL -> T v a -> T v a
-rotateT _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
-rotateT !k sh (h : t) sh' at@(T _ _ v) =
+        => Int -> ShapeL -> Int -> ShapeL -> ShapeL -> T v a -> T v a
+rotateT _ _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
+rotateT !k sh l (h : t) sh' at@(T _ _ v) =
   fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 0 []
  where
-  l = product sh
   !m = product t
   !n = h * m
   -- noinline, so that the case on the vector stays in this path.  Without it,
   -- the callers' workers bound the fields of the vector and kept them across
   -- the calls of their checks on every path.
-  !w = toVectorT sh (at { values = noinline v })
+  !w = sizedVectorT sh l (at { values = noinline v })
   -- Puts the slices of subarray b's rotations in front of acc, from the last
   -- rotation down to r, and those of every subarray before b in front of them.
   -- The list is built from its end, and each slice is forced as it is consed.

@@ -80,13 +80,14 @@ test = testGroup "Shaped" $
         let zs = App.liftA2 (,) a2 (fromList [7 .. 12] :: Array [3,2] Int)
         assertEqual "liftA2" (zip [1,4,2,5,3,6] [7 .. 12]) (toList zs)
         assertEqual "zipWithA" zs (zipWithA (,) a2 (fromList [7 .. 12]))
-      -- An array whose type is empty is still forced by convert and by rnf,
+      -- An array whose type is empty is still forced by convert, rotate and rnf,
       -- and rnf forces its strides too.
       empty_1 = do
         let bad = fromList [1] :: Array [0,3] Int
             t = I.T [error "stride: bad", 0] 0 V.empty
         assertWhnfThrowsIn "convert" "fromList"
                            (convert bad :: SU.Array [0,3] Int)
+        assertWhnfThrowsIn "rotate" "fromList" (rotate @0 @2 bad)
         assertWhnfThrowsIn "rnf" "fromList" (rnf bad)
         assertWhnfThrowsIn "strides" "stride"
                            (rnf (SI.A (SG.A t) :: Array [0,3] Int))

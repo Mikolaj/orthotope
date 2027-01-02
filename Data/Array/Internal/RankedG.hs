@@ -543,7 +543,7 @@ rotate k (A sh at)
   -- result is a view, as with k = 1.
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
   | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
-  | otherwise = A sh' $ rotateT k sh ish sh' at
+  | otherwise = A sh' $ rotateT k sh (product sh) ish sh' at
  where
   d = natT @d
   (osh, ish) = splitAt d sh
