@@ -12,6 +12,9 @@
 -- empty array allows.
 OPS :: Form -> View -> [Call]
 OPS form view =
+#if ROWS == 0
+  tn `seq`
+#endif
   [ callOnce "size" (\ a -> ARR.size a) t
   , callOnce "shapeL" (\ a -> ARR.shapeL a) t
   , callOnce "rank" (\ a -> ARR.rank a) t
@@ -371,6 +374,10 @@ OPS form view =
   -- the normalized view.  t31 is the view under a dimension of one element.
   -- tnr is the view without its last column, so that its rows have the other
   -- parity, and tc is its first column, whose inner dimension has one element.
+  -- At ROWS 0, OPS evaluates tn first, for the reason given at Scalar below,
+  -- because it can be a constant if the array is Shaped.  A large one is left
+  -- to the rows that use it, because the benchmark makes this list anew for
+  -- each row.
   tn = ARR.normalize t
   c = ARR.constant [ROWS, cols] x0
   t3 = ARR.broadcast [1, 2] [2, ROWS, cols] t
@@ -460,4 +467,6 @@ OPS form view =
                                    (take (ROWS + cols - 1) xs))
     Bcast -> ARR.stretch [ROWS, cols]
                 (ARR.fromList [ROWS, 1] (take ROWS xs))
-    Scalar -> ARR.constant [ROWS, cols] (sum (take 1 xs))
+    -- Evaluated first.  In a build with few rows the element is a constant, and
+    -- each read of a boxed array would go through the constant's indirection.
+    Scalar -> ARR.constant [ROWS, cols] $! sum (take 1 xs)

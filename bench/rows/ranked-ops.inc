@@ -5,6 +5,9 @@
 -- ordered and named as there.
 OPS :: Form -> View -> [Call]
 OPS form view =
+#if ROWS == 0
+  tn `seq`
+#endif
   [ callOnce "size" (\ a -> ARR.size a) t
   , callOnce "shapeL" (\ a -> ARR.shapeL a) t
   , callOnce "rank" (\ a -> ARR.rank a) t
@@ -484,4 +487,4 @@ OPS form view =
                         :: ARR.Array 1 Double)
     Bcast -> ARR.stretch [ROWS, cols]
                 (ARR.fromList [ROWS, 1] (take ROWS xs))
-    Scalar -> ARR.constant [ROWS, cols] (sum (take 1 xs))
+    Scalar -> ARR.constant [ROWS, cols] $! sum (take 1 xs)

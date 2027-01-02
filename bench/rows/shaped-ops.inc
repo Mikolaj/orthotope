@@ -7,6 +7,9 @@
 -- no rows.
 OPS :: Form -> View -> [Call]
 OPS form view =
+#if ROWS == 0
+  tn `seq`
+#endif
   [ callOnce "size" (\ a -> ARR.size a) t
   , callOnce "shapeL" (\ a -> ARR.shapeL a) t
   , callOnce "rank" (\ a -> ARR.rank a) t
@@ -463,7 +466,7 @@ OPS form view =
     Window -> error "viewOf: a window of no rows has no type"
 #endif
     Bcast -> ARR.stretch @SH (ARR.fromList @COL1 (take ROWS xs))
-    Scalar -> ARR.constant @SH (sum (take 1 xs))
+    Scalar -> ARR.constant @SH $! sum (take 1 xs)
   -- The size comes at run time: if it were known statically, full laziness
   -- would make the array a constant, computed once.  The row returns the
   -- vector, because the array's type has the size, which is known only inside
