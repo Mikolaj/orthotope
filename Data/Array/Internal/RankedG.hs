@@ -667,7 +667,9 @@ rerank f (A sh t)
                       A rsh rt -> A (osh ++ rsh)
                         (insertUnitsT 0 (length osh) rt)
                   | otherwise =
-  ravelOuter "rerank" osh $
+  -- The inner shape is evaluated before the walk for the reason at DynamicG's
+  -- rerank.
+  ish `seq` ravelOuter "rerank" osh $
   map (f . A ish) $
   subArraysT osh t
   where (osh, ish) = splitAt (natT @n) sh
@@ -728,7 +730,9 @@ rerank2 f (A sha ta) (A shb tb) | osh /= osh' =
                                     A rsh rt -> A (osh ++ rsh)
                                       (insertUnitsT 0 (length osh) rt)
                                 | otherwise =
-  ravelOuter "rerank2" osh $
+  -- The inner shapes are evaluated before the walk for the reason at DynamicG's
+  -- rerank.
+  isha `seq` ishb `seq` ravelOuter "rerank2" osh $
   zipWith (\ a b -> f (A isha a) (A ishb b))
           (subArraysT osh ta)
           (subArraysT osh tb)
