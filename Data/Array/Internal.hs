@@ -738,7 +738,16 @@ sizeStridesT = foldr step (1, [])
 -- array and the traversals none.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => Bool -> ShapeL -> T v a -> [a]
-toListT from0 sh a@(T _ _ v)
+toListT from0 sh = sizedListT from0 sh (product sh)
+
+-- 'toListT' given the size of the array.  Shaped arrays take it from the type,
+-- where it is a literal, here and in 'sumT' and 'productT'.  Computed by
+-- 'product', it was a top-level constant that each call read and tested.  On
+-- GHC HEAD 10.1.20261120 (2027-01-02), lists, right folds and sums of small
+-- Shaped arrays then ran 16 to 28 more instructions a call.
+{-# INLINE sizedListT #-}
+sizedListT :: (Vector v, VecElem v a) => Bool -> ShapeL -> Int -> T v a -> [a]
+sizedListT from0 sh !l a@(T _ _ v)
   | l == 0 = []
   | otherwise = case routeT sh l a of
       RSlice ao _
@@ -747,7 +756,6 @@ toListT from0 sh a@(T _ _ v)
       RRuns axes ao _ -> build $ \cons nil ->
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
       RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
-  where !l = product sh
 
 -- The view with its vector coerced, as where the elements are of a newtype and
 -- the result has the elements that it wraps.
@@ -3574,13 +3582,15 @@ runOutOfLineT v n = vLazyElems v && longRowT n
 -- its sum added once a copy, with the same additions in the same order as a
 -- walk of every copy.  With named arguments here and in 'productT', GHC
 -- allocated 2% more to compile this module, though 5% less for DynamicG.
+--
+-- The size of the array is an argument, for the reason given at 'sizedListT'.
 {-# INLINE sumT #-}
-sumT :: (Vector v, VecElem v a, Num a) => ShapeL -> T v a -> a
+sumT :: (Vector v, VecElem v a, Num a) => ShapeL -> Int -> T v a -> a
 sumT = foldNumT (+) vSum 0
 
 -- Note: assumes * is commutative&associative.  Folded as 'sumT' folds.
 {-# INLINE productT #-}
-productT :: (Vector v, VecElem v a, Num a) => ShapeL -> T v a -> a
+productT :: (Vector v, VecElem v a, Num a) => ShapeL -> Int -> T v a -> a
 productT = foldNumT (*) vProduct 1
 
 -- The fold of 'sumT' and 'productT', given the function, its reduction of a
@@ -3596,8 +3606,8 @@ productT = foldNumT (*) vProduct 1
 -- on small arrays.  The figures are on GHC HEAD 10.1.20261120 (2026-12-30).
 {-# INLINE foldNumT #-}
 foldNumT :: forall v a. (Vector v, VecElem v a) =>
-            (a -> a -> a) -> (v a -> a) -> a -> ShapeL -> T v a -> a
-foldNumT op vop !z sh t@(T _ _ v)
+            (a -> a -> a) -> (v a -> a) -> a -> ShapeL -> Int -> T v a -> a
+foldNumT op vop !z sh !l t@(T _ _ v)
   | l == 0 = z
   | otherwise = case unorderedRouteT sh l t of
       RRuns (Axes 1 m (InnerFirst (Axis 0 n : outer))) o _ ->
@@ -3615,7 +3625,7 @@ foldNumT op vop !z sh t@(T _ _ v)
         positionsT axes o
                    (\ p k !acc -> vUnsafeWithElem v p (\ x -> k (acc `op` x)))
                    id z
-  where !l = product sh
+  where
         -- Out of line, for the reasons given at 'runOutOfLineT'.
         {-# NOINLINE foldSlice #-}
         foldSlice :: a -> v a -> a

@@ -692,12 +692,12 @@ instance (Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array v a) where
 -- | Sum of all elements.
 {-# INLINE sumA #-}
 sumA :: (Vector v, VecElem v a, Num a) => Array v a -> a
-sumA (A sh t) = sumT sh t
+sumA (A sh t) = sumT sh (product sh) t
 
 -- | Product of all elements.
 {-# INLINE productA #-}
 productA :: (Vector v, VecElem v a, Num a) => Array v a -> a
-productA (A sh t) = productT sh t
+productA (A sh t) = productT sh (product sh) t
 
 -- | Maximum of all elements.
 -- The layout of the array decides which of several equal elements, such as

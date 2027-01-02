@@ -752,12 +752,12 @@ instance (KnownNat r, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array r 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
 sumA :: forall r v a . (Vector v, VecElem v a, Num a) => Array r v a -> a
-sumA (A sh t) = sumT sh t
+sumA (A sh t) = sumT sh (product sh) t
 
 -- | Product of all elements.
 {-# INLINE productA #-}
 productA :: forall r v a . (Vector v, VecElem v a, Num a) => Array r v a -> a
-productA (A sh t) = productT sh t
+productA (A sh t) = productT sh (product sh) t
 
 -- | Maximum of all elements.
 -- The layout of the array decides which of several equal elements, such as
