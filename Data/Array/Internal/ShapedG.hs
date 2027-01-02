@@ -589,9 +589,14 @@ rerank f a@(A t)
       A rt -> A (insertUnitsT 0 (length osh) rt)
   | otherwise =
   unsafeFromVector $
-  vUnsafeConcatViewsN (sizeT @(Take n sh ++ o)) $
-  map (viewOfA . f . A) $
-  subArraysT osh t
+  -- No subarray, because the result is empty and those of f would not be, which
+  -- the types decide.  If the results of f are empty, f is still applied,
+  -- because it may fail.
+  if sizeT @(Take n sh ++ o) == 0 && sizeT @o /= 0
+  then t `seq` vEmpty
+  else vUnsafeConcatViewsN (sizeT @(Take n sh ++ o)) $
+       map (viewOfA . f . A) $
+       subArraysT osh t
   where osh = take (valueOf @n) (shapeL a)
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
@@ -612,9 +617,16 @@ rerank2 f aa@(A ta) (A tb)
                     !sb <- oneSubArrayT (length osh) tb =
     case f (A sa) (A sb) of  -- one subarray each: a view of f's result
       A rt -> A (insertUnitsT 0 (length osh) rt)
+  -- No subarrays: see rerank.  Here fromVector makes the array one constant.
+  -- With unsafeFromVector GHC made constants of its vector and of its strides,
+  -- which each call read, and summing the result ran up to 6 more instructions
+  -- than without this equation.  With the test inside the last equation, as in
+  -- rerank, it ran up to 17 more (GHC HEAD 10.1.20261120, 2027-01-02).
+  | sizeT @(r ++ o) == 0, sizeT @o /= 0 =
+      ta `seq` tb `seq` fromVector vEmpty
   -- fromVector, because with rerank's unsafeFromVector rerank2 ran 1 to 12
-  -- more instructions a call at [3, 3] and at the empty size on GHC HEAD
-  -- 10.1.20261019 (2026-10-23).
+  -- more instructions a call at [3, 3] and, without the equation above, at the
+  -- empty size on GHC HEAD 10.1.20261019 (2026-10-23).
   | otherwise =
   fromVector $
   vUnsafeConcatViewsN (sizeT @(r ++ o)) $
