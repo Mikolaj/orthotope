@@ -63,11 +63,14 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (Axes, ReadMode(..), ShapeL, T(..), Vector(..),
                             genericAll, genericAny, genericConcatPadN,
-                            genericFoldlFrom, genericMapStrided, genericMaximum,
-                            genericMinimum, genericUnsafeConcatN,
-                            genericUnsafeConcatViewsN, genericUnsafeFillStrided,
-                            genericUnsafeFillStridedInto,
-                            genericZipWith3Strided, genericZipWith4Strided,
+                            genericFoldlFrom, genericMap, genericMapStrided,
+                            genericMaximum, genericMinimum,
+                            genericUnsafeConcatN, genericUnsafeConcatViewsN,
+                            genericUnsafeFillStrided,
+                            genericUnsafeFillStridedInto, genericZipLoop,
+                            genericZipWith, genericZipWith3,
+                            genericZipWith3Strided, genericZipWith4,
+                            genericZipWith4Strided, genericZipWith5,
                             genericZipWith5Strided, genericZipWithStrided)
 import qualified Data.Array.Internal.Dynamic as D
 import qualified Data.Array.Internal.DynamicG as G
@@ -107,47 +110,23 @@ instance Vector V.Vector where
   -- element read of https://github.com/haskell/vector/issues/570.  vector's
   -- stream-fused zips allocate for every element: on GHC HEAD 10.1.20261120
   -- (2026-12-20), zipWithA of Doubles at [400, 500] allocated 112 bytes an
-  -- element with them, 64 with -fspec-constr, and 8 with this loop.  They
-  -- fuse with a vector they read, but the array operations store each result
-  -- and never fused.  Each read is forced before the function is applied to
-  -- it.  With vector's thunk of the read, mapA of a function that GHC does not
-  -- know allocated 80 bytes an element instead of 40.  The loop is 'indexLoop'
+  -- element with them, 64 with -fspec-constr, and 8 with this loop.  They fuse
+  -- with a vector they read, but the array operations store each result and
+  -- never fused.  Each read is forced before the function is applied to it.
+  -- With vector's thunk of the read, mapA of a function that GHC does not know
+  -- allocated 80 bytes an element instead of 40.  The loop is 'genericZipLoop'
   -- instead of V.generate, with which mapA ran 14 more instructions a call at
   -- [3, 3], 3 more than with vector's map, and 1 more an element at [400, 500].
   {-# INLINE vMap #-}
-  vMap f v = indexLoop (V.length v) (\ i -> let !x = V.unsafeIndex v i in f x)
+  vMap = genericMap ReadForced
   {-# INLINE vZipWith #-}
-  vZipWith f a b =
-    indexLoop (V.length a `min` V.length b) $ \ i ->
-      let !x = V.unsafeIndex a i
-          !y = V.unsafeIndex b i
-      in  f x y
+  vZipWith = genericZipWith ReadForced
   {-# INLINE vZipWith3 #-}
-  vZipWith3 f a b c =
-    indexLoop (V.length a `min` V.length b `min` V.length c) $ \ i ->
-      let !x = V.unsafeIndex a i
-          !y = V.unsafeIndex b i
-          !z = V.unsafeIndex c i
-      in  f x y z
+  vZipWith3 = genericZipWith3 ReadForced
   {-# INLINE vZipWith4 #-}
-  vZipWith4 f a b c d =
-    indexLoop (V.length a `min` V.length b `min` V.length c
-               `min` V.length d) $ \ i ->
-      let !x = V.unsafeIndex a i
-          !y = V.unsafeIndex b i
-          !z = V.unsafeIndex c i
-          !u = V.unsafeIndex d i
-      in  f x y z u
+  vZipWith4 = genericZipWith4 ReadForced
   {-# INLINE vZipWith5 #-}
-  vZipWith5 f a b c d e =
-    indexLoop (V.length a `min` V.length b `min` V.length c
-               `min` V.length d `min` V.length e) $ \ i ->
-      let !x = V.unsafeIndex a i
-          !y = V.unsafeIndex b i
-          !z = V.unsafeIndex c i
-          !u = V.unsafeIndex d i
-          !w = V.unsafeIndex e i
-      in  f x y z u w
+  vZipWith5 = genericZipWith5 ReadForced
   -- The walk writes rows of stride 1 and 48 or more elements by a call each,
   -- because its loop over slices takes one fewer instruction an element than
   -- the one loop, on GHC HEAD 10.1.20261120 (2026-12-30).  For the limit of 256
@@ -189,7 +168,7 @@ instance Vector V.Vector where
   vUpdate = (V.//)
   -- By the loop of the map and the zips, for the reason given in DynamicU.
   {-# INLINE vGenerate #-}
-  vGenerate n g = indexLoop (max 0 n) g
+  vGenerate n g = genericZipLoop (max 0 n) (\ i -> return (g i))
   {-# INLINE vAll #-}
   vAll = genericAll ReadForced
   {-# INLINE vAny #-}
@@ -204,15 +183,6 @@ instance Vector V.Vector where
   vUnsafeConcatN = genericUnsafeConcatN
   {-# INLINE vUnsafeWithElem #-}
   vUnsafeWithElem v i k = let x = V.unsafeIndex v i in x `seq` k x
-
--- A vector of n elements, where element i is g i, written over the indices.
-{-# INLINE indexLoop #-}
-indexLoop :: Unbox a => Int -> (Int -> a) -> V.Vector a
-indexLoop !n g = V.create $ do
-  mv <- MV.unsafeNew n
-  let go !i | i >= n = return mv
-            | otherwise = MV.unsafeWrite mv i (g i) >> go (i + 1)
-  go 0
 
 -- Fill a buffer from a given position on, for 'writeViewT'.  The count is not
 -- used: a Storable mutable vector has no offset, so the walk writes at a given

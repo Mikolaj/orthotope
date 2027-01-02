@@ -101,21 +101,21 @@ instance Vector V.Vector where
   -- bytes an element with those, for want of the SpecConstr that -O1 leaves
   -- off, and 8 with this loop.  zipWith5A, whose stream SpecConstr leaves
   -- boxed (https://github.com/haskell/vector/issues/579), allocated 496, also
-  -- with -fspec-constr.  A bang on the read, as in DynamicS, would force an
-  -- undefined element of vector's DoNotUnboxLazy (the test lazyElems_1).  An
-  -- element is read before the result is written, which DoNotUnboxLazy stores
-  -- unevaluated.  Written as a function of the index, the result would hold the
-  -- vectors until it is forced (lazyElems_2).
+  -- with -fspec-constr.  'ReadForced', as in DynamicS, would force an undefined
+  -- element of vector's DoNotUnboxLazy (the test lazyElems_1).  An element is
+  -- read before the result is written, which DoNotUnboxLazy stores unevaluated.
+  -- Written as a function of the index, the result would hold the vectors until
+  -- it is forced (lazyElems_2).
   {-# INLINE vMap #-}
-  vMap = genericMap
+  vMap = genericMap ReadAsStored
   {-# INLINE vZipWith #-}
-  vZipWith = genericZipWith
+  vZipWith = genericZipWith ReadAsStored
   {-# INLINE vZipWith3 #-}
-  vZipWith3 = genericZipWith3
+  vZipWith3 = genericZipWith3 ReadAsStored
   {-# INLINE vZipWith4 #-}
-  vZipWith4 = genericZipWith4
+  vZipWith4 = genericZipWith4 ReadAsStored
   {-# INLINE vZipWith5 #-}
-  vZipWith5 = genericZipWith5
+  vZipWith5 = genericZipWith5 ReadAsStored
   -- For the limit of 256 elements, see 'genericMapStrided'.
   {-# INLINE vMapStrided #-}
   vMapStrided = genericMapStrided ReadAsStored (\ n _ -> n < 256)

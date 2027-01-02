@@ -1407,46 +1407,50 @@ genericZipLoop !n g = VG.create $ do
 genericGenerate' :: VG.Vector w a => Int -> (Int -> a) -> w a
 genericGenerate' !n g = genericZipLoop (max 0 n) (\ i -> return $! g i)
 
--- The map of the Unboxed instance and the zips of the boxed and Unboxed ones,
--- by 'genericZipLoop'.  Each element is read as stored, by unsafeIndexM, and
--- each result is written unevaluated.  The instances say why.
+-- The map and the zips of the vector instances, by 'genericZipLoop'.  Each
+-- element is read by the given mode, and no result is evaluated before it is
+-- written.  The instances say why.
 {-# INLINE genericMap #-}
-genericMap :: (VG.Vector w a, VG.Vector w b) => (a -> b) -> w a -> w b
-genericMap f v = genericZipLoop (VG.length v) $ \ i -> f <$> VG.unsafeIndexM v i
+genericMap :: (VG.Vector w a, VG.Vector w b)
+           => ReadMode -> (a -> b) -> w a -> w b
+genericMap mode f v =
+  genericZipLoop (VG.length v) $ \ i -> f <$> readAtT mode v i
 
 {-# INLINE genericZipWith #-}
 genericZipWith :: (VG.Vector w a, VG.Vector w b, VG.Vector w c)
-               => (a -> b -> c) -> w a -> w b -> w c
-genericZipWith f a b = genericZipLoop (VG.length a `min` VG.length b) $ \ i ->
-  f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i
+               => ReadMode -> (a -> b -> c) -> w a -> w b -> w c
+genericZipWith mode f a b =
+  genericZipLoop (VG.length a `min` VG.length b) $ \ i ->
+    f <$> readAtT mode a i <*> readAtT mode b i
 
 {-# INLINE genericZipWith3 #-}
 genericZipWith3 :: (VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d)
-                => (a -> b -> c -> d) -> w a -> w b -> w c -> w d
-genericZipWith3 f a b c =
+                => ReadMode -> (a -> b -> c -> d) -> w a -> w b -> w c -> w d
+genericZipWith3 mode f a b c =
   genericZipLoop (VG.length a `min` VG.length b `min` VG.length c) $ \ i ->
-    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
+    f <$> readAtT mode a i <*> readAtT mode b i <*> readAtT mode c i
 
 {-# INLINE genericZipWith4 #-}
 genericZipWith4 :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d
                    , VG.Vector w e )
-                => (a -> b -> c -> d -> e) -> w a -> w b -> w c -> w d -> w e
-genericZipWith4 f a b c d =
+                => ReadMode -> (a -> b -> c -> d -> e)
+                -> w a -> w b -> w c -> w d -> w e
+genericZipWith4 mode f a b c d =
   genericZipLoop (VG.length a `min` VG.length b `min` VG.length c
                   `min` VG.length d) $ \ i ->
-    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
-      <*> VG.unsafeIndexM d i
+    f <$> readAtT mode a i <*> readAtT mode b i <*> readAtT mode c i
+      <*> readAtT mode d i
 
 {-# INLINE genericZipWith5 #-}
 genericZipWith5 :: ( VG.Vector w a, VG.Vector w b, VG.Vector w c, VG.Vector w d
                    , VG.Vector w e, VG.Vector w f )
-                => (a -> b -> c -> d -> e -> f)
+                => ReadMode -> (a -> b -> c -> d -> e -> f)
                 -> w a -> w b -> w c -> w d -> w e -> w f
-genericZipWith5 f a b c d e =
+genericZipWith5 mode f a b c d e =
   genericZipLoop (VG.length a `min` VG.length b `min` VG.length c
                   `min` VG.length d `min` VG.length e) $ \ i ->
-    f <$> VG.unsafeIndexM a i <*> VG.unsafeIndexM b i <*> VG.unsafeIndexM c i
-      <*> VG.unsafeIndexM d i <*> VG.unsafeIndexM e i
+    f <$> readAtT mode a i <*> readAtT mode b i <*> readAtT mode c i
+      <*> readAtT mode d i <*> readAtT mode e i
 
 -- | How a loop over the indices of a vector reads an element: as stored, or
 -- forced where vector's read leaves a thunk that keeps the vector alive, as at

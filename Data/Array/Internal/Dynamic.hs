@@ -106,16 +106,22 @@ instance Vector V.Vector where
   -- The map and the zips are loops over the indices, which stand in for the
   -- SpecConstr that -O1 leaves off, as in DynamicU.  They read each element as
   -- stored and write each result unevaluated, as vector's do.
+  --
+  -- The arguments are named, so that the out-of-line copies of these methods
+  -- have the loops inlined, with the read mode known.  Without the names, GHC
+  -- HEAD 10.1.20261120 (2027-01-02) took 1.4% more instructions to compile this
+  -- module.  In DynamicU the names make no difference, and in DynamicS they
+  -- would cost 3.4%.
   {-# INLINE vMap #-}
-  vMap = genericMap
+  vMap f v = genericMap ReadAsStored f v
   {-# INLINE vZipWith #-}
-  vZipWith = genericZipWith
+  vZipWith f a b = genericZipWith ReadAsStored f a b
   {-# INLINE vZipWith3 #-}
-  vZipWith3 = genericZipWith3
+  vZipWith3 f a b c = genericZipWith3 ReadAsStored f a b c
   {-# INLINE vZipWith4 #-}
-  vZipWith4 = genericZipWith4
+  vZipWith4 f a b c d = genericZipWith4 ReadAsStored f a b c d
   {-# INLINE vZipWith5 #-}
-  vZipWith5 = genericZipWith5
+  vZipWith5 f a b c d e = genericZipWith5 ReadAsStored f a b c d e
   -- The arguments are named so that the out-of-line copy of this inlines the
   -- map instead of calling a copy of it.  On rows of up to 16 elements, the one
   -- loop is faster, by 37 instructions a row of 2, on GHC HEAD 10.1.20261120
