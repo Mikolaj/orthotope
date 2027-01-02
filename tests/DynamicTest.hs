@@ -1174,7 +1174,7 @@ prop_readRangeT v = forAll genRawView $ \ w -> readRange v .&&. readRange w
               positions (I.T ss o w) =
                 I.T ss o (V.fromList [0 .. V.length w - 1])
           in  case x of DI.A (DG.A sh' t) -> I.readRangeT sh' t
-                          === range (I.toListT sh' (positions t))
+                          === range (I.toListT True sh' (positions t))
 
 -- == agrees with comparing the lists, on the view against itself, the mapped
 -- view and the normalized view, and compares no element outside the views.

@@ -143,7 +143,7 @@ index (A [] _) _ = error "index: scalar"
 -- O(n) time.
 {-# INLINE toList #-}
 toList :: (Vector v, VecElem v a) => Array v a -> [a]
-toList (A sh t) = toListT sh t
+toList (A sh t) = toListT True sh t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).

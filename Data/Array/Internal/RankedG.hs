@@ -145,7 +145,7 @@ index (A [] _) _ = error "index: violated contract: rank 0"
 -- O(n) time.
 {-# INLINE toList #-}
 toList :: forall n v a . (Vector v, VecElem v a) => Array n v a -> [a]
-toList (A sh t) = toListT sh t
+toList (A sh t) = toListT True sh t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).

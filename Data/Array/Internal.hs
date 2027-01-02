@@ -709,7 +709,7 @@ sizeStridesT = foldr step (1, [])
   where step s (m, st) = let !x = s * m in (x, m : st)
 
 -- Convert an array to a list of its elements in row-major order.
--- The first argument is the array shape.
+-- The second argument is the array shape.
 --
 -- Dispatches on 'routeT' as 'toVectorListT' does.  An 'RSlice' lists its slice,
 -- and an 'RRuns' lists the slice of each run when 'runSlicesT' reaches it.  An
@@ -719,17 +719,31 @@ sizeStridesT = foldr step (1, [])
 -- only a prefix.  It is a 'build', which fuses with a consumer where it is
 -- inlined.  Listing runs by 'elemsT' too costs more: on GHC HEAD 10.1.20261120
 -- (2026-12-20), a fused 'sum' over runs of 2 to 8 Doubles ran 1.1 to 1.4 times
--- the instructions.  An 'RSlice' is sliced even if the slice is the whole
--- vector, as in 'routeSliceT'.  With 'wholeOrSliceT', a fused consumer's loop
--- is compiled for each of its two outcomes.  On the same compiler, Shaped's
--- boxed foldr of [3, 3] then ran 9 more instructions a call, though the sum of
--- a large boxed list ran 1 fewer an element, in the same number of cycles.
+-- the instructions.
+--
+-- A slice is taken even of the whole vector.  With 'wholeOrSliceT', a
+-- consumer's loop is compiled for each of its two outcomes, and on the same
+-- compiler (2026-12-28) toList and foldrA of small arrays ran up to 14 more
+-- instructions a call.
+--
+-- If from0 is True, a boxed slice from 0 on has a separate arm.  In Dynamic and
+-- Ranked, the sum of the list of another slice runs one more instruction an
+-- element, because its loop stores the start of the slice on the stack at each
+-- element, and a slice from 0 starts where the vector does, which is on the
+-- stack already.  When the arm was for the whole vector, the walks of the other
+-- views had to keep its length, and lists of small boxed arrays ran 1 to 7 more
+-- instructions a call (2027-01-01).  Shaped arrays, the traversal and
+-- pretty-printing leave the arm out, because GHC has to compile each consumer's
+-- loop in it.  It saved Shaped arrays 3 instructions in folds of an empty boxed
+-- array and the traversals none.
 {-# INLINE toListT #-}
-toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
-toListT sh a@(T _ _ v)
+toListT :: (Vector v, VecElem v a) => Bool -> ShapeL -> T v a -> [a]
+toListT from0 sh a@(T _ _ v)
   | l == 0 = []
   | otherwise = case routeT sh l a of
-      RSlice ao _ -> vToList (vUnsafeSlice ao l v)
+      RSlice ao _
+        | from0, vLazyElems v, ao == 0 -> vToList (vUnsafeSlice 0 l v)
+        | otherwise -> vToList (vUnsafeSlice ao l v)
       RRuns axes ao _ -> build $ \cons nil ->
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
       RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
@@ -3265,14 +3279,14 @@ reduceT array sh f !z a@(T _ _ v)
 {-# INLINE foldrT #-}
 foldrT
   :: (Vector v, VecElem v a) => ShapeL -> (a -> b -> b) -> b -> T v a -> b
-foldrT sh f z a = foldr f z (toListT sh a)
+foldrT sh f z a = foldr f z (toListT True sh a)
 
 -- Traversal via toListT/fromListT.
 {-# INLINE traverseT #-}
 traverseT
   :: (Vector v, VecElem v a, VecElem v b, Applicative f)
   => ShapeL -> (a -> f b) -> T v a -> f (T v b)
-traverseT sh f a = fmap (fromListT sh) (traverse f (toListT sh a))
+traverseT sh f a = fmap (fromListT sh) (traverse f (toListT False sh a))
 
 -- Fast check if all elements are equal, agreeing with allSame.  If there are
 -- two or more elements, the first is compared with all of them, including
@@ -3362,7 +3376,7 @@ ppT_
   :: (Vector v, VecElem v a)
   => (a -> String) -> ShapeL -> T v a -> Rect
 ppT_ show_ sh t = showsT sh t'
-  where ss = map (toRect . show_) $ toListT sh t
+  where ss = map (toRect . show_) $ toListT False sh t
         maxH = maximum $ map rectHeight ss
         maxW = maximum $ map rectWidth ss
         ss' = map (rectPad maxH maxW) ss
@@ -3378,7 +3392,7 @@ showsT s@(n:ns) t = foldr1 (if null ns then hcatRect else vcat') rs
   where vcat' x y = vcatRect x (vcatRect spc y)
         spc = Rect $ replicate (length ns - 1) (replicate (rectWidth (head rs)) ' ')
         rs = map (showsT ns . fromVectorT ns) $ take n $
-             unfoldr (Just . splitAt (product ns)) (toListT s t)
+             unfoldr (Just . splitAt (product ns)) (toListT False s t)
 
 data BoxMode = BoxMode { _bmBars, _bmUnicode, _bmHeader :: Bool }
 

@@ -492,7 +492,7 @@ test = testGroup "DynamicS" $
       -- that breaks a part of the contract.
       checkedT_1 = do
         let v = V.fromList [0 .. 23 :: Int]
-            list sh ts o = I.toListT sh (I.checkedT sh (I.T ts o v))
+            list sh ts o = I.toListT True sh (I.checkedT sh (I.T ts o v))
             fails (what, sh, ts, o) =
               assertThrowsIn what "checkedT" (list sh ts o)
         assertEqual "last" [14, 16, 18, 19, 21, 23] (list [2, 3] [5, 2] 14)

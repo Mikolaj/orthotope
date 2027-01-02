@@ -154,7 +154,7 @@ index (A t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
 {-# INLINE toList #-}
 toList :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
           Array sh v a -> [a]
-toList a@(A t) = toListT (shapeL a) t
+toList a@(A t) = toListT False (shapeL a) t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
@@ -630,7 +630,7 @@ reduce f z a@(A t) = reduceT A (shapeL a) f z t
 foldrA
   :: forall sh v a b . (Vector v, VecElem v a, Shape sh)
   => (a -> b -> b) -> b -> Array sh v a -> b
-foldrA f z a@(A t) = foldrT (shapeL a) f z t
+foldrA f z a = foldr f z (toList a)
 
 -- | Constrained version of 'traverse' for 'Array's.
 {-# INLINE traverseA #-}

@@ -518,7 +518,7 @@ secondAlloc f l@(sh, ts, _, _) = do
 -- the spine of their list forced first.
 elementwise :: [Int] -> I.T VS.Vector Double -> [VS.Vector Double]
 elementwise sh t =
-  let xs = I.toListT sh t in length xs `seq` [I.vFromListN (length xs) xs]
+  let xs = I.toListT True sh t in length xs `seq` [I.vFromListN (length xs) xs]
 
 -- The list with every vector in it built before it is returned, as if it were
 -- not lazy.
