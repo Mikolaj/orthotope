@@ -14,5 +14,5 @@
 
 module Data.Array.ShapedG(module A) where
 import Data.Array.Internal.ShapedG as A hiding (Array(..), coerceA, emptyP,
-                                           unravelWith)
+                                         unravelWith)
 import Data.Array.Internal.ShapedG as A (Array)
