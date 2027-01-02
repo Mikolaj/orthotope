@@ -507,6 +507,11 @@ test = testGroup "Shaped" $
       rerank2_7 = assertEqual "7" (reshape @[1,2,12] a5)
                                   (rerank2 @2 const a a)
         where a = reshape @[1,2,12] a5
+      -- As rerank_5: over outer dimensions that are not empty, f is applied
+      -- even if its results are.
+      rerank2_8 = assertThrowsIn "8" "f"
+                    (rerank2 @1 (\ _ _ -> error "f" :: Array '[0] Int) a a)
+        where a = constant 0 :: Array '[2,3] Int
       rev_1 = assertEqual "1" (fromList [3,2,1,6,5,4])
                               (rev @'[1] a1)
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
@@ -858,6 +863,7 @@ test = testGroup "Shaped" $
         , testCase "rerank2_5" rerank2_5
         , testCase "rerank2_6" rerank2_6
         , testCase "rerank2_7" rerank2_7
+        , testCase "rerank2_8" rerank2_8
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_4" rev_4

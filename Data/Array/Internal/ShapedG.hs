@@ -611,6 +611,13 @@ rerank f a@(A t)
   | all (== 1) osh, !s <- oneSubArrayT (length osh) t =
     case f (A s) of  -- one subarray: a view of f's result
       A rt -> A (insertUnitsT 0 (length osh) rt)
+  -- No subarray, because the result is empty and those of f would not be, which
+  -- the types decide.  If the results of f are empty, f is still applied,
+  -- because it may fail.  With fromVector, GHC would float the array out as a
+  -- constant, as in ravel.  But it then ran 1.4% more instructions to compile
+  -- this module, instead of 0.7% (GHC HEAD 10.1.20261120, 2027-01-02).
+  | sizeT @(Take n sh ++ o) == 0, sizeT @o /= 0 =
+      t `seq` unsafeFromVector vEmpty
   | otherwise =
   unsafeFromVector $
   vUnsafeConcatViewsN (sizeT @(Take n sh ++ o)) $
@@ -636,6 +643,9 @@ rerank2 f aa@(A ta) (A tb)
                     !sb <- oneSubArrayT (length osh) tb =
     case f (A sa) (A sb) of  -- one subarray each: a view of f's result
       A rt -> A (insertUnitsT 0 (length osh) rt)
+  -- No subarrays: see rerank.
+  | sizeT @(r ++ o) == 0, sizeT @o /= 0 =
+      ta `seq` tb `seq` unsafeFromVector vEmpty
   -- fromVector, because with rerank's unsafeFromVector rerank2 ran 1 to 12
   -- more instructions a call at [3, 3] and at the empty size on GHC HEAD
   -- 10.1.20261019 (2026-10-23).
