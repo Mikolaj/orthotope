@@ -77,7 +77,7 @@ import Data.Array.Internal.Shape (natT)
 -- may rely on that.  Code that applies @A@ by hand has to meet both, and can
 -- have the second checked by 'checkedT': @A sh (checkedT sh t)@.
 type role Array nominal representational nominal
-data Array (n :: Nat) v a = A !ShapeL !(T v a)
+data Array (n :: Nat) v a = A !ShapeL {-# UNPACK #-} !(T v a)
   deriving (Generic, Data)
 
 instance (Vector v, Show a, VecElem v a) => Show (Array n v a) where
@@ -356,10 +356,9 @@ pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: padding past maxBound "
                                    ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
-                       -- noinline and the pattern are there for the reasons at
-                       -- DynamicG's pad.
-                       | T ats ao av <- noinline at =
-                           A sh (padCopyT v aps sh ash (T ats ao av))
+                       -- Built here, after the checks, and not bound above
+                       -- them: see natT.
+                       | otherwise = A sh (padCopyT v aps sh ash at)
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.
@@ -398,10 +397,8 @@ append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   -- a call, on GHC HEAD 10.1.20261019 (2026-10-23).
   | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
   , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
-    -- noinline for the reason at DynamicG's append.
     A rsh $ T st 0 $
-      vUnsafeConcatViewsN l [ (sa * m, sa:sh, noinline ta)
-                            , (sb * m, sb:sh', noinline tb) ]
+      vUnsafeConcatViewsN l [(sa * m, sa:sh, ta), (sb * m, sb:sh', tb)]
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.

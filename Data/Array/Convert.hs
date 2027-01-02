@@ -12,6 +12,7 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -127,14 +128,17 @@ shapedE p sh r
   where ns = natsP p
 
 -- The check of a conversion to a Ranked array: the rank against that of the
--- type.
+-- type.  The dimensions are counted by a local loop, which GHC compiles in
+-- place.  A call of 'length' would have the fields of the array stored on the
+-- stack and loaded again for the result.
 {-# INLINE rankedE #-}
 rankedE :: KnownNat n => Proxy n -> [Int] -> r -> Either String r
-rankedE p sh r
-  | toInteger (length sh) /= n =
-      Left $ "convert: rank mismatch " ++ show (sh, n)
-  | otherwise = Right r
-  where n = natVal p
+rankedE p sh0 r = count 0 sh0
+  where count !k (_ : sh) = count (k + 1) sh
+        count k [] | toInteger (k :: Int) == n = Right r
+                   | otherwise = Left $ "convert: rank mismatch "
+                                        ++ show (sh0, n)
+        n = natVal p
 
 -- We write these instances like "instance (a ~ b) => Convert (X a) (Y b)" so
 -- that instance resolution will commit to them as soon as it knows the array

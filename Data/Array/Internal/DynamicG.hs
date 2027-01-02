@@ -68,7 +68,7 @@ import Data.Array.Internal
 -- applies @A@ by hand has to meet it, and can have it checked by 'checkedT':
 -- @A sh (checkedT sh t)@.
 type role Array representational nominal
-data Array v a = A !ShapeL !(T v a)
+data Array v a = A !ShapeL {-# UNPACK #-} !(T v a)
   deriving (Generic, Data)
 
 instance (Vector v, Show a, VecElem v a) => Show (Array v a) where
@@ -339,16 +339,9 @@ pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: padding past maxBound "
                                    ++ show (aps, ash)
                        | badShape sh = error $ "pad: bad shape " ++ show sh
-                       -- noinline, so that the T of the array is taken apart
-                       -- here and not before the test for no padding.  Without
-                       -- it, on GHC HEAD 10.1.20261120 (2026-12-30), pad of no
-                       -- padding ran 20 to 28 more instructions a call and
-                       -- allocated 32 more bytes.  The pattern takes the T
-                       -- apart once.  With only (noinline at) as the argument,
-                       -- the copy did that again for each row, and pad of large
-                       -- arrays ran up to 2.3% more instructions.
-                       | T ats ao av <- noinline at =
-                           A sh (padCopyT v aps sh ash (T ats ao av))
+                       -- Built here, after the checks, and not bound above
+                       -- them: see natT.
+                       | otherwise = A sh (padCopyT v aps sh ash at)
   where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.
@@ -384,13 +377,8 @@ append a@(A (sa:sh) ta) b@(A (sb:sh') tb)
   -- a call, on GHC HEAD 10.1.20261019 (2026-10-23).
   | sh == sh', !sab <- sa + sb, let rsh = sab : sh, not (badShape rsh)
   , (l, st@(m : _)) <- sizeStridesT rsh =  -- m: the size of an inner array
-    -- noinline, so that the T of each array is taken apart here and not before
-    -- the empty cases.  Without it, on GHC HEAD 10.1.20261120 (2026-12-30),
-    -- append with an empty array ran 18 or 19 instructions a call more, and of
-    -- small arrays 9 to 25.
     A rsh $ T st 0 $
-      vUnsafeConcatViewsN l [ (sa * m, sa:sh, noinline ta)
-                            , (sb * m, sb:sh', noinline tb) ]
+      vUnsafeConcatViewsN l [(sa * m, sa:sh, ta), (sb * m, sb:sh', tb)]
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.

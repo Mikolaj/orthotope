@@ -3819,10 +3819,16 @@ updateT sh t us = T ss 0 $ vUnsafeUpdateOwned v $ map ix us
 -- Unboxed elements, with 1.3 times the instructions, and 72 instead of 24 at
 -- boxed ones, with 2.2 times.  The innermost stride is 1, so the last index is
 -- the remainder.
+--
+-- The vector is evaluated before the strides.  With @T ss 0 $ vGenerate s g@,
+-- GHC HEAD 10.1.20261120 (2027-01-01) ran one more iteration of its simplifier
+-- over DynamicG and RankedG, where the T of an array is unpacked, and allocated
+-- 2% more to compile them.
 {-# INLINE generateT #-}
 generateT :: (Vector v, VecElem v a) => ShapeL -> ([Int] -> a) -> T v a
-generateT sh f = T ss 0 $ vGenerate s g
+generateT sh f = T ss 0 v
   where (s, ss) = sizeStridesT sh
+        !v = vGenerate s g
         g i = f (build $ \cons nil ->
                    let go [] !_ = nil
                        go [_] !j = j `cons` nil
