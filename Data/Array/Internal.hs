@@ -440,9 +440,12 @@ data T v a = T
 instance NFData (v a) => NFData (T v a)
 
 -- Reduce to normal form the strides and the elements of a view of the given
--- shape, and no element outside it.  If the view reads every element of one
--- part of the vector, that part is reduced.  Otherwise the view is walked along
--- 'cellAxesT', which leaves out the dimensions that only repeat elements.
+-- shape, and no element outside it.  'readRangeT' forces all the strides.
+-- If the view reads every element of one part of the vector, that part is
+-- reduced.  Otherwise the view is walked along 'cellAxesT', which leaves out
+-- the dimensions that only repeat elements.  An element outside the view stays
+-- as it is and keeps alive what it references, until 'forceT' copies the view
+-- out of the vector.
 {-# INLINE rnfViewT #-}
 rnfViewT :: (Vector v, VecElem v a, NFData a, NFData (v a))
          => ShapeL -> T v a -> ()
@@ -893,6 +896,18 @@ range3T n1 !s1 n2 !s2 n3 !s3 ao
 -- which repeat one subarray, and without its dimensions of extent 1, whose
 -- strides have no effect.  The result says which dimensions those are and has
 -- the shape and the view of the rest.
+--
+-- The rest is kept by a loop instead of comprehensions over zip.  With those,
+-- on GHC HEAD 10.1.20261019 (2026-10-24), where the zips fused, the maps, the
+-- conversions and compare were among the operations that ran 49 to 218 more
+-- instructions a call at the small size, 3.7 to 9.7%, and 45 to 138 fewer of
+-- an empty array, 3.6 to 6.2%.  The loop forces the tail of each list before
+-- consing onto it.  With lazy lists (2026-10-23), those operations ran up to
+-- 1.08 times the instructions at the small size.  The flags are built in the
+-- same way.  By zipWith, each flag and each tail was a thunk, and on GHC HEAD
+-- 10.1.20261120 (2026-12-10) the maps and conversions of a non-empty view
+-- with NoRange ran 80 to 95 more instructions and allocated 64 more bytes a
+-- dimension.
 {-# INLINE dropBroadcastT #-}
 dropBroadcastT :: ShapeL -> T v a -> ([Bool], ShapeL, T v a)
 dropBroadcastT sh (T ats ao v) =
@@ -981,9 +996,11 @@ checkedT sh t@(T ats ao v)
         bad what = error $ "checkedT: violated contract: " ++ what ++ ": "
                            ++ show (sh, ats, ao, vLength v)
 
--- A copy of the vector in a new one of its length, which is written once.
--- vector's force fills a new Storable or Unboxed vector with zeros before it
--- copies into it (https://github.com/haskell/vector/issues/571).
+-- A copy of the vector in a new one of its length, which is
+-- written once.  vector's 'Data.Vector.Generic.force' fills a new
+-- Storable or unboxed vector with zeros before it copies into it
+-- (https://github.com/haskell/vector/issues/571), and 'vConcat' would need the
+-- vector boxed, in a list.
 {-# INLINE genericForce #-}
 genericForce :: VG.Vector w a => w a -> w a
 genericForce v = VG.create $ do
@@ -993,7 +1010,7 @@ genericForce v = VG.create $ do
 
 -- A vector of n elements, where element i is what the action at i returns.  It
 -- is stored as returned: unevaluated, if the vector can store such an element,
--- as vector's DoNotUnboxLazy can.
+-- as a boxed one and vector's DoNotUnboxLazy can.
 {-# INLINE genericZipLoop #-}
 genericZipLoop :: VG.Vector w a => Int -> (forall s. Int -> ST s a) -> w a
 genericZipLoop !n g = VG.create $ do
@@ -1774,13 +1791,27 @@ genericFromListExactN n xs = case VG.createT (do
          | otherwise -> Left (TooShort (n + d))
   Right v -> Right v
 
--- The vector instances' 'vFromListN'.  One foldr, as in
--- 'genericFromListExactN', writes at most n elements of the list into
--- a vector of n.  Like 'take', it reaches no cell past the nth, and it
--- returns only the elements written if the list is shorter.  vector's
--- fromListN takes its list apart by case and fuses with no producer
--- (https://github.com/haskell/vector/issues/578).  The length is tested first,
--- on the evaluated n, so that an n of 0 allocates only an empty vector.
+-- The vector instances' 'vFromListN'.  One foldr writes at most n
+-- elements of the list into a buffer of n.  Like 'take', it reaches no cell
+-- past the nth, and it returns only the elements written if the list is
+-- shorter.  vector's fromListN takes its list apart by case and fuses with
+-- no producer (https://github.com/haskell/vector/issues/578).  Compared with
+-- it, on GHC HEAD 10.1.20261019 (2026-10-24), the specialisation benchmark's
+-- iterateN at [400, 500] allocated 8 bytes an element instead of 104 at
+-- Storable and Unboxed and 48 instead of 104 at boxed elements, and ran 0.07
+-- and 0.56 of the instructions, also with -fspec-constr.  traverseA, traverse
+-- and sequenceA ran 0.93 to 0.98 of theirs and allocated 64 to 80 fewer bytes a
+-- call at [3, 3] and of an empty array.
+--
+-- The length is tested first, on the evaluated n, so that an n of 0 allocates
+-- only an empty buffer.  If the buffer of max 0 n were allocated first, a
+-- constant n (a Shaped array's) would leave that max, the allocation's two
+-- bound tests and the test of n as top-level constants entered at every call.
+-- A test of an unevaluated n is one such constant too.  With this form, on GHC
+-- HEAD 10.1.20261120 (2026-12-16), an empty Shaped traverseA at Storable and
+-- Unboxed elements ran 12 to 35% fewer instructions, and traverseA, traverse
+-- and sequenceA of a small array up to 5% fewer, but traverseA of a small dense
+-- Storable Dynamic or Ranked array 6 more (0.45%).
 {-# INLINE genericFromListN #-}
 genericFromListN :: VG.Vector w a => Int -> [a] -> w a
 genericFromListN !n xs = VG.create (
@@ -1982,6 +2013,10 @@ newtype InnerFirst = InnerFirst { innerFirst :: [Axis] }
 -- same, because every consumer took it apart.  As the head of the list, with
 -- t'InnerFirst' in place of this type, it cost a built t'Axis' and cons a call,
 -- 35 to 48 bytes, and more instructions in all but one case.
+--
+-- The list is strict too, because each consumer evaluated a lazy one again.
+-- With the strict list, the specialisation benchmark ran up to 5.5% fewer
+-- instructions a call on small arrays, on GHC HEAD 10.1.20261120 (2026-12-17).
 data Axes = Axes !Int !Int !InnerFirst
 
 -- @routeT sh l a@ is the route of the view of @a@ at shape @sh@.  It requires
@@ -2256,6 +2291,13 @@ offsetsT (Axis sk dk) above !start step nil =
   in  block start
             (odometerT start above)
 
+-- The first state of a walk's odometer, with every level at the start.  It is a
+-- top-level function so that it takes the start as an argument.  As a 'foldr'
+-- in 'offsetsT', it was a closure over the start, allocated before the walk,
+-- 16 bytes a walk.  With the strict list of 'Axes', the heap check for it was
+-- merged into the dispatch on the route and loaded there what the other routes
+-- keep in the stack frame, which cost sumA of a view of one axis 4 instructions
+-- a call, on GHC HEAD 10.1.20261120 (2026-12-17).
 odometerT :: Int -> [Axis] -> Odometer
 odometerT !_ [] = OdoDone
 odometerT start (axis@(Axis _ d) : above) =
@@ -2458,6 +2500,10 @@ rotateT _ _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
 rotateT !k sh l (h : t) sh' at@(T _ _ v) =
   fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 0 []
  where
+  -- The bang on m is measured.  In Shaped, where the shape is a constant, m is
+  -- one too, and when it was lazy every slice took it apart: rotate 1 2 of
+  -- [400, 500] Doubles ran up to 6% more instructions on GHC HEAD
+  -- 10.1.20261019 (2026-10-23).
   !m = product t
   !n = h * m
   -- noinline, so that the case on the vector stays in this path.  Without it,
@@ -2468,7 +2514,13 @@ rotateT !k sh l (h : t) sh' at@(T _ _ v) =
   -- rotation down to r, and those of every subarray before b in front of them.
   -- The list is built from its end, and each slice is forced as it is consed.
   -- The second slice of a rotation is left out if it is empty, and the first
-  -- never is.
+  -- never is.  Built lazily by a list comprehension, the list cost about 110
+  -- to 140 more bytes a slice, and rotate 1 2 of [3, 3] Doubles 984 to 1240
+  -- more a call, on GHC HEAD 10.1.20261019 (2026-10-22).  There, leaving each
+  -- slice as a thunk cost rotate 1 2 of [400, 3] Doubles 23 to 30% more.  With
+  -- -fspec-constr (2026-10-24), the comprehension cost rotate 1 2 of [3, 3]
+  -- Doubles 992 to 1080 more bytes a call and 13 to 43% more instructions, as
+  -- at -O1.
   --
   -- Rotation r starts at element j of its subarray, and j is n instead of 0
   -- after a whole turn.  It is stepped, which saves a division for each
@@ -2869,9 +2921,16 @@ toUnorderedVectorT sh a
   | T _ _ v <- a = routeVectorT v (unorderedRouteT sh l a)
   where !l = product sh
 
--- Convert from a vector.  The vector is evaluated before the strides are
--- computed.  In the other order, the strides would be live during the loop that
--- fills it.
+-- Convert from a vector.
+--
+-- The vector is evaluated before the strides are computed.  In the other order
+-- the strides are live across the loop that fills the vector.  On GHC HEAD
+-- 10.1.20261120 (2026-12-29), on arrays of 200000 Storable or Unboxed elements
+-- in the specialisation benchmark, traverseA of Dynamic and Ranked arrays then
+-- ran one more instruction an element, zipWith3A of a dense Unboxed Shaped
+-- one two more, and rotate.inner of each kind up to 9% more in all.  The
+-- constant strides of a Shaped client are taken out of a pair at each call, by
+-- 3 instructions.
 {-# INLINE fromVectorT #-}
 fromVectorT :: ShapeL -> v a -> T v a
 fromVectorT sh v = v `seq` T (snd $ sizeStridesT sh) 0 v
@@ -2907,6 +2966,10 @@ indexT _ _ = error "indexT: violated contract: rank 0"
 -- Stretch the given dimensions to have arbitrary size.
 -- The stretched dimensions must have size 1, and stretching is
 -- done by setting the stride to 0.
+--
+-- By zipWith, which fuses here.  A loop like that of dropBroadcastT ran 2 more
+-- instructions a call in Shaped stretch, summed at the small size, on GHC HEAD
+-- 10.1.20260918 (2026-10-14).
 {-# INLINE stretchT #-}
 stretchT :: [Bool] -> T v a -> T v a
 stretchT bs (T ss o v) = T (zipWith (\ b s -> if b then 0 else s) bs ss) o v
@@ -3555,6 +3618,15 @@ longRowT n = n >= 32
 -- allocated 2% more to compile this module, though 5% less for DynamicG.
 --
 -- The size of the array is an argument, for the reason given at 'sizedListT'.
+--
+-- 'foldNumT' has a separate arm for a repeated run, and an arm with the fold
+-- inlined for each other route.  With a function that returned the copies
+-- beside the route, sumA and productA allocated 24 to 64 more bytes a call on
+-- small arrays, on GHC HEAD 10.1.20261019 (2026-10-21).  With the other routes
+-- in one default arm, that compiler gave them the same Core (2026-10-24).  But
+-- on GHC 9.12.4 they then built the route, 24 to 64 bytes a call at every size,
+-- and ran 12 to 32 more instructions a call on small arrays and, on the dense,
+-- reversed and strided views, 2 more an element at boxed [400, 500].
 {-# INLINE sumT #-}
 sumT :: (Vector v, VecElem v a, Num a) => ShapeL -> Int -> T v a -> a
 sumT = foldNumT (+) vSum 0

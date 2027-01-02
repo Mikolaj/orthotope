@@ -74,6 +74,8 @@ type role Array nominal nominal
 newtype Array sh a = A { unA :: G.Array sh V.Vector a }
   deriving (Pretty, Generic, Data)
 
+-- Through Generic, for the reason given at the NFData instance of
+-- Data.Array.Internal.DynamicS.
 instance NFData (Array sh a)
 
 instance (Unbox a, Show a, Shape sh) => Show (Array sh a) where

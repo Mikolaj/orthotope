@@ -85,6 +85,11 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array v a) where
   (A s v) == (A s' v') = equalT s s' v v'
   {-# INLINE (==) #-}
 
+-- Only compare is defined, so that the other methods are the defaults of the
+-- class, as in the instances of the arrays that wrap these, and agree with
+-- those where elements cannot be ordered.  Since base 4.18 the default x < y
+-- is not (y <= x), which is True of [NaN] and [1], where compare x y == LT is
+-- False.
 instance (Vector v, Ord a, VecElem v a) => Ord (Array v a) where
   -- At a boxed vector, noinline id s is a call before the walk of the elements.
   -- Without it, compare of large boxed views that are walked element by element
@@ -512,18 +517,26 @@ rotate d k a@(A sh at)
   | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
   | k == 1 = A sh' (insertUnitsT d 1 at)  -- one rotation: a view of the array
   -- Along a dimension of stride 0 every rotation equals the array, so the
-  -- result is a view, as with k = 1.
+  -- result is a view, as with k = 1.  When it was copied, rotate 0 2 of a
+  -- scalar broadcast to 200000 Doubles ran about 3000 times the instructions,
+  -- on GHC HEAD 10.1.20261019 (2026-10-22).
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
   | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
   | otherwise = A sh' $ rotateT k sh (product sh) ish sh' at
  where
+  -- sh' and the arguments of rotateT share one split.  With take d sh and drop
+  -- d sh instead, the call built a thunk of drop d sh and the cons of k before
+  -- it checked sh', and rotate 0 2 of an empty array allocated 32 more bytes a
+  -- call on GHC HEAD 10.1.20261019 (2026-10-22).
   (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
-  -- Whether (k + (k + h - 2) `quot` h) * n is past maxBound, the limit that
-  -- the documentation gives.  The rotations were once windows into that many
-  -- elements, copies of a subarray.  The number is less than twice the k * n
-  -- of the rotations.  The test cannot overflow: here k >= 2 and h, n >= 1, so
-  -- (k + h - 2) `quot` h is (k - 2) `quot` h + 1.
+  -- Whether (k + (k + h - 2) `quot` h) * n is past maxBound.  An earlier
+  -- version of rotate copied a subarray until it had that many elements, and
+  -- with the same limit rotate still fails where that version did.  The number
+  -- is less than twice k * n, the size of a subarray's rotations, so it is past
+  -- maxBound only if that is more than half of maxBound, as the documentation
+  -- says.  The test cannot overflow: here k >= 2 and h, n >= 1, so (k + h - 2)
+  -- `quot` h is (k - 2) `quot` h + 1.
   tooMany = let h = head ish
                 n = product ish
                 q = (k - 2) `quot` h

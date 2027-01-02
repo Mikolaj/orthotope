@@ -101,6 +101,7 @@ instance (Vector v, Eq a, VecElem v a, Shape sh)
     | otherwise = equalShapeT (shapeL a) v v'
   {-# INLINE (==) #-}
 
+-- Only compare is defined: see DynamicG's Ord instance.
 instance (Vector v, Ord a, VecElem v a, Shape sh)
          => Ord (Array sh v a) where
   a@(A v) `compare` (A v') = compareT (shapeL a) v v'
@@ -751,6 +752,11 @@ broadcast (A t) = sizeT @sh' `seq`  -- the result's size checked now; see natT
 {-# INLINE update #-}
 update :: forall sh v a . (HasCallStack, Vector v, VecElem v a, Shape sh) =>
           Array sh v a -> [([Int], a)] -> Array sh v a
+-- Like RankedG's, this does not call DynamicG's update.  With that, on GHC HEAD
+-- 10.1.20261019 (2026-10-21), the specialisation benchmark's forced update at
+-- [3, 3] ran 441 to 449 more instructions a call at Storable and Unboxed, 41 to
+-- 67%, and allocated 144 more bytes, and it ran 18 to 20 more at boxed, up to
+-- 1.4%.  Only update2000 of boxed elements ran fewer, 10 a call, 0.3%.
 update a@(A t) us | null us = a  -- no update: the array itself
                   | otherwise = A $ updateT sh t (DG.checkedUpdatesT sh us)
   where sh = shapeL a

@@ -270,7 +270,10 @@ listP p = map toInt (natsP p)
 -- So an array that GHC may force before a check must fail with an error as
 -- friendly, as every array the API makes does.  Work that could fail otherwise
 -- or be expensive, such as building a result, goes in the branch after the
--- checks and not in a binding above them.
+-- checks and not in a binding above them.  Ruled out on 2026-10-11:
+-- GHC.Exts.lazy on the array, or pseq, which fix the order but block
+-- simplification (see the specialisation benchmark's indexIndex row), and lazy
+-- around only the error call, as too complex.
 -- | A type-level number as an 'Int'.  It fails past 'maxBound'.
 natT :: forall n . (KnownNat n) => Int
 natT | n > toInteger (maxBound :: Int) =

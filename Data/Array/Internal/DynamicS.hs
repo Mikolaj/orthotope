@@ -209,6 +209,9 @@ type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
   deriving (Pretty, Generic, Data)
 
+-- Through Generic, so that rnf evaluates the shape, the strides and the offset
+-- fully, and the vector to weak head normal form, as vector's rnf does.  It
+-- evaluates no element, because every element is stored evaluated.
 instance NFData (Array a)
 
 instance (Show a, Unbox a) => Show (Array a) where
@@ -623,7 +626,8 @@ iota = A . G.iota
 bitcast :: forall a b . (HasCallStack, Unbox a, Unbox b) => Array a -> Array b
 bitcast (A (G.A sh t)) = A (G.A sh (bitcastT t))
 
--- The bitcast of the Storable modules, on a view.
+-- The bitcast of the Storable modules, on a view.  It casts the vector by
+-- 'sameSize'.
 {-# INLINABLE bitcastT #-}
 bitcastT :: forall a b . (HasCallStack, Unbox a, Unbox b)
          => T V.Vector a -> T V.Vector b

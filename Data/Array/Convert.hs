@@ -45,7 +45,10 @@ import qualified Data.Array.Internal.ShapedU as SU
 -- before it is stored.  vector's convert stores the read as a thunk that
 -- holds the Storable vector (https://github.com/haskell/vector/issues/570),
 -- in an Unboxed vector only if the element type's instance stores it so, as
--- DoNotUnboxLazy's does.
+-- DoNotUnboxLazy's does.  On GHC HEAD, converting a view of 200000 Doubles to
+-- a boxed array took 0.28 of the time at -O1 and allocated 72 bytes an element
+-- instead of 120.  With vector patched as the issue proposes and -fspec-constr,
+-- it took 0.93 to 0.95 of the time.
 {-# INLINE fromStorable #-}
 fromStorable :: (VS.Storable a, VG.Vector w a) => VS.Vector a -> w a
 fromStorable v =

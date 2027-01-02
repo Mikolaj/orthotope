@@ -189,6 +189,9 @@ type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
   deriving (Pretty, Generic, Data)
 
+-- Through Generic, so that rnf evaluates the shape, the strides and the offset
+-- fully, and the vector to weak head normal form, as vector's rnf does.  It
+-- evaluates no element, so a DoNotUnboxLazy element stays as stored.
 instance NFData (Array a)
 
 instance (Show a, Unbox a) => Show (Array a) where

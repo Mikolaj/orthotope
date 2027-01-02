@@ -96,6 +96,7 @@ instance (Vector v, Eq a, VecElem v a) => Eq (Array n v a) where
   (A s v) == (A s' v') = equalT s s' v v'
   {-# INLINE (==) #-}
 
+-- Only compare is defined: see DynamicG's Ord instance.
 instance (Vector v, Ord a, VecElem v a) => Ord (Array n v a) where
   -- noinline id s: see DynamicG.
   (A s v) `compare` (A s' v') = compareShapesT s s' <> compareT sh v v'
@@ -535,6 +536,10 @@ rotate :: forall d p v a.
           1 <= p  -- d is a dimension of the array
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
+-- This repeats the guards of DynamicG's rotate, but for the test of the
+-- dimension, which the types check.  When it called that rotate instead, rotate
+-- of a small Ranked array ran 35 to 40 more instructions a call on GHC HEAD
+-- 10.1.20261120 (2027-01-01).
 rotate k (A sh at)
   | badShape sh' = error $ "rotate: bad shape " ++ show sh'
   | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
@@ -548,11 +553,7 @@ rotate k (A sh at)
   d = natT @d
   (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
-  -- Whether (k + (k + h - 2) `quot` h) * n is past maxBound, the limit that
-  -- the documentation gives.  The rotations were once windows into that many
-  -- elements, copies of a subarray.  The number is less than twice the k * n
-  -- of the rotations.  The test cannot overflow: here k >= 2 and h, n >= 1, so
-  -- (k + h - 2) `quot` h is (k - 2) `quot` h + 1.
+  -- The limit of DynamicG's rotate; see there.
   tooMany = let h = head ish
                 n = product ish
                 q = (k - 2) `quot` h
@@ -833,6 +834,9 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
 {-# INLINE update #-}
 update :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
           Array n v a -> [([Int], a)] -> Array n v a
+-- Like ShapedG's, this does not call DynamicG's update.  With that, on GHC HEAD
+-- 10.1.20261019 (2026-10-21), the specialisation benchmark's forced update at
+-- [3, 3] ran 15 to 22 more instructions a call, up to 1.3%.
 update a@(A sh t) us | null us = a  -- no update: the array itself
                      | otherwise =
                          A sh $ updateT sh t (DG.checkedUpdatesT sh us)
