@@ -3160,12 +3160,15 @@ longRowT n = n >= 32
 -- the fold's loops, which then take the accumulator boxed and allocate 16 bytes
 -- an element.  At any other vector the fold goes without 'lazy', because that
 -- costs its loops instructions.
+--
+-- The constructor of the array is applied in each case.  If z is a constant,
+-- GHC then makes the array for no elements once, as a constant.
 {-# INLINE reduceT #-}
-reduceT :: forall v a. (Vector v, VecElem v a) =>
-           ShapeL -> (a -> a -> a) -> a -> T v a -> T v a
-reduceT sh f !z a@(T _ _ v)
-  | l == 0 = scalarT z
-  | otherwise = scalarT $! (if vLazyElems v then lazy e else e)
+reduceT :: forall v a r. (Vector v, VecElem v a) =>
+           (T v a -> r) -> ShapeL -> (a -> a -> a) -> a -> T v a -> r
+reduceT array sh f !z a@(T _ _ v)
+  | l == 0 = array (scalarT z)
+  | otherwise = array $ scalarT $! (if vLazyElems v then lazy e else e)
   where !l = product sh
         e = case routeT sh l a of
           RFill (Axes t n (InnerFirst outer)) ao _ ->

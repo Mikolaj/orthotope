@@ -723,7 +723,7 @@ rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs, allDistinct rs =
 {-# INLINE reduce #-}
 reduce :: forall n v a . (Vector v, VecElem v a) =>
           (a -> a -> a) -> a -> Array n v a -> Array 0 v a
-reduce f z (A sh t) = A [] $ reduceT sh f z t
+reduce f z (A sh t) = reduceT (A []) sh f z t
 
 -- | Right fold across all elements of an array.
 {-# INLINE foldrA #-}
