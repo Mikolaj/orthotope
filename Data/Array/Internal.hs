@@ -970,7 +970,16 @@ sizeStridesT = foldr step (1, [])
 -- a call (2027-01-01).
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
-toListT sh a@(T _ _ v)
+toListT sh = sizedListT sh (product sh)
+
+-- 'toListT' given the size of the array.  Shaped arrays take it from the type,
+-- where it is a literal, here and in 'sumT' and 'productT'.  Computed by
+-- 'product', it was a top-level constant that each call read and tested.  On
+-- GHC HEAD 10.1.20261120 (2027-01-02), lists, right folds and sums of small
+-- Shaped arrays then ran 18 to 28 more instructions a call.
+{-# INLINE sizedListT #-}
+sizedListT :: (Vector v, VecElem v a) => ShapeL -> Int -> T v a -> [a]
+sizedListT sh !l a@(T _ _ v)
   | l == 0 = []
   | otherwise = case routeT sh l a of
       RSlice ao _
@@ -979,7 +988,6 @@ toListT sh a@(T _ _ v)
       RRuns axes ao _ -> build $ \cons nil ->
         runSlicesT axes ao v (\s rest -> foldr cons rest (vToList s)) nil
       RFill axes ao _ -> build $ \cons nil -> elemsT axes ao v cons nil
-  where !l = product sh
 
 -- The view with its vector coerced, as where the elements are of a newtype and
 -- the result has the elements that it wraps.
@@ -4026,6 +4034,8 @@ longRowT n = n >= 32
 -- its sum added once a copy, with the same additions in the same order as a
 -- walk of every copy.
 --
+-- The size of the array is an argument, for the reason given at 'sizedListT'.
+--
 -- 'foldNumT' matches that case in a separate arm, and each other route in an
 -- arm with the fold inlined.  With a function that returned the copies beside
 -- the route, sumA and productA allocated 24 to 64 more bytes a call on small
@@ -4035,20 +4045,20 @@ longRowT n = n >= 32
 -- and ran 12 to 32 more instructions a call on small arrays and, on the dense,
 -- reversed and strided views, 2 more an element at boxed [400, 500].
 {-# INLINE sumT #-}
-sumT :: (Vector v, VecElem v a, Num a) => ShapeL -> T v a -> a
-sumT sh t = foldNumT (+) vSum 0 sh t
+sumT :: (Vector v, VecElem v a, Num a) => ShapeL -> Int -> T v a -> a
+sumT = foldNumT (+) vSum 0
 
 -- Note: assumes * is commutative&associative.  Folded as 'sumT' folds.
 {-# INLINE productT #-}
-productT :: (Vector v, VecElem v a, Num a) => ShapeL -> T v a -> a
-productT sh t = foldNumT (*) vProduct 1 sh t
+productT :: (Vector v, VecElem v a, Num a) => ShapeL -> Int -> T v a -> a
+productT = foldNumT (*) vProduct 1
 
 -- The fold of 'sumT' and 'productT', given the function, its reduction of a
 -- vector and its result for no elements.
 {-# INLINE foldNumT #-}
 foldNumT :: forall v a. (Vector v, VecElem v a) =>
-            (a -> a -> a) -> (v a -> a) -> a -> ShapeL -> T v a -> a
-foldNumT op vop z sh t@(T _ _ v)
+            (a -> a -> a) -> (v a -> a) -> a -> ShapeL -> Int -> T v a -> a
+foldNumT op vop z sh !l t@(T _ _ v)
   | l == 0 = z
   | otherwise = case unorderedRouteT sh l t of
       RRuns (Axes 1 m (InnerFirst (Axis 0 n : outer))) o _ ->
@@ -4077,7 +4087,7 @@ foldNumT op vop z sh t@(T _ _ v)
         positionsT axes o
                    (\ p k !acc -> vUnsafeWithElem v p (\ x -> k (acc `op` x)))
                    id z
-  where !l = product sh
+  where
         -- Out of line, for the reason given at 'runOutOfLineT'.
         {-# NOINLINE foldSlice #-}
         foldSlice :: a -> v a -> a

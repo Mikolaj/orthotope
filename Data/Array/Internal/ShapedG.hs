@@ -164,7 +164,7 @@ index (A t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
 {-# INLINE toList #-}
 toList :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
           Array sh v a -> [a]
-toList a@(A t) = toListT (shapeL a) t
+toList a@(A t) = sizedListT (shapeL a) (size a) t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
@@ -684,7 +684,8 @@ reduce f z a@(A t) = reduceT A (shapeL a) f z t
 foldrA
   :: forall sh v a b . (Vector v, VecElem v a, Shape sh)
   => (a -> b -> b) -> b -> Array sh v a -> b
-foldrA f z a@(A t) = foldrT (shapeL a) f z t
+-- 'foldrT' and, below, 'traverseT', but with the size from the type.
+foldrA f z a = foldr f z (toList a)
 
 -- | Constrained version of 'traverse' for 'Array's.
 {-# INLINE traverseA #-}
@@ -692,7 +693,7 @@ traverseA
   :: forall sh v a b f .
      (Vector v, VecElem v a, VecElem v b, Applicative f, Shape sh)
   => (a -> f b) -> Array sh v a -> f (Array sh v b)
-traverseA f a@(A t) = A <$> traverseT (shapeL a) f t
+traverseA f a = A . fromListT (shapeL a) <$> traverse f (toList a)
 
 -- | Check if all elements of the array are equal.
 {-# INLINE allSameA #-}
@@ -707,13 +708,13 @@ instance (Shape sh, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array sh v
 {-# INLINE sumA #-}
 sumA :: forall sh v a . (Vector v, VecElem v a, Num a, Shape sh) =>
         Array sh v a -> a
-sumA a@(A t) = sumT (shapeL a) t
+sumA a@(A t) = sumT (shapeL a) (size a) t
 
 -- | Product of all elements.
 {-# INLINE productA #-}
 productA :: forall sh v a . (Vector v, VecElem v a, Num a, Shape sh) =>
             Array sh v a -> a
-productA a@(A t) = productT (shapeL a) t
+productA a@(A t) = productT (shapeL a) (size a) t
 
 -- | Maximum of all elements.
 -- The layout of the array decides which of several equal elements, such as
