@@ -28,10 +28,11 @@
 -- The structural operations here have no constraint on the element that a
 -- client could specialise them on.  The copies that this module makes of the
 -- INLINABLE functions it calls, for the vector type only, are therefore their
--- specialisations.  Only -fpolymorphic-specialisation makes them, and it is off
--- by default before GHC 10.0.  Without it, on 9.12.4, a boxed reshape, pad or
--- append took 5 to 8 times as long on a transposed [400, 500] view of Doubles.
--- DynamicS turns it off for the opposite reason.
+-- specialisations.  Except for the fills that have a SPECIALISE pragma, only
+-- -fpolymorphic-specialisation makes them, and it is off by default before GHC
+-- 10.0.  Without it, on 9.12.4, a boxed reshape, pad or append took 5 to 8
+-- times as long on a transposed [400, 500] view of Doubles.  DynamicS turns it
+-- off for the opposite reason.
 --
 -- GHC turned polymorphic specialisation off by default, and
 -- added the flag, after wrong results at run time, such as
@@ -213,13 +214,13 @@ instance Vector V.Vector where
   -- small Dynamic and Ranked arrays ran up to 97 more instructions a call,
   -- 5.5%.
   --
-  -- With vector's concat instead, out of line, rotate 1 2 of a view of 500 rows
-  -- of 2 elements ran 1.07 to 1.08 times the instructions there, and of small
-  -- arrays up to 1.05 times.  In pad and rerank, which once built each vector
-  -- when the list yielded it, vector's concat was faster on vectors of 500
-  -- elements or more: this function took up to 1.28 times as long at an
-  -- allocation area of 32 MB.  Only rotate calls this now, and its slices share
-  -- one vector.
+  -- With vector's concat instead, out of line, rotate 1 2 of a view of 500
+  -- rows of 2 elements ran 1.07 to 1.08 times the instructions there, and of
+  -- small arrays up to 1.05 times.  In pad and rerank, which once built each
+  -- vector when the list yielded it, vector's concat was faster on vectors of
+  -- 500 elements or more: this function took up to 1.28 times as long at an
+  -- allocation area of 32 MB.  Here only rotate still calls this, and its
+  -- slices share one vector.
   {-# INLINE vUnsafeConcatN #-}
   vUnsafeConcatN = genericUnsafeConcatN
 
@@ -426,8 +427,8 @@ mapA f = A . G.mapA f . unA
 instance Functor Array where
   {-# INLINE fmap #-}
   fmap = mapA
-  -- A view of one element, as constant builds it, while the default maps over
-  -- every element.  The array is forced, as by the default.
+  -- A view that repeats one element, as constant builds it, while the default
+  -- maps over every element.  The array is forced, as by the default.
   {-# INLINE (<$) #-}
   x <$ A (G.A sh _) = A (G.A sh (constantT sh x))
 

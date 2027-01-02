@@ -257,9 +257,8 @@ fillIntoS :: Unbox a
 fillIntoS !ax !ao _ !v !out !p = genericUnsafeFillStridedInto 16 ax ao v out p
 
 -- 'V.unsafeCast' between element types of one size, which keeps the
--- length.  'V.unsafeCast' computes it as (n * size) `div` size, a
--- multiplication and a shift a call, which no compiler may cancel, because the
--- product wraps at a large n.
+-- length.  'V.unsafeCast' computes it as (n * size) `div` size, which no
+-- compiler may cancel, because the product wraps at a large n.
 sameSize :: V.Vector a -> V.Vector b
 sameSize v = case V.unsafeToForeignPtr0 v of
   (fp, n) -> V.unsafeFromForeignPtr0 (castForeignPtr fp) n

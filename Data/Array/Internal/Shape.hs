@@ -219,9 +219,9 @@ instance Shape '[] where
 -- INLINE: shapeP and natsP, because on GHC HEAD 10.1.20260918 (2026-10-11)
 -- INLINABLE grew the specialisation benchmark's Shaped client by 4% in Core,
 -- with 53 specialised copies of the Shaped arrays' rnf instead of 25, and ran
--- its Shaped rows no faster.  The methods are bound outside the lambda over the
--- proxy, so that a dictionary computes its checked shape, size and validity
--- once.
+-- its Shaped rows no faster.  The methods but 'emptyP' are bound outside the
+-- lambda over the proxy, so that a dictionary computes its checked shape, size
+-- and validity once.
 instance forall n s . (Shape s, KnownNat n) => Shape (n ': s) where
   {-# INLINE shapeP #-}
   shapeP = const sh

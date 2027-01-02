@@ -242,8 +242,8 @@ instance (Shape sh) => Functor (Array sh) where
   -- INLINE: see boxingT in Data.Array.Convert.  Here too, with INLINABLE, the
   -- benchmark's Core was the same.
   --
-  -- A view of one element, as constant builds it, while the default maps over
-  -- every element.  The array is forced, as by the default.
+  -- A view that repeats one element, as constant builds it, while the default
+  -- maps over every element.  The array is forced, as by the default.
   {-# INLINE (<$) #-}
   x <$ a = a `seq` constant x
 

@@ -4279,11 +4279,11 @@ allT sh p t@(T _ _ v) =
 -- INLINE: F1, directly fusing: it consumes its list once, by a map, which
 -- fold/build fuses with a producer's build where it is inlined.
 --
--- vForce copies a view that is one slice, because the vector is the caller's,
--- and any other view is filled, both by 'forcedVectorT' as in 'forceT'.
--- vUnsafeUpdateOwned then updates either in place, without a second copy.
--- With vUpdate for the slice and vUnsafeUpdateOwned for the fill, which
--- names the list twice, dense views ran up to 1.43 times the instructions
+-- At the vector instances, vForce copies a view that is one slice, because the
+-- vector is the caller's, and any other view is filled, both by 'forcedVectorT'
+-- as in 'forceT'.  vUnsafeUpdateOwned then updates either in place, without a
+-- second copy.  With vUpdate for the slice and vUnsafeUpdateOwned for the fill,
+-- which names the list twice, dense views ran up to 1.43 times the instructions
 -- and allocated about 220 more bytes an update on GHC HEAD 10.1.20261019
 -- (2026-10-23).
 --
