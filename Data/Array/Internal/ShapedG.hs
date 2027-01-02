@@ -81,7 +81,8 @@ newtype Array (sh :: [Nat]) v a = A (T v a)
 instance (Vector v, Show a, VecElem v a, Shape sh) => Show (Array sh v a) where
   {-# INLINABLE showsPrec #-}
   showsPrec p a@(A _) = showParen (p > 10) $
-    showString "fromList @" . showsPrec 11 (shapeL a) . showString" " . showsPrec 11 (toList a)
+    showString "fromList @" . showsPrec 11 (shapeL a) . showString " "
+      . showsPrec 11 (toList a)
 
 instance (Shape sh, Vector v, Read a, VecElem v a) => Read (Array sh v a) where
   readsPrec p = readParen (p > 10) $ \ r1 ->

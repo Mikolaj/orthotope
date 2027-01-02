@@ -3382,10 +3382,10 @@ rectWidth = maximum . (0:) . map length . unRect
 ppT
   :: (Vector v, VecElem v a, Pretty a)
   => PrettyLevel -> Rational -> ShapeL -> T v a -> Doc
-ppT l p sh = maybeParens (p > 10) . vcat' . map text . unRect . box boxMode . ppT_ (prettyShowL l) sh
+ppT l p sh = maybeParens (p > 10) . vcat . map text . unRect . box boxMode
+  . ppT_ (prettyShowL l) sh
   where boxMode | l >= prettyNormal = BoxMode True True True
-                | otherwise = BoxMode False False False
-        vcat' = foldl' ($+$) empty
+                | otherwise = prettyBoxMode
 
 ppT_
   :: (Vector v, VecElem v a)
@@ -3405,7 +3405,8 @@ showsT s      _ | 0 `elem` s = Rect []  -- no elements, no rows
 showsT []     t = unScalarT t
 showsT s@(n:ns) t = foldr1 (if null ns then hcatRect else vcat') rs
   where vcat' x y = vcatRect x (vcatRect spc y)
-        spc = Rect $ replicate (length ns - 1) (replicate (rectWidth (head rs)) ' ')
+        spc = Rect $ replicate (length ns - 1)
+                               (replicate (rectWidth (head rs)) ' ')
         rs = map (showsT ns . fromVectorT ns) $ take n $
              unfoldr (Just . splitAt (product ns)) (toListT False s t)
 
