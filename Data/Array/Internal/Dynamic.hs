@@ -77,7 +77,7 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal (Axes, None, ReadMode(..), ShapeL, Vector(..),
                             constantT, genericConcatPadN, genericFoldlFrom,
-                            genericMapStrided, genericUnsafeConcatN,
+                            genericMap, genericMapStrided, genericUnsafeConcatN,
                             genericUnsafeConcatViewsN, genericUnsafeFillStrided,
                             genericUnsafeFillStridedInto, genericZipLoop,
                             genericZipWith, genericZipWith3, genericZipWith4,
@@ -103,14 +103,11 @@ instance Vector V.Vector where
   vSingleton a = V.create (MV.replicate 1 a)
   {-# INLINE vReplicate #-}
   vReplicate = V.replicate
-  -- vector's loop: with one over the indices, as in DynamicU, mapA and fmap
-  -- of large arrays ran up to 5% more instructions on GHC HEAD 10.1.20261120
-  -- (2026-12-26).
+  -- The map and the zips are loops over the indices, which stand in for the
+  -- SpecConstr that -O1 leaves off, as in DynamicU.  They read each element as
+  -- stored and write each result unevaluated, as vector's do.
   {-# INLINE vMap #-}
-  vMap = fmap
-  -- The zips are loops over the indices, which stand in for the SpecConstr that
-  -- -O1 leaves off, as in DynamicU.  They read each element as stored and write
-  -- each result unevaluated, as vector's zips do.
+  vMap = genericMap
   {-# INLINE vZipWith #-}
   vZipWith = genericZipWith
   {-# INLINE vZipWith3 #-}
