@@ -913,10 +913,16 @@ unScalarT (T _ o v) = vUnsafeIndex v o
 constantT :: (Vector v, VecElem v a) => ShapeL -> a -> T v a
 constantT sh x = T (zeroStridesT sh) 0 (vSingleton x)
 
--- A stride of 0 for each dimension, evaluated.
+-- A stride of 0 for each dimension, all evaluated.  'map' would leave a thunk
+-- after the first.  Like map, this fold fuses with a literal shape, which
+-- a recursive function does not.  foldl' would test at each step whether the
+-- list it has is evaluated.  On GHC HEAD 10.1.20261120 (2027-01-02), reshape of
+-- a boxed Dynamic array to rank 0 then ran one more instruction a call than
+-- with a recursive function, though reshape of a view of one repeated element
+-- ran 2 fewer than with this fold.
+{-# INLINE zeroStridesT #-}
 zeroStridesT :: ShapeL -> [Int]
-zeroStridesT [] = []
-zeroStridesT (_ : sh) = let !ss = zeroStridesT sh in 0 : ss
+zeroStridesT sh = foldr (\ _ k ss -> let !s = 0 : ss in k s) id sh []
 
 -- | Materialize a strided view in row-major order, with checks.  The arguments
 -- are the axes of the view (a t'Axes', as 'canonicalizeT' returns them), the
