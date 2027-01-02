@@ -2806,7 +2806,7 @@ rotateT :: (Vector v, VecElem v a)
         => Int -> ShapeL -> ShapeL -> ShapeL -> T v a -> T v a
 rotateT _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
 rotateT !k sh (h : t) sh' at@(T _ _ v) =
-  fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 []
+  fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 0 []
  where
   l = product sh
   -- The bang on m is measured.  In Shaped, where the shape is a constant, m is
@@ -2835,14 +2835,19 @@ rotateT !k sh (h : t) sh' at@(T _ _ v) =
   -- -fspec-constr (2026-10-24), the comprehension cost rotate 1 2 of [3, 3]
   -- Doubles 992 to 1080 more bytes a call and 13 to 43% more instructions, as
   -- at -O1.
-  slices !b !r !acc
+  --
+  -- Rotation r starts at element j of its subarray, and j is n instead of 0
+  -- after a whole turn.  It is stepped, which saves a division for each
+  -- rotation.
+  slices !b !r !j !acc
     | b < 0 = acc
-    | r == k = slices (b - n) 0 acc
+    | r == k = slices (b - n) 0 0 acc
+    | j == n = slices b r 0 acc
+    | j == 0 = let !s = vUnsafeSlice b n w in slices b (r + 1) m (s : acc)
     | otherwise =
-        let !j = (r `rem` h) * m
-            !s = vUnsafeSlice (b + j) (n - j) w
-        in  if j == 0 then slices b (r + 1) (s : acc)
-            else let !s' = vUnsafeSlice b j w in slices b (r + 1) (s : s' : acc)
+        let !s = vUnsafeSlice (b + j) (n - j) w
+            !s' = vUnsafeSlice b j w
+        in  slices b (r + 1) (j + m) (s : s' : acc)
 
 -- The array with its elements in a new vector, in the linearization order, so
 -- that it keeps no shared vector alive.  If the view reads one part of the
