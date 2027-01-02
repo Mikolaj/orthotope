@@ -89,7 +89,7 @@ instance (Shape sh, Vector v, Read a, VecElem v a) => Read (Array sh v a) where
     [(fromList xs, r4)
     | ("fromList", r2) <- lex r1, ("@", r2') <- lex r2
     , (s, r3) <- readsPrec 11 r2', (xs, r4) <- readsPrec 11 r3
-    , s == shapeP (Proxy :: Proxy sh), product s == length xs]
+    , s == shapeT @sh, product s == length xs]
 
 instance (Vector v, Eq a, VecElem v a, Shape sh)
          => Eq (Array sh v a) where
@@ -123,7 +123,7 @@ instance (NFData (v a)) => NFData (Array sh v a) where
 -- | The number of elements in the array.
 {-# INLINE size #-}
 size :: forall sh v a . (Shape sh) => Array sh v a -> Int
-size _ = sizeP (Proxy :: Proxy sh)
+size _ = sizeT @sh
 
 -- | The shape of an array, i.e., a list of the sizes of its dimensions.
 -- In the linearization of the array the outermost (i.e. first list element)
@@ -131,7 +131,7 @@ size _ = sizeP (Proxy :: Proxy sh)
 -- O(1) time.
 {-# INLINE shapeL #-}
 shapeL :: forall sh v a . (Shape sh) => Array sh v a -> ShapeL
-shapeL _ = shapeP (Proxy :: Proxy sh)
+shapeL _ = shapeT @sh
 
 -- | The rank of an array, i.e., the number of dimensions it has.
 -- O(1) time.
@@ -177,7 +177,7 @@ fromList vs = case vFromListExactN n vs of
                 Left m -> error $ "fromList: size mismatch "
                                   ++ showShapeLength ss n m
   where (n, st) = sizeStridesT ss
-        ss = shapeP (Proxy :: Proxy sh)
+        ss = shapeT @sh
 
 -- | Convert from a vector with the elements given in the linearization order.
 -- Fails if the given shape does not have the same number of elements as the
@@ -190,7 +190,7 @@ fromVector v | n /= l = error $ "fromVector: size mismatch " ++ show (ss, l)
              | otherwise = A $ T st 0 v
   where (n, st) = sizeStridesT ss
         l = vLength v
-        ss = shapeP (Proxy :: Proxy sh)
+        ss = shapeT @sh
 
 -- | Make sure the underlying vector is in the linearization order.
 -- If the elements already lie in that order in one part of the vector, the
@@ -228,7 +228,7 @@ force a@(A t) = A $
 reshape :: forall sh' sh v a .
            (Vector v, VecElem v a, Shape sh, Shape sh', Size sh ~ Size sh') =>
            Array sh v a -> Array sh' v a
-reshape a = reshape' (shapeP (Proxy :: Proxy sh')) (shapeL a) a
+reshape a = reshape' (shapeT @sh') (shapeL a) a
 
 {-# INLINABLE reshape' #-}
 reshape' :: (Vector v, VecElem v a) =>
@@ -247,11 +247,9 @@ reshape' sh sh' (A t@(T ost oo v))
 {-# INLINE stretch #-}
 stretch :: forall sh' sh v a . (Shape sh', ValidStretch sh sh') =>
            Array sh v a -> Array sh' v a
-stretch a = sizeT @sh' `seq`  -- the result's size checked now; see natT
-            stretch' (stretching (Proxy :: Proxy sh) (Proxy :: Proxy sh')) a
-
-stretch' :: [Bool] -> Array sh v a -> Array sh' v a
-stretch' str (A vs) = A $ stretchT str vs
+stretch (A vs) = sizeT @sh' `seq`  -- the result's size checked now; see natT
+                 A (stretchT (stretching (Proxy :: Proxy sh)
+                                         (Proxy :: Proxy sh')) vs)
 
 -- | Change the size of the outermost dimension by replication.
 {-# INLINE stretchOuter #-}
@@ -278,7 +276,7 @@ unScalar (A t) = unScalarT t
 {-# INLINE constant #-}
 constant :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
             a -> Array sh v a
-constant = A . constantT (shapeP (Proxy :: Proxy sh))
+constant = A . constantT (shapeT @sh)
 
 -- | Map over the array elements.
 -- O(n) time.
@@ -683,7 +681,7 @@ allSameA :: (Shape sh, Vector v, VecElem v a, Eq a) => Array sh v a -> Bool
 allSameA a@(A t) = allSameT (shapeL a) t
 
 instance (Shape sh, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array sh v a) where
-  arbitrary = fromList <$> vector (sizeP (Proxy :: Proxy sh))
+  arbitrary = fromList <$> vector (sizeT @sh)
 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
@@ -762,7 +760,7 @@ update a@(A t) us | null us = a  -- no update: the array itself
 generate :: forall sh v a .
             (Vector v, VecElem v a, Shape sh) =>
             ([Int] -> a) -> Array sh v a
-generate = A . generateT (shapeP (Proxy :: Proxy sh))
+generate = A . generateT (shapeT @sh)
 
 -- | Iterate a function n times.
 {-# INLINE iterateN #-}

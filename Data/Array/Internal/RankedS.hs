@@ -371,7 +371,7 @@ slice ss = A . G.slice ss . unA
 rerank :: forall n i o a b .
           (HasCallStack, Unbox b, KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i a -> Array o b) -> Array (n+i) a -> Array (n+o) b
-rerank f = A . G.rerank (unA . f . A) . unA
+rerank f = A . G.rerank @n (unA . f . A) . unA
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
