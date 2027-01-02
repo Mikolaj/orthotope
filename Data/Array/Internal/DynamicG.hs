@@ -570,7 +570,7 @@ rotate d k a@(A sh at)
   -- on GHC HEAD 10.1.20261019 (2026-10-22).
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
   | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
-  | otherwise = A sh' $ rotateT k sh ish sh' at
+  | otherwise = A sh' $ rotateT k sh (product sh) ish sh' at
  where
   -- sh' and the arguments of rotateT share one split.  With take d sh and drop
   -- d sh instead, the call built a thunk of drop d sh and the cons of k before

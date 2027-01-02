@@ -2792,8 +2792,8 @@ insertUnitsT :: Int -> Int -> T v a -> T v a
 insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 
 -- The k rotations, 2 or more, of each subarray of an array of shape sh along
--- its first dimension.  ish is the shape of the subarrays and sh' that of the
--- result, which has elements.
+-- its first dimension.  l is the size of the array, ish is the shape of the
+-- subarrays and sh' that of the result, which has elements.
 --
 -- Each rotation is two slices of its subarray, and all the slices are copied
 -- once, into the result.  With rerank and ravel of windows instead, a
@@ -2803,12 +2803,11 @@ insertUnitsT d k (T ss o v) = T (take d ss ++ replicate k 0 ++ drop d ss) o v
 -- ran 11.1 to 11.6 instructions an element at Storable and Unboxed elements.
 {-# INLINE rotateT #-}
 rotateT :: (Vector v, VecElem v a)
-        => Int -> ShapeL -> ShapeL -> ShapeL -> T v a -> T v a
-rotateT _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
-rotateT !k sh (h : t) sh' at@(T _ _ v) =
+        => Int -> ShapeL -> Int -> ShapeL -> ShapeL -> T v a -> T v a
+rotateT _ _ _ [] _ _ = error "rotateT: violated contract: subarrays of rank 0"
+rotateT !k sh l (h : t) sh' at@(T _ _ v) =
   fromVectorT sh' $ vUnsafeConcatN (k * l) $ slices (l - n) 0 0 []
  where
-  l = product sh
   -- The bang on m is measured.  In Shaped, where the shape is a constant, m is
   -- one too, and when it was lazy every slice took it apart: rotate 1 2 of
   -- [400, 500] Doubles ran up to 6% more instructions on GHC HEAD
@@ -2823,7 +2822,7 @@ rotateT !k sh (h : t) sh' at@(T _ _ v) =
   -- copying [3, 3] Doubles allocated 24 more bytes a call and ran 30 to 75 more
   -- instructions.  Applied to (values at) instead of v, noinline made this path
   -- build the T again to select the vector from it, 32 bytes a call.
-  !w = toVectorT sh (at { values = noinline v })
+  !w = sizedVectorT sh l (at { values = noinline v })
   -- Puts the slices of subarray b's rotations in front of acc, from the last
   -- rotation down to r, and those of every subarray before b in front of them.
   -- The list is built from its end, and each slice is forced as it is consed.
