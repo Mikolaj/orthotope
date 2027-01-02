@@ -564,7 +564,11 @@ rerank n f (A sh t) | n < 0 || n > length sh =
                         A rsh rt -> A (osh ++ rsh)
                           (insertUnitsT 0 (length osh) rt)
                     | otherwise =
-  ravelOuter "rerank" osh $
+  -- The inner shape is evaluated before the walk.  It is a strict field of each
+  -- subarray, so without that each subarray is passed to f as a thunk.  On GHC
+  -- HEAD 10.1.20261120 (2027-01-02), rerank and rerank2 of small arrays then
+  -- ran up to 7% more instructions.
+  ish `seq` ravelOuter "rerank" osh $
   map (f . A ish) $
   subArraysT osh t
   where (osh, ish) = splitAt n sh
@@ -630,7 +634,8 @@ rerank2 n f (A sha ta) (A shb tb) | n < 0 || n > length sha || n > length shb =
                                       A rsh rt -> A (osh ++ rsh)
                                         (insertUnitsT 0 (length osh) rt)
                                   | otherwise =
-  ravelOuter "rerank2" osh $
+  -- The inner shapes are evaluated before the walk for the reason at rerank.
+  isha `seq` ishb `seq` ravelOuter "rerank2" osh $
   zipWith (\ a b -> f (A isha a) (A ishb b))
           (subArraysT osh ta)
           (subArraysT osh tb)
