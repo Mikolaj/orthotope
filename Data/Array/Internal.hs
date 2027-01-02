@@ -2574,7 +2574,11 @@ positionsT (Axes t n (InnerFirst outerAxes)) !start step nil =
 -- on a 3x3 window over 64 channels.  The initial state by 'foldl'' over the
 -- reversed axes ran up to 0.5% fewer instructions, for no known reason, but
 -- reverses a list a walk.
-{-# INLINE offsetsT #-}
+--
+-- INLINE [2] instead of INLINE for the reason at 'foldPartsT'.  With INLINE [1]
+-- or INLINE [0], on GHC HEAD 10.1.20261120 (2027-01-02), compare of small
+-- Shaped arrays ran up to 1.9% more instructions.
+{-# INLINE [2] offsetsT #-}
 offsetsT :: forall b. Axis -> [Axis] -> Int -> (Int -> b -> b) -> b -> b
 offsetsT (Axis sk dk) above !start step nil =
   let block :: Int -> Odometer -> b
@@ -4208,7 +4212,12 @@ foldRows1T row (Axes t n (InnerFirst outerAxes)) !start !x0 =
 -- @block@ also folds runs of up to 8 elements.  As slices, those of 2 took up
 -- to 10% more and those of 8 up to 8%, though at some views up to 2% fewer.
 -- The figures are on GHC HEAD 10.1.20261120 (2026-12-28).
-{-# INLINE foldCellsT #-}
+--
+-- INLINE [1] instead of INLINE for the reason at 'foldRows1T'.  With
+-- INLINE [0], GHC HEAD 10.1.20261120 (2027-01-02) allocated up to 7% more to
+-- compile the specialisation benchmark's rows of Shaped arrays, most of it in
+-- its Called Arity analysis.
+{-# INLINE [1] foldCellsT #-}
 foldCellsT :: forall v a b e. (Vector v, VecElem v a)
            => (Bool -> Bool -> Bool) -> ((a -> Bool) -> v a -> Bool) -> Bool
            -> (v a -> e -> (b -> Bool) -> Bool) -> (b -> a -> Bool)
