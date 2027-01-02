@@ -107,15 +107,23 @@ sameShape (x : xs) (y : ys) = toInteger x == y && sameShape xs ys
 sameShape [] [] = True
 sameShape _ _ = False
 
--- The checks of a conversion to a Shaped array: the shape against that of
--- the type, then the latter by the check of 'shapeP', made once for each
--- dictionary.
+-- As 'sameShape', for two shapes of Ints.
+sameInts :: [Int] -> [Int] -> Bool
+sameInts (x : xs) (y : ys) = x == y && sameInts xs ys
+sameInts [] [] = True
+sameInts _ _ = False
+
+-- The checks of a conversion to a Shaped array: the check of 'shapeP' of the
+-- type's shape, made once for each dictionary, and the array's shape against
+-- that of the type.  They are compared as Ints, and by 'sameShape' only if the
+-- type's shape is bad, because 'shapeP' fails for it.
 {-# INLINE shapedE #-}
 shapedE :: Shape sh => Proxy sh -> [Int] -> r -> Either String r
-shapedE p sh r | not (sameShape sh ns) = Left $ "convert: shape mismatch "
-                                                ++ show (sh, ns)
-               | not (validP p) = Left $ "convert: bad shape " ++ show ns
-               | otherwise = Right r
+shapedE p sh r
+  | validP p, sameInts sh (shapeP p) = Right r
+  | validP p || not (sameShape sh ns) =
+      Left $ "convert: shape mismatch " ++ show (sh, ns)
+  | otherwise = Left $ "convert: bad shape " ++ show ns
   where ns = natsP p
 
 -- The check of a conversion to a Ranked array: the rank against that of the

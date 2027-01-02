@@ -580,6 +580,14 @@ test = testGroup "Shaped" $
         assertEqual "2" (Left "convert: bad shape [0,4611686018427387904,4]")
           (() <$ (convertE (D.constant [0, 4611686018427387904, 4] (0 :: Int))
                     :: Either String (Array '[0, 4611686018427387904, 4] Int)))
+      -- As convertE_1, where one shape is the start of the other.
+      convertE_3 = do
+        let a = D.fromList [2] [1, 2 :: Int]
+        assertEqual "1" (Left "convert: shape mismatch ([2],[2,1])")
+                        (convertE a :: Either String (Array '[2, 1] Int))
+        assertEqual "2" (Left "convert: shape mismatch ([2,1],[2])")
+                        (convertE (D.reshape [2, 1] a)
+                           :: Either String (Array '[2] Int))
       -- rnf forces no element outside the view.
       rnf_1 = assertEqual "1" ()
                 (rnf (index (fromList [1,2,undefined,undefined]
@@ -888,6 +896,7 @@ test = testGroup "Shaped" $
         , testCase "listP_1" listP_1
         , testCase "convertE_1" convertE_1
         , testCase "convertE_2" convertE_2
+        , testCase "convertE_3" convertE_3
         , testCase "rnf_1" rnf_1
         , testCase "rnf_2" rnf_2
         , testCase "convert_1" convert_1
